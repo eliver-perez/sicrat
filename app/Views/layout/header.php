@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-app-timezone="<?= escape_html(\App\Services\Operations\OperationalTime::zone()->getName()); ?>">
 <head>
     <meta charset="utf-8">
     <meta name="csrf-token" content="<?= escape_html(\App\Core\Security\Csrf::token()); ?>">

@@ -8,6 +8,7 @@ use App\Core\HttpError;
 use App\Core\Pagination;
 use App\Services\Common\Values;
 use App\Services\Resources\Catalog;
+use App\Services\Operations\OperationalTime;
 
 class ResourcesRepository extends CommonRepository
 {
@@ -36,7 +37,8 @@ class ResourcesRepository extends CommonRepository
 	{
 		$table=Catalog::entity($entity)['table'];
 		$uuid=Values::uuid();
-		$data=['uuid'=>Values::binary($uuid),...$data,'fecha'=>date('Y-m-d H:i:s')];
+		$instant=OperationalTime::now();
+		$data=['uuid'=>Values::binary($uuid),...$data,'fecha'=>OperationalTime::local($instant),'fecha_utc'=>$instant];
 		$this->columns($data);
 		$columns=implode(',',array_keys($data));
 		$marks=implode(',',array_fill(0,count($data),'?'));
@@ -65,7 +67,7 @@ class ResourcesRepository extends CommonRepository
 	public function folio(int $organization,string $entity): string
 	{
 		$prefix=Catalog::prefix($entity);
-		$year=(int) date('Y');
+		$year=(int) OperationalTime::instant()->setTimezone(OperationalTime::zone())->format('Y');
 		$this->execute('INSERT INTO recursos_folios (organizacion,entidad,anio) VALUES (?,?,?) ON DUPLICATE KEY UPDATE consecutivo=consecutivo',[$organization,$entity,$year]);
 		$number=(int) $this->one('SELECT consecutivo FROM recursos_folios WHERE organizacion=? AND entidad=? AND anio=? FOR UPDATE',[$organization,$entity,$year])['consecutivo']+1;
 		$this->execute('UPDATE recursos_folios SET consecutivo=? WHERE organizacion=? AND entidad=? AND anio=?',[$number,$organization,$entity,$year]);

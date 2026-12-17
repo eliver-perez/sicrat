@@ -17,10 +17,18 @@ class WorkerService
 		$this->register('respaldo',fn ($payload)=>(new BackupService($repository))->perform($payload['respaldo_id']));
 		$this->register('restauracion',fn ($payload)=>(new RestoreService($repository))->perform($payload['restauracion_id']));
 		$this->register('verificar_respaldo',fn ($payload,$job)=>(new BackupService($repository))->verify($payload['respaldo_id'],(int) $job['usuario']));
+		$this->register('geocodificacion',fn ($payload,$job)=>(new \App\Services\Geocoding\Batches($repository))->tick(
+			$payload['lote'],(int) $job['organizacion'],(int) $payload['generacion'],(int) $payload['paso']));
+        $this->register('eventos_importacion',function ($payload,$job) use ($repository) {
+            (new ActorContext($repository))->run((int)$job['usuario'],(int)$job['proceso'],
+                fn()=>(new \App\Services\Operations\EventImport($repository))->tick((int)$payload['event'],$payload['batch'],$job['id']));
+        });
 		$this->register('mantenimiento',function ($payload,$job) use ($repository) {
 			(new Access($repository))->super((int) $job['usuario']);
 			(new ApprovalService($repository))->expire();
-			$repository->execute('DELETE FROM personas_importaciones WHERE expira_en<NOW() LIMIT 100');
+			(new FileService($repository))->prunePersonPhotos();
+			(new \App\Services\Geocoding\Batches($repository))->prune();
+			(new \App\Repositories\PersonImportRepository($repository->connection()))->purgeExpired(100);
 			(new BackupService($repository))->retention((int) $job['usuario']);
 		});
 		$this->register('tarea_recurrente',function ($payload,$job) use ($repository) {

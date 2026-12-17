@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Jornada;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
 use App\Services\Common\AuditService;
@@ -70,8 +72,8 @@ class Captures
             $uuid = Values::uuid();
             $this->repository->insert(
                 'INSERT INTO jornada_borradores(uuid,organizacion,proceso,casilla,usuario,fecha,clave)
-                 VALUES(?,?,?,?,?,UTC_TIMESTAMP(),?)',
-                [Values::binary($uuid), $ctx->organization, $ctx->process, $booth['id'], $ctx->actor, $key]
+                 VALUES(?,?,?,?,?,?,?)',
+                [Values::binary($uuid), $ctx->organization, $ctx->process, $booth['id'], $ctx->actor, OperationalTime::now(), $key]
             );
             return ['uuid' => $uuid];
         });
@@ -127,7 +129,8 @@ class Captures
         $ctx=$this->context;$permission=$correction ? 'resultados.corregir' : 'resultados.capturar';$ctx->require($permission,true);
         $key=$this->key($data['clave'] ?? null);
         return $this->repository->transaction(function() use($ctx,$permission,$data,$key,$correction) {
-            $config=$ctx->lock($permission);$ctx->open($config);
+            $config=$ctx->lock($permission);
+            $instant=OperationalTime::now();$ctx->open($config,$instant);
             $booth=$this->booth($data['casilla'] ?? '');
             if($correction) $ctx->casilla($data['casilla'],$permission); else $ctx->captureAllowed($booth);
             $result=$this->result($booth);
@@ -154,22 +157,22 @@ class Captures
             $initial=$number===1 && !$correction;
             $state=$initial && $config['politica_inicial']==='preliminar' ? 'preliminar' : 'pendiente';
             if($validate) $state='validada';
-            $id=$this->repository->insert('INSERT INTO jornada_versiones(uuid,organizacion,proceso,resultado,numero,usuario,fecha,origen,estado,base_version,borrador,foto,notas,motivo,total,firma,clave) VALUES(?,?,?,?,?,?,UTC_TIMESTAMP(),?,?,?,?,?,?,?,?,?,?)',[Values::binary($uuid),$ctx->organization,$ctx->process,$result['id'],$number,$ctx->actor,$correction ? 'correccion' : 'captura',$state,$result['actual_version'],$draft['id'] ?? null,$photo,$note,$reason,$total,$signature,$key]);
+            $id=$this->repository->insert('INSERT INTO jornada_versiones(uuid,organizacion,proceso,resultado,numero,usuario,fecha,origen,estado,base_version,borrador,foto,notas,motivo,total,firma,clave) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[Values::binary($uuid),$ctx->organization,$ctx->process,$result['id'],$number,$ctx->actor,$instant,$correction ? 'correccion' : 'captura',$state,$result['actual_version'],$draft['id'] ?? null,$photo,$note,$reason,$total,$signature,$key]);
             foreach($votes as $option=>$value) $this->repository->execute('INSERT INTO jornada_votos(version,opcion,votos,proceso) VALUES(?,?,?,?)',[$id,$option,$value,$ctx->process]);
             $this->repository->execute('UPDATE jornada_resultados SET consecutivo=?,revision=revision+1 WHERE id=?',[$number,$result['id']]);
             if($draft) $this->repository->execute("UPDATE jornada_borradores SET estado='enviado' WHERE id=?",[$draft['id']]);
             if(in_array($state,['preliminar','validada'],true)) $this->publish($result,$id,$state);
             $diffs=$this->diffs($id,$result['actual_version']===null ? null : (int)$result['actual_version']);
-            if($validate) $this->decision($result,$id,'aprobar',$reason,$diffs,$id);
-            (new AuditService($this->repository))->record($ctx->organization,$ctx->process,$correction ? 'corregir' : 'capturar','jornada_versiones',$id,null,['numero'=>$number,'estado'=>$state,'total'=>$total,'foto'=>$photo,'motivo'=>$reason],['cambios'=>$diffs]);
-            (new Notifications($this->repository))->event($initial ? 'captura' : 'propuesta',$state==='pendiente' ? 'Acta pendiente de validación' : 'Acta recibida','Sección y casilla con una nueva versión de resultados; estado: '.$state.'.',[$ctx->actor],$data['casilla']);
+            if($validate) $this->decision($result,$id,'aprobar',$reason,$diffs,$id,$instant);
+            (new AuditService($this->repository))->record($ctx->organization,$ctx->process,$correction ? 'corregir' : 'capturar','jornada_versiones',$id,null,['numero'=>$number,'estado'=>$state,'total'=>$total,'foto'=>$photo,'motivo'=>$reason],['cambios'=>$diffs],instant:$instant);
+            (new Notifications($this->repository))->event($initial ? 'captura' : 'propuesta',$state==='pendiente' ? 'Acta pendiente de validación' : 'Acta recibida','Sección y casilla con una nueva versión de resultados; estado: '.$state.'.',[$ctx->actor],$data['casilla'],$instant);
             return ['uuid'=>$uuid,'numero'=>$number,'estado'=>$state,'total'=>$total,'segunda'=>!$initial,'repetida'=>false];
         });
     }
-    private function decision(array $result,int $version,string $action,string $reason,array $diffs,?int $new): void
+    private function decision(array $result,int $version,string $action,string $reason,array $diffs,?int $new,string $instant): void
     {
         $ctx=$this->context;
-        $this->repository->execute('INSERT INTO jornada_decisiones(uuid,organizacion,proceso,resultado,version_resultado,usuario,accion,motivo,anterior,nueva,cambios,fecha) VALUES(?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())',[random_bytes(16),$ctx->organization,$ctx->process,$result['id'],$version,$ctx->actor,$action,$reason,$result['actual_version'],$new,Values::json($diffs)]);
+        $this->repository->execute('INSERT INTO jornada_decisiones(uuid,organizacion,proceso,resultado,version_resultado,usuario,accion,motivo,anterior,nueva,cambios,fecha) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[random_bytes(16),$ctx->organization,$ctx->process,$result['id'],$version,$ctx->actor,$action,$reason,$result['actual_version'],$new,Values::json($diffs),$instant]);
     }
     public function decide(string $uuid,array $data): array
     {
@@ -196,9 +199,10 @@ class Captures
                 if($version['estado']==='preliminar') throw new HttpError('Para cambiar la preliminar vigente crea una corrección; puedes rechazar propuestas pendientes.',409);
                 $this->repository->execute("UPDATE jornada_versiones SET estado='rechazada' WHERE id=?",[$version['id']]);
             }
-            $this->decision($result,(int)$version['id'],$approved ? 'aprobar' : 'rechazar',$reason,$diffs,$approved ? (int)$version['id'] : ($result['actual_version']===null ? null : (int)$result['actual_version']));
-            (new AuditService($this->repository))->record($ctx->organization,$ctx->process,$approved ? 'validar' : 'rechazar','jornada_versiones',(int)$version['id'],['estado'=>$version['estado']],['estado'=>$approved ? 'validada' : 'rechazada','motivo'=>$reason],['cambios'=>$diffs]);
-            (new Notifications($this->repository))->event('decision','Revisión de acta resuelta','Versión '.$version['numero'].' '.($approved ? 'validada' : 'rechazada').'.',[(int)$version['usuario']],Values::uuidText($booth['uuid']));
+            $instant=OperationalTime::now();
+            $this->decision($result,(int)$version['id'],$approved ? 'aprobar' : 'rechazar',$reason,$diffs,$approved ? (int)$version['id'] : ($result['actual_version']===null ? null : (int)$result['actual_version']),$instant);
+            (new AuditService($this->repository))->record($ctx->organization,$ctx->process,$approved ? 'validar' : 'rechazar','jornada_versiones',(int)$version['id'],['estado'=>$version['estado']],['estado'=>$approved ? 'validada' : 'rechazada','motivo'=>$reason],['cambios'=>$diffs],instant:$instant);
+            (new Notifications($this->repository))->event('decision','Revisión de acta resuelta','Versión '.$version['numero'].' '.($approved ? 'validada' : 'rechazada').'.',[(int)$version['usuario']],Values::uuidText($booth['uuid']),$instant);
             return ['uuid'=>$uuid,'estado'=>$approved ? 'validada' : 'rechazada'];
         });
     }

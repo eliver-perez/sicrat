@@ -24,6 +24,7 @@ class Csrf
         $token = $request->header('X-CSRF-Token', $request->input('_csrf'));
         $expected = $_SESSION['SICRAT_CSRF_TOKEN'] ?? null;
         if (!is_string($token) || !is_string($expected) || !hash_equals($expected, $token)) {
+            if (PHP_SAPI !== 'cli') header('X-Sicrat-CSRF: invalid');
             throw new HttpError('La solicitud no es válida. Recarga la página e inténtalo de nuevo.', 403);
         }
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -35,7 +36,7 @@ class ReimbursementService extends BaseService
 			$category=$this->reference('categorias',$data['categoria'] ?? null,$ctx['organizacion']) ?? throw new \InvalidArgumentException('Selecciona categoría.');
 			if($this->repository->raw('categorias',$category)['tipo']!=='gasto') throw new \InvalidArgumentException('Categoría incompatible.');
 			$row=$this->repository->create('reembolsos',[...$this->document($ctx,'solicitado'),'beneficiario'=>$person,'concepto'=>Values::text($data['concepto'] ?? null,180),'categoria'=>$category,'solicitado'=>Amount::format(Amount::parse($data['solicitado'] ?? null)),'presupuesto'=>$this->reference('presupuestos',$data['presupuesto'] ?? null,$ctx['organizacion']),...$this->context->related($data,$ctx['proceso'],$ctx['organizacion'])]);
-			$this->context->history('reembolsos',$row,'solicitar','',null,['solicitado'=>$row['solicitado']]);
+			$this->context->history('reembolsos',$row,'solicitar','',null,['solicitado'=>$row['solicitado']],instant:$row['fecha_utc']);
 			return Context::present($row);
 		});
 	}
@@ -53,7 +54,7 @@ class ReimbursementService extends BaseService
 			$state='rechazado';
 			if($amount>0) {
 				$service=new ExpenseService($this->repository);
-				$expense=$service->createExpense(['tipo'=>'reembolso','categoria'=>(int) $row['categoria'],'beneficiario'=>(int) $row['beneficiario'],'concepto'=>$row['concepto'],'descripcion'=>$reason,'monto'=>Amount::format($amount),'fecha_operacion'=>date('Y-m-d'),'presupuesto'=>$row['presupuesto']===null ? null : (int) $row['presupuesto']],['organizacion'=>(int) $row['organizacion'],'proceso'=>$row['proceso']===null ? null : (int) $row['proceso'],'creado_por'=>(int) $row['creado_por']],'finanzas.reembolsos.aprobar');
+				$expense=$service->createExpense(['tipo'=>'reembolso','categoria'=>(int) $row['categoria'],'beneficiario'=>(int) $row['beneficiario'],'concepto'=>$row['concepto'],'descripcion'=>$reason,'monto'=>Amount::format($amount),'fecha_operacion'=>OperationalTime::today(),'presupuesto'=>$row['presupuesto']===null ? null : (int) $row['presupuesto']],['organizacion'=>(int) $row['organizacion'],'proceso'=>$row['proceso']===null ? null : (int) $row['proceso'],'creado_por'=>(int) $row['creado_por']],'finanzas.reembolsos.aprobar');
 				$expense=[...$expense,'relacion_entidad'=>$row['relacion_entidad'],'relacion_id'=>$row['relacion_id']];
 				$this->repository->update('gastos',(int) $expense['id'],['relacion_entidad'=>$row['relacion_entidad'],'relacion_id'=>$row['relacion_id']]);
 				(new BudgetService($this->repository))->assertExpense($expense,$expense['presupuesto']===null ? null : (int) $expense['presupuesto'],$this->repository->rows('SELECT proceso FROM finanzas_gastos_distribuciones WHERE gasto=?',[$expense['id']]),$amount,(int) $expense['id']);

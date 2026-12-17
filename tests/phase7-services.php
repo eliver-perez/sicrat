@@ -7,6 +7,7 @@ use App\Services\Common\NotificationService;
 use App\Services\Common\NotificationProvider;
 use App\Services\Jornada\Notifications;
 use App\Services\Jornada\Exports;
+use App\Services\Operations\OperationalTime;
 
 // Exportadores registrados, tres formatos reales y permisos revalidados.
 phase3Grant($phase7Accounts[1],'exportaciones.descargar',$phase7Election,'propio');
@@ -29,7 +30,7 @@ phase7Api('/api/users/'.$phase5Accounts[0].'/accesses','POST',['process'=>$phase
 phase7Api('/api/notification-config','PUT',['email'=>1,'whatsapp'=>1]);
 $phase5Repository->execute("INSERT INTO canales_contacto(persona,tipo,valor,principal,verificado,permite_contacto,f_consentimiento) SELECT ?,id,'jornada@example.invalid',1,1,1,NOW() FROM canales_contacto_tipos WHERE codigo='EMAIL'",[$person]);
 $setting=['usuario'=>$phase5Accounts[0],'canal'=>'email','modo'=>'validado','frecuencia'=>30,'activo'=>1];phase7Api('notifications','PUT',$setting);
-$now=new DateTimeImmutable();$actor->run(1,$phase7Process,fn()=>(new Notifications($phase5Repository))->schedule($now));
+$now=OperationalTime::instant()->modify('-2 hours');$actor->run(1,$phase7Process,fn()=>(new Notifications($phase5Repository))->schedule($now));
 $before=(int)$phase5Repository->one("SELECT COUNT(*) n FROM trabajos WHERE tipo='jornada_resumen'")['n'];
 $actor->run(1,$phase7Process,fn()=>(new Notifications($phase5Repository))->schedule($now));
 verify((int)$phase5Repository->one("SELECT COUNT(*) n FROM trabajos WHERE tipo='jornada_resumen'")['n']===$before,'Scheduler respeta frecuencia e idempotencia, sin avisos por refrescar la pantalla.');

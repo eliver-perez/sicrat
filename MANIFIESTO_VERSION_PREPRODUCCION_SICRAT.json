@@ -1,0 +1,3253 @@
+{
+  "formato": 1,
+  "proyecto": "SICRAT",
+  "fase": "Preproducción 01",
+  "fecha": "2026-12-17",
+  "zona_horaria": "America/Monterrey",
+  "estado": "propuesta_pendiente_de_aprobacion",
+  "etapa_de_referencia": "7B",
+  "destino_previsto": "pruebas.sicrat.com",
+  "git": {
+    "rama_actual": "main",
+    "commit_base": "35db272b52e1cf45e89a000f8a5dc1a75ce9368f",
+    "remoto_conocido_ref": "refs/remotes/origin/main",
+    "remoto_conocido_commit": "35db272b52e1cf45e89a000f8a5dc1a75ce9368f",
+    "comparacion_remoto": "referencia local sin consulta de red",
+    "por_delante": 0,
+    "por_detras": 0,
+    "commit_definitivo": null,
+    "rama_propuesta": "preproduccion-20261217",
+    "etiqueta_propuesta": "sicrat-preproduccion-20261217",
+    "etiqueta_anotada": true,
+    "mensaje_commit_propuesto": "Preservar el cierre local de SICRAT Etapa 7B",
+    "estado_previo_entregables": {
+      "rastreados": 787,
+      "modificados": 166,
+      "nuevos_sin_rastrear": 164,
+      "ignorados_sin_rastrear": 798,
+      "eliminados": 0,
+      "en_indice": 0,
+      "ignorados_por_grupo": {
+        ".env": 1,
+        ".env.geocoding-test": 1,
+        "docs": 1,
+        "storage/private/archivos": 7,
+        "storage/private/cartografia": 28,
+        "storage/private/locks": 221,
+        "vendor": 539
+      }
+    },
+    "seleccion": {
+      "rutas": 321,
+      "modificadas": 166,
+      "nuevas": 155,
+      "verificada_en_indice_temporal": true,
+      "avisos_espacios_finales_en_activos_cotejados": [
+        "public/assets/css/events.css",
+        "public/assets/js/operations/records.js"
+      ],
+      "por_categoria": {
+        "activos": 46,
+        "codigo_fuente": 158,
+        "documentacion": 22,
+        "especificaciones_cartograficas": 7,
+        "migraciones": 30,
+        "pruebas": 57,
+        "reglas_git": 1
+      },
+      "bytes_seleccion_sin_contar_este_manifiesto": 3545119,
+      "archivos_arbol_propuesto": 942,
+      "bytes_arbol_sin_contar_este_manifiesto": 23995895
+    },
+    "archivos_a_preparar": [
+      {
+        "ruta": ".gitignore",
+        "estado": "modificado",
+        "categoria": "reglas_git",
+        "bytes": 127,
+        "sha256": "368628038188cc07d9f777c104173bd1f0045dcd2183ba3e4f2fbc57447477d2"
+      },
+      {
+        "ruta": "CATALOGO_INDICADORES_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 16300,
+        "sha256": "0cfdb05c8f352a4b59104a840b716b606cf376c4ebd72d5d8f261ffc3a4b7152"
+      },
+      {
+        "ruta": "CIERRE_TEMPORAL_ETAPA7B.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 41309,
+        "sha256": "072e5c7b9c4749659860850baca491b90e7c23d1c98a87e9982d3f05006e72b2"
+      },
+      {
+        "ruta": "INFORME_ETAPA2_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 21451,
+        "sha256": "f41432866912b6179f2f9e8d527db4515c6adf1d2c0ee16c5ce5aa8117a320ea"
+      },
+      {
+        "ruta": "INFORME_ETAPA3_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 17006,
+        "sha256": "da954ffc534feccb737bdddaae61139d01393bc3487776ce48b2aa16ee14ff17"
+      },
+      {
+        "ruta": "INFORME_ETAPA4_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 15761,
+        "sha256": "293f9707441ecdcb8def2253a0ae53cda7c41ec30761875c8a7308777d867d39"
+      },
+      {
+        "ruta": "INFORME_ETAPA5_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 18700,
+        "sha256": "b76b29925355a2a15524c1722efc72d94e9f366c4c085f38a46724096e73fe61"
+      },
+      {
+        "ruta": "INFORME_ETAPA6B_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 22842,
+        "sha256": "2d4c7c45cd47a365fb7c0a9fe4924753e7a5b3e2180829745612654fba065031"
+      },
+      {
+        "ruta": "INFORME_ETAPA6_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 17734,
+        "sha256": "a0c992e843315bb725c630bb2e4d9d81b8320e6640a466d84c6a7d2dccba4f4a"
+      },
+      {
+        "ruta": "INFORME_ETAPA7B_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 20077,
+        "sha256": "52ac5b47f5a28891b2cdcfb48e8638309054e04a70fba6f5433a648303493703"
+      },
+      {
+        "ruta": "INFORME_ETAPA7_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 15566,
+        "sha256": "a2d6c0f336553891e0c954e7e8893fea37bfd863a6887ed0df76c367da2e01a8"
+      },
+      {
+        "ruta": "INVENTARIO_CARTOGRAFIA_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 5279,
+        "sha256": "6d3e60dae46c87c76819adde895bf345367fa4a9944808b9a154f33c2d531754"
+      },
+      {
+        "ruta": "INVENTARIO_TEMPORAL_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 126682,
+        "sha256": "850a534c7bd03afa088d1a37327d19b692bde4474818c4ac47762278fe408993"
+      },
+      {
+        "ruta": "MANIFIESTO_VERSION_PREPRODUCCION_SICRAT.json",
+        "estado": "nuevo",
+        "categoria": "documentacion"
+      },
+      {
+        "ruta": "MATRIZ_VALIDACION_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 16900,
+        "sha256": "996691510ed84b8076047801844972e63bcf35a6f0c809aa634c1b21a8435dbf"
+      },
+      {
+        "ruta": "PENDIENTES_PREPRODUCCION_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 2262,
+        "sha256": "f47c409b55fd9c1e87999cd112c4b687affdd551b858d9dc358d900ccba67265"
+      },
+      {
+        "ruta": "POLITICA_TEMPORAL_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 12351,
+        "sha256": "95a1fc8d31b4fdd24af214a6626759c1edf6698bb4abae37db29777ea6df8f9d"
+      },
+      {
+        "ruta": "PREPARACION_PREPRODUCCION_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 24827,
+        "sha256": "dfafd8ecd168c1cd67315c9980b606f833ca4f7fee664503ab6853964378c347"
+      },
+      {
+        "ruta": "PROCEDIMIENTO_DESPLIEGUE_PRUEBAS_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 9218,
+        "sha256": "2b6f7b2762e1dd776c811dd43a24deff39bc1d71797135d7595434afc1b4631d"
+      },
+      {
+        "ruta": "README.md",
+        "estado": "modificado",
+        "categoria": "documentacion",
+        "bytes": 293,
+        "sha256": "e2f77e54a429fb487424354c23a8402ddd411694a32af2c52484d42aebfe9efd"
+      },
+      {
+        "ruta": "VALIDACION_ACTUALIZACION_PWA_SICRAT.md",
+        "estado": "nuevo",
+        "categoria": "documentacion",
+        "bytes": 7263,
+        "sha256": "656366ab493fd63d98501ad3f511459f63cd4e053d26e5df9664d7a10a868049"
+      },
+      {
+        "ruta": "app/Auth/SessionValidator.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5357,
+        "sha256": "46d5f640d5c91ab89c7d850ede041ec2cdaa23c444e80d994617a2c4fef40c59",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/AuthController.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 14145,
+        "sha256": "3012c89e90049a4a613895aee7f8bddefa49d888df366cda171adc5dd20c7f0a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/CommonServicesController.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 10833,
+        "sha256": "495ac4352fa43c63a660a6a77a2e041450fda1bc299954690de51ba96e8fe6eb",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/GeocodingController.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 4026,
+        "sha256": "cc1d76e7822ec9eb266140630e490b10a2c8e4466588537d5d934de69cab1b9d",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/LocationController.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5162,
+        "sha256": "c7a750a965e761934debfa34b9c5ce6691fbc836682a2bde9bbcc7d71cb452b3",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/OperationsController.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 17476,
+        "sha256": "6e72c6e7f14027254477648db852dca1d52123ef96c5a8d5f305a8a8a1ac3e8c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/PersonIdentityController.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3241,
+        "sha256": "640c23da7233dd5f6053f56362d2f446efedf3c2ed09ca937f2b9c75751ff2a3",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/StatisticsController.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 1298,
+        "sha256": "76980e6d9e27ac7dc776b046524c494beb9ab460d4e3b76a310b375b7943cf0e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Controllers/TerritoryController.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 5326,
+        "sha256": "39aeb388a69d8fbf9c6bd542dda3ce06b8c8e025d11ce8382f989572fea91c00",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Core/Migrations.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 4739,
+        "sha256": "cc9cb932b1e95c634977a654b0f46946b1e7c192d75658968a2ef1cccb1fd2bb",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Core/Security/Csrf.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 906,
+        "sha256": "2eefbf95d6d630bb463ef63780495a93b0b93cbc413603e9d1894b617682a9be",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Core/bootstrap.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 2514,
+        "sha256": "6864fed295e0294903aed10ebd5cdb74faf451e3c28a50946495899e7915d616",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/ElectoralProcessRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6353,
+        "sha256": "0739b99d63007192ce8b840f7818ac48261e68e7bd12060a40e723b9ad8a494b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/LocationRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6985,
+        "sha256": "30a27655711ce5bab154c6aa680fffb7a952f65878a7ca17eeae7553ac294d89",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/ModuleRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 2630,
+        "sha256": "8b5c022ae6dc219f5cf06c5ccfce5d2f6ad3615bdd639987ed2448268fc447d5",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/OperationsRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 2516,
+        "sha256": "4e47d1d835c47590a5d32f484df691f17824138673c96ee1cc198bf24d1c4bcd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/OrganizationsRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6843,
+        "sha256": "d263eefb761f60789c821d123e13844321a14a00f738743c06121731b26fcbbc",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/PermissionRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6799,
+        "sha256": "e61ce21800e8f98c2afa63c7bd54f4ccb46409f1ebc779c1ba90c3aa31d1eb32",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/PersonIdentityRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 15556,
+        "sha256": "bbc871126065a3b7d8c5addd55402bf63491b66f2b872730c026224cb06879ed",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/PersonImportRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 8574,
+        "sha256": "6466a61a54455cd8ec936fbd742f56500c300f62bc44803bcd3728ba7b71de92",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/PersonsRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 9120,
+        "sha256": "8c3f1110aedc937527c3b8f72666b0940a9f29e99070e3efcb1c3d44e93c0b63",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/ResourcesRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3665,
+        "sha256": "bb548d5971a749c5d238d98b214aab6723e0c68b776ad893a76987bda7d71320",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/SectionsRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 4801,
+        "sha256": "7059b074d6e8b997ccf94de8c53c1d7c48fd3cf66b59d438878ec52ab8e7f274",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/StructureRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6173,
+        "sha256": "a0cfb0c74587c3b6aad55c4876049c2c1666200369da9b30cb35ad294e39e331",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/UserAccessRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3481,
+        "sha256": "f196d4659513f52292a1cc007788c6c3dce43a2308a222df0d3258bc41d0a5e9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Repositories/UsersRepository.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 10442,
+        "sha256": "2afccff9c9eff9b14139e277c7bf5aa2f5ebe16ba158fccfa32c6c349d2c6c2f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Routes/api.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 26431,
+        "sha256": "466c372823b6008645fed900fa9fdf476adf874276dcfa5af699e70b95327cbd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/AdministrationService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 33358,
+        "sha256": "d8e398ac1fbe2746163916e464c2b12248c64dfc35a4220aa6a6176bd9906496",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/Access.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 2133,
+        "sha256": "f8c76e35c51cf853cab2d1832c6398e40365d296481b9ae13c09c9474c250b50",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/ApprovalService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 11592,
+        "sha256": "e27758aff490bdf288875380ced590a26ca617e12b86dcaae7f334f0420bb43f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/ApprovalState.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 1142,
+        "sha256": "7bba8cf08329db8e4159e542c5e8fc3db5701868846a4fbecac97936a1e098b3",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/AuditService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6202,
+        "sha256": "be66ca5ba7c64049cfc9d9eebd155f3e615358fcefe3bdf3227968a95f10cdea",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/BackupArchive.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5270,
+        "sha256": "3cada9c48bb1d5eabf31622f31055d7ce2ad32779a3b5d3644895c5794f770eb",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/BackupService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 16481,
+        "sha256": "a27ec191954d62c470252bf587c4fa425cc2b90df4f3544266162508563d00f8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/ExportRegistry.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6913,
+        "sha256": "a2d22e476e23dbfedd87535de5b2a8dbf72710d6335f691a54dbb20442d89a85",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/ExportService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 12031,
+        "sha256": "765fdd35f94d367986ef10b3e669835c8a2a24d5cfc3511e9bdd89bf52227b6c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/FileService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 20347,
+        "sha256": "08045401ce4f3bb65a9af78d7174d71f253cee3072446768cb45cd425af9c011",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/HeicImage.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3631,
+        "sha256": "f48dcfa6567fd37d46737acdf99e13623ae77ef72a25052ed88af414182ce288",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/ImageProcessor.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3255,
+        "sha256": "6c182021807622ef24031fe181e6167e9d3157f37a0b793b22547a81c1d80d7e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/NotificationService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 13001,
+        "sha256": "7038ae3e315cfe52289ac57641f5cb35f4ceb9fa70b32512d7e937c3601abf01",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/PdfService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 2986,
+        "sha256": "38d556425dfaef41843f73d251aa5dd32203b92f585b258c3b7ae508ea34fd1f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/QueueService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 13057,
+        "sha256": "509660809644d3e36069f11f0560b5637127b8525867ba8ea195972a2d1e0d06",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/ResourceRegistry.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 4292,
+        "sha256": "bb42a1e25c0582df5984312d5f84f726aaad3fdbc68c9cc730e087064f13a8f8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/RestoreService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 12333,
+        "sha256": "20ee2c3de258add750d70053a02500e56518f7189e8fa7b842b8a5d1f091a942",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/SchedulerService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 1951,
+        "sha256": "2380d929a64f4904f6559478dfdc6f93c5ea96c5556d64b03eadd96186e07e82",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Common/WorkerService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3692,
+        "sha256": "4e456234b899728c1e1a09d6eb101921afe18909ba1f80d5f53c1c0a05743812",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Dashboard/Notes.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3787,
+        "sha256": "ba74faf0dfd5485d3afeaed14e91ba6423b7db5cfe8f7ace0ec22c3778fd1c9e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Dashboard/Summary.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 31319,
+        "sha256": "6520f504aeb1ba7517988b9ede6cb1bf453c9544a25de582bf03d2e8d1dba2c2",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/ElectoralProcessService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6711,
+        "sha256": "dab8c7ac48e83e95cf059897a0cbd0137b84edc391c4305aa12ee69354029264",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Address.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3262,
+        "sha256": "a74adff3a848a0d3d294bc6550b2ca3bcfd51aa63129926c60de70323ab3e581",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/BatchProvider.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 408,
+        "sha256": "90456bdc9bdf2acdc870b515802d37d65bd3e69718cda21f2dcbe5ad093049ab",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Batches.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 28172,
+        "sha256": "6af43570ab8160b6bdc7f4e1a1292d7cf14dde8604adec1c9437097de8aad6bd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Candidate.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 531,
+        "sha256": "8da38effab204481e085df6c1949de18b6295458edcc8315001ce9c7b5a81a01",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Classifier.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3292,
+        "sha256": "d20d2e6ad874b9cd97bfa52ef775f69c0014a4be7a6d8116511a8e99a7535705",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Coordinates.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 693,
+        "sha256": "432f870ae6ac67da7fff378b67e2154497ffa68278053ab40fb9338e10cd299a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Geoapify.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3431,
+        "sha256": "9813903046f5cbca2895c3ded75a5e3c343e126fd972df1781aa056fb2202ee9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Geocoder.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 5302,
+        "sha256": "7229a52d3c4c63ab54b3668c5fb590578f96fcc09b3dcab9ad78a21b75669b00",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/HttpProvider.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 2599,
+        "sha256": "851baad8fee9e276f787324df663b32b499d54eee735ce6420fef44ae2c4bbc8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/LocationIQ.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 2273,
+        "sha256": "7b0e139d8349c0437e66877bb1606bde63e5b6acde29bb782a4277afc9207955",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Locations.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 12186,
+        "sha256": "ef26a3d95c136fe93159da9a5182685abf2c6cb6ac14c83b0f445f6bfd9515b8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/Provider.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 290,
+        "sha256": "56cd9dd2aeebf41f4decc980ff7471320a4b9d4d9c5ad71d195343fe8e5ca2d1",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/ProviderBudget.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 7372,
+        "sha256": "3c47c0c721ab4daedf9949dde07e2f87fa04ac0fc6de9cc4de88e1912a5c8884",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Geocoding/ProviderFailure.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 277,
+        "sha256": "edcc32a115fb40ecdb9366ba7c48143d941a57c6f8b7746888d0e60123af7351",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/GeographyService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 15240,
+        "sha256": "93dee552f4c28ab036998e233d0b744ebe30e136162e80d861845319eb28e065",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Jornada/Captures.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 16265,
+        "sha256": "00a2207ca11d38747572d94b477075d7426df6a2d95c0b4f5aac788bf9940b06",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Jornada/Configuration.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 23302,
+        "sha256": "dbdef80d11a6cc66d58a06b1e1193bf0656ec1ed97976c7287c0c0fe2858b57b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Jornada/Context.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6613,
+        "sha256": "b738f59fea038bba41cef5fa0a81d34336d7fbec6c2b66b5a0fa995d21d59b65",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Jornada/Exports.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 15155,
+        "sha256": "fbbda6ec935f6e4aa29c41943d29a5cc7b2df4bac9d923cfe2b23fa7cf618f55",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Jornada/Notifications.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 11210,
+        "sha256": "bc19fc8f3ec3252ed88500783d14cdd6847c0f487e99038e6370f7b4c0365744",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Jornada/Queries.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 20009,
+        "sha256": "23a705372860e31ea04d9ba75d0c491dc7b87c1652492d0e6b07ead66cbcbd50",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/LevelRoleService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3365,
+        "sha256": "8310e99682e8bcb894d47743af0e06f9704f2f06d27533246a32b6fa01978937",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/LocationService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5232,
+        "sha256": "f4209456d7d2175cb2f2b5e9e7e8f8232a68f25be4f9f42407ebdd247135b996",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/ActivitySeries.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 8247,
+        "sha256": "dd8cebca7ae5e84c59465be7b9c66cb7987f60284b913de23d8aaaaee2365779",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/ApprovalTransitions.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3740,
+        "sha256": "bf56317bd615520b85446189c9095cbec0927a88b5df69c0e2b204f297ec1e66",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/BaseService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 7762,
+        "sha256": "32797794639fb297d46926639406fb89895bb414283eece2a096dadcd01a7e00",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/CaseCategories.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6005,
+        "sha256": "4403ae011a716df72be3289caa3e0d70143ca53f20c5fa9422e1cdd9a77c7d89",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/CaseService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 14486,
+        "sha256": "6f97acb30086e51b4c2ab6a006da3ca69e7fcff28589647a85ce16d71fbe975f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/Catalog.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 4601,
+        "sha256": "e96fac77e4fdef94b833aa7b4bed4f328189265f83caa03d537b8835c3e63af6",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/Context.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 11208,
+        "sha256": "07f0f72471bb2a5f6ca9fd10c2097347406ee6097b569032cfd8b29ee1a8e305",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/EventImport.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 29526,
+        "sha256": "b4214fa397fc41dc08a49cd34ba31cc77613c245aadb1644f00e1cf2ae626856",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/EventLocation.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 2752,
+        "sha256": "c0ab92d9849d323cbcc10f72f383b4f5164c4f7bc2bc25a03117972d168b8b40",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/EventMap.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 6424,
+        "sha256": "7af02501d9f1c0a2b235e8db45be658c2ec193d72e3357ea6c1cee41ee63470b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/EventParticipants.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 17874,
+        "sha256": "592d2ed2468783a13c5d0f34f6091278eeb11a98e8cd43360bc57f55b014494d",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/EventService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 19495,
+        "sha256": "322173545f2097f7a2c60069c2ba4249af8ba3bfd624a636d3b41456db395d70",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/Exports.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 13045,
+        "sha256": "ed117558804c42adae4285fc05255eed659242f472b32a547717804ba3b8b0b1",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/GoalService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 24815,
+        "sha256": "cc84744a3a8baa3d9b26bc0e9bb042080e6d1cfbac242be9991457c4d614df87",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/InteractionService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5439,
+        "sha256": "6ab715fd543e6fce3f59ba80dc2582587fc8623d66e8332f6044d36455795965",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/MessagingService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 45606,
+        "sha256": "a68b2f6b412f5486054ad69bbd9756e4383298a775a3cda51fe0403cda61ac28",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/OperationalTime.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 4732,
+        "sha256": "025e72724e2fb1cc055c557b772ce2236d859d4d920fcb79def708d8d936ff52",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/OptionsService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6007,
+        "sha256": "d0a4d3d78bd387c9b3a3b6d6f22e96d8526e9da92befa1c4294ed25b849a0a4b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/RecordIndicators.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 9805,
+        "sha256": "54396e2e4458dd20655b52b489922c2b93cb589dcacbe81dc4864be576988814",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/RecordLocation.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3862,
+        "sha256": "f0dbefec838310749f2226b9bed7aa808022fb16ecb2d3c619e4779b41118417",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/RecordMap.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 4913,
+        "sha256": "2a9ab831081ea2a6e5b4317ce561e332a43bd16292f5bea0bed3e273242076cd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/RecordQuery.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 10853,
+        "sha256": "b0cef7c12b14f70fcc11f85d1c0ec5af127e2abd311d5a28751c8d73bbbf7cae",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/Resources.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 7178,
+        "sha256": "1f737b360442796f8f281a3b085b23aadddb25cb8ad22b7920a7bd149390a3d9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/Selection.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 1281,
+        "sha256": "58ff4216ce0089229370f6ab5526a63ca540717771bae9e010ad14b2f058a6b7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/SurveyResults.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 12525,
+        "sha256": "2455e77bd71bf99e16f780705e6b5fb3e4d28fb11cef31e83b7711cda5aa44bc",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/SurveyService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 43232,
+        "sha256": "bec0c6c6ea89e5123982054abeabf1679fd983d27cb68cdd1b2756c190d91d7b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/TaskService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 30052,
+        "sha256": "64290b01154b8ef830b378d23cebca8dbbd4296f3c8fc29dd1db4454c5234220",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/TransportService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 13782,
+        "sha256": "c99b94f312d811e5422591a6bed4a13d2ad57441fab7a8d48f42832926bbe207",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Operations/WorkMap.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 10306,
+        "sha256": "d8ff7fd46d542583b3d2d89a06185b0f4f0ad53c06a64a218d929fdf062253b6",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/OrganizationsService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 9330,
+        "sha256": "d8830d5dbaac7a75444feac392f2bcb68917a4cab75ead2569cf128395c087f8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/PersonIdentityService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 22372,
+        "sha256": "65f38d9ef75d9a623ce557a8da1376357588b1b7717d284fdb9e898ce7bb2c2b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/PersonImportService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 29830,
+        "sha256": "5fd27659166f0dec776e933be5ebda0999d0e3296420600c64a72fb6286915cc",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/PersonPhotoService.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 2395,
+        "sha256": "a721aeb3ef205753c756f0dcd0dc19bc75d2f28a6c3a916772d0d11e70193287",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/ProfilesService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 4779,
+        "sha256": "54293c77b8c830c42a0fb86090504380f7bde66c991caecbfa896590e8078f71",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/AdvanceService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 9337,
+        "sha256": "97b39b74c2e03e9058f94cde158e74a0d48a8c262444f8dfd2e31b3f551e1552",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/Alerts.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6551,
+        "sha256": "dbd46f037ece5b803f9b06faf8a3a17d271c6205c33570b0e31a047b78e4b40d",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/BaseService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 9314,
+        "sha256": "c3134459ed65c7983ff6dfc9c7487ce5e1145928b9a9cfdeef8a8093ddbe9b19",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/BudgetService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 8862,
+        "sha256": "70adfe9cdd5211fc8cd0723f068616b68f71db11f2e5d582d35900e5906bd994",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/Context.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 13421,
+        "sha256": "4da7afba5e116df381098e2cb248c2bcf9435708697ab262a8e9b8135bb0f32a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/ContributionService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6396,
+        "sha256": "d2ad286218bf56ca5e6fc5d39ca8c127989275158e2559b292a187eb3801fb25",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/ExpenseService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 16894,
+        "sha256": "07d6baf5ca6773b84c57432d5048a189b28d639745c608e5cfa8034b6efa2a7e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/InventoryService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 19463,
+        "sha256": "1b9ec2374afde5381143ed1d2200d38f925591f822fb257de3c8dff413bb32f8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/PolicyService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 10909,
+        "sha256": "49c1c6b10d854cbf550fbbd8197f045304268edf9f01ea42caa46e6399ae03ab",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/ReimbursementService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5201,
+        "sha256": "cb51188a343c807f9fda792d73229862d1697919200ddf37bf2d7e305ffd8880",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Resources/TreasuryService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 9361,
+        "sha256": "714ec0d42b6a32456bac6a23624f6db99eed7d4d97861c70f532f02d65530040",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/SectionsService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5305,
+        "sha256": "7e0b3c8dcafd4398bd668c0187be8dc3781e52ebd5f688416c725f6352507301",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Access.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 5083,
+        "sha256": "be32dd038f53e2c1dc025fa67edffc295438557f4ddcb6af854b123a4c0dfd9a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Administrative.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 14280,
+        "sha256": "d26a082daaee0d429f0e84b41bbf01ce2af62483b1409a04b3c60acf92aaa74c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Definitions.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3732,
+        "sha256": "6b61a52a006136601393d6831400fb1347d3973f15dbcda4ecbff0f13431e7dd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Exports.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 10657,
+        "sha256": "edb1af8192871985225f003192c42547026df40cca15bfeec10128a5bd82df87",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Geometries.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 10113,
+        "sha256": "33f06989613883fcdebd2c4def5ba65bef64b0b16587a2d12448560cecfa3547",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Operational.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 22225,
+        "sha256": "0e0894a4a8c1f3967e4e109cfcbf5bef5ad572314f89e4105ff4dce944f83f79",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Period.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 2554,
+        "sha256": "bd7989bdd492978a25dfc8148c982a272b28fc9042b9e4a78057df3bcfba8fd1",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Report.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 1100,
+        "sha256": "6734d280030aa83443dc02b927a29bca12f1a218caabb6084b6dbc63d704cb55",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/ResourceReports.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 9617,
+        "sha256": "541b5df22cd23765faf9794451490eea8041e29967a091e216067540d36d41a5",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Service.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 9962,
+        "sha256": "b5d6e030f5e6f27d173f5ced1e7d6783439e39682886724590e1321b361cd50e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Statistics/Territory.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 5359,
+        "sha256": "24449670c07186269246c662ee14d483b42d4e18e1fed6fd5935b35c81b9dcbb",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/StructureService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 72237,
+        "sha256": "0d2efc4292906d32f49912f388eb17f2346b6288d5ca1f83b62db756e7a8073a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Territory/Catalog.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 18860,
+        "sha256": "b4ae36db35d86ad89c1831dd1eef16445ce9c3acaf1f4a33181fa19e16afa18a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Territory/Geometry.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3398,
+        "sha256": "44292803d1ed0e6fe8b4e7947c8cb35621f7a393d39f02d52adcc02934ac4ab4",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/Territory/Package.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 13360,
+        "sha256": "45ef312858588041b34273ce3a23f6c3c1662fc21044bd9a62a5757af0a833a9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/UserAccessService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 10467,
+        "sha256": "ee7aea16bd5612e5242ecd77cff8bdeee66c7df9b3467f0460507059f91a7eb7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Services/UsersService.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 13028,
+        "sha256": "6751310afffbe52f68e50449ab5a9b5e7b97a64bc44c7f6d4e2de98848612762",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/administration/geocoding.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 2092,
+        "sha256": "11e127681fd706ff4dd0d0665dbfa19fc577830e5ea1c3f2bb27a0d9e988e3d0",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/administration/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 9101,
+        "sha256": "612ede282a328f38599126731c3a6f64dca0ff04f8e9f2149e7ae0b7a2dfcec7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/administration/territory.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 1671,
+        "sha256": "8a1000c5e73da314b39843e014e4d87e9ba979f53ec7ed026e1ce0ba61ca3f41",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/dashboard/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 4318,
+        "sha256": "d9b1580efd6ae297af6e325bf0136628470c2b3e62da407df852fa599583b9e0",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/jornada/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 6112,
+        "sha256": "6a7fb6680ba32a2b2b0bd3d9387ce544dc8d4392fe9afb3c607de35494352d6c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/layout/header.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 16184,
+        "sha256": "7dea3b5407ca84994f286e500cbb42584804a2d95cac2c5fcf32e61ec8deb678",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/layout/sidebar-menu.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 5570,
+        "sha256": "329990703feaa5e4f9bb34f4a0044e313d2ee507a403c67a851430bc1c486de0",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/operations/form-assets.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 202,
+        "sha256": "0d30f7b96b805b780ab1f195f7b1a52e4a130bd756f782804048a1649049ca0b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/operations/form-dialogs.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 1625,
+        "sha256": "cf62e57c784e810ea0aa32835879fa7092e62f34318a71aa578441d1b654e5e0",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/operations/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 15002,
+        "sha256": "4c1fec064b3cee0fc863a8924346212296bb99c7cff13f0ac746789dbda3619b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/persons/detail.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 3264,
+        "sha256": "55539d8680a2e01fdb91442ba2cdc046136c8b2fe22fc72b0b3b1a2b53648296",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/persons/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 14422,
+        "sha256": "2e544c8894e5b4f735fee31e111d96b9b2150134d83514f5eadbcd1355d0bfba",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/persons/map-assets.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 410,
+        "sha256": "1c2b07750385ab45f0909d2fcdb7f4058fb949409ba1919a60a0470dc104b07e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/polling-booth/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 1419,
+        "sha256": "0bece5b313342b312ae1a1d6fa420a4dd6fd8bada6035c5c5fa5fa9c0fe8dd6e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/services/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 13846,
+        "sha256": "679c4cac58bc4a4bee6e2ff6df8bda98850907d53b510aeefb3769ab4684c160",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/statistics/index.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3512,
+        "sha256": "1c723347d02d98f3f1ad80989dae694cacee2cda9ac05c236799379b9a53818a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/structure/index.php",
+        "estado": "modificado",
+        "categoria": "codigo_fuente",
+        "bytes": 15436,
+        "sha256": "7091dd3c5dcfcfe16dd052a82156b1e13f23fee71b51b269eaad5f57099b3cea",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "app/Views/territory/assets.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 213,
+        "sha256": "a6317d02699c37f878cb9d20417e4cee5957c66f0a4c7d88e8c7abbc182334e1",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "bin/geocoding.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 1865,
+        "sha256": "b06033f9cc29d007e6cad579bc86d5fbf6007fdb5e0bc05469aef9e7389a38d3",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "bin/geometries.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 2084,
+        "sha256": "a2a1582577c799da482b45ca7b2256aad7c06cb8bf23c1998593a858e9f04503",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "bin/prepare-geometries.py",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 3746,
+        "sha256": "cbac64c4a74e5ed2a192bb929932c3317bbad12f766107c63533e7222673b629",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "bin/territorial-package.py",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 15970,
+        "sha256": "412c095058c22358559dc9c164bcf85a840cbb0a1ca21a2187ca90f9d590ff6b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/geometries/specifications/01-inegi-eic.json",
+        "estado": "nuevo",
+        "categoria": "especificaciones_cartograficas",
+        "bytes": 4427,
+        "sha256": "aa39668386f58ce683485e592adae4862e385431244938e579776c88293e9701"
+      },
+      {
+        "ruta": "database/geometries/specifications/19-ine-ieepcnl-2024.json",
+        "estado": "nuevo",
+        "categoria": "especificaciones_cartograficas",
+        "bytes": 4455,
+        "sha256": "ca5e18fd57f7346e501b05aae4f8fcf10198f9225e03e721152b0b486084dd43"
+      },
+      {
+        "ruta": "database/geometries/specifications/19-inegi-eic.json",
+        "estado": "nuevo",
+        "categoria": "especificaciones_cartograficas",
+        "bytes": 4372,
+        "sha256": "7ebef5326846519d1282a426cece2999161d23e82593bb881ffef3da2f4f7b19"
+      },
+      {
+        "ruta": "database/geometries/specifications/28-inegi-eic.json",
+        "estado": "nuevo",
+        "categoria": "especificaciones_cartograficas",
+        "bytes": 3981,
+        "sha256": "3e9b98492075a3880119e4133f31f5de3dd4a5b59435600f5c6d71e7c871db47"
+      },
+      {
+        "ruta": "database/geometries/specifications/package-19-ine-verificado.json",
+        "estado": "nuevo",
+        "categoria": "especificaciones_cartograficas",
+        "bytes": 7708,
+        "sha256": "76d585724a077dbd3cb0f26730033a369e78f5ec6a372f7f6d3f35aa8a9abd03"
+      },
+      {
+        "ruta": "database/geometries/specifications/package-19-verificado.json",
+        "estado": "nuevo",
+        "categoria": "especificaciones_cartograficas",
+        "bytes": 5578,
+        "sha256": "539e4092da69d2a571e3cc360822c06a7d71e5f1a0b828d0509eab67b32243d4"
+      },
+      {
+        "ruta": "database/geometries/specifications/package-28-verificado.json",
+        "estado": "nuevo",
+        "categoria": "especificaciones_cartograficas",
+        "bytes": 4948,
+        "sha256": "a5b5afebda80ffd6ef56d71a7260dd8d2fac64159c7d076ad4348c9ab61fdb3d"
+      },
+      {
+        "ruta": "database/migrations/20261213_016_personas_geografia.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 1109,
+        "sha256": "2edadf5c18069778486e8943a7d6011a1bc678f6c8d885acbe603461fd02e8e0",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261213_017_geocodificacion.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 4839,
+        "sha256": "87c8d1ff62217d385909f4ed42892777fda30a6b813964b29bac07fb4b1e0ca7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261213_018_eventos.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 2717,
+        "sha256": "d98dbaf380263229d99a96f17d441129cd70a4a1930480e3fb2e04be1ca4ee11",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261213_019_encuestas_tareas_metas.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 1863,
+        "sha256": "5aeaae9f06611590c4d02e8070db39aaa651832c8d9082776feea5897bc2092e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261213_020_atencion_operativa.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 1821,
+        "sha256": "ae21c16d181fb90880024618a03060dac6e80c1e616bfd564bd0021faa262584",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261214_021_estadisticas.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 2480,
+        "sha256": "a099883f0029cc25f60fd48abc71812a7e2b0e42e6f9a0830232ef4b615f2d74",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_022_cartografia_territorial.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 5701,
+        "sha256": "72573d99cfc6d93e5dc15b6a1bd9dba18f626b5a7818c08ba59673e4ee6f5ad2",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_023_instantes_aprobaciones.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 691,
+        "sha256": "68c91bc274c284fe26f2f54acd7b2c028b6ce0de9d7b9affab254b350c3eb258",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_024_instantes_sesiones.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 532,
+        "sha256": "fc4161d91e459075237b0c11c26042687282e47c342f8e4308ed5e598bfd1de2",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_025_historial_atencion.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 379,
+        "sha256": "3d926b1810dc11a120add2ab43db941cadf3f6c41f98635c7702fd3fad66cbef",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_026_instantes_estructura.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 370,
+        "sha256": "7ce23c1e3bae12e54611ea8f564fb022a34a306b0e3d29fe2321151c4e8fde85",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_027_instantes_trabajos.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 716,
+        "sha256": "da7f4bd150e8f7b8e120194c98495072f14733c08f987fb22db6fc6540d8a972",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_028_instantes_mensajeria.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 662,
+        "sha256": "8f6d2ea2f511ac927aef6a6390f0867aee261c83c993c719743d15069543cdc5",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_029_instantes_archivos_exportaciones.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 499,
+        "sha256": "f1fd6c6d0b38ec7d552743eabcf1ecf6372a84a5a42724e7f5012ba23b6a256b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_030_horarios_eventos.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 799,
+        "sha256": "9bd611e4d358026df5f7a67ac17e9eb2cb37e64bfc59de57aeb6a982f1e1bd85",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261215_031_indice_cola_mixta.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 338,
+        "sha256": "bc34b27b6d405554c0c19388bfb89e5bffd28836fa421583edb66e648cd3cd7e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_032_instantes_tareas_metas.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 797,
+        "sha256": "533e80e835ace066c16f45d4f90354ea09e1ca4c48ec19897a42838c99fab11c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_033_instantes_encuestas.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 598,
+        "sha256": "ccb122c6f7c37e982cc117110f2cf98295b3de2bfe432660ad6b881ba22501cf",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_034_instantes_respaldos.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 632,
+        "sha256": "62bf2bd866f0611efbb625bc8c73099ef453eb73b20f0b431bad58900e1b1a7a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_035_instantes_recursos.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 1053,
+        "sha256": "b901c40a1fa538d1c5beb760fecc4790d7b49187b1f0dd83128f0e83f1028e26",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_036_instantes_notificaciones.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 501,
+        "sha256": "16ab9a98c2d64d3cf9376469d7d73afc1e2f199923a1f7cc761eb74592ed1bb5",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_037_instantes_personas_transporte.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 806,
+        "sha256": "715a62902045a87bf6b71a46b8056b82a078f03eddeba2d58444d8030ce5c31d",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_038_instantes_estructura_operativa.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 724,
+        "sha256": "cf422586f1b79b7add2e3ec907beba9e9f523721411eb22f0f7f08db7cd24cbf",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_039_instantes_usuarios.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 474,
+        "sha256": "91b5bb4515db1509d5ac4f1a23f4c1db1a50331e06dfd8f7b70811e927fe4f0e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_040_instantes_cartografia.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 463,
+        "sha256": "d588d1fd808f8bce23771d43cd61a93a092175704b2ebcab683a76279449258c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_041_indice_vencimientos_aprobaciones.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 317,
+        "sha256": "828a1756ab7fe5668254eabba6587926aa620cc4e4d571b6833fd7605ba2bb83",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_042_instantes_domicilios.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 369,
+        "sha256": "590cdc27b86fa4f8cdc34ec5450f2e9b10173773be45f4ee8825d72609f72c49",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_043_instantes_jornada_casillas.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 695,
+        "sha256": "cc861b3e1c5054c7b4880513e629a419f2cbde5c916ffd4900c5665ec1080fe3",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_044_instantes_administracion.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 849,
+        "sha256": "4cc42f898122e157eaa18aa42f7892141cbe0aa009b77a99a70f853f8080585c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/20261216_045_instantes_migraciones.php",
+        "estado": "nuevo",
+        "categoria": "migraciones",
+        "bytes": 286,
+        "sha256": "22fe108a10b00f67c19ca6b0d2e3da26cb06ae0b6c5ec9dfd2402dfd8d79b4b4",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "database/migrations/README.md",
+        "estado": "modificado",
+        "categoria": "documentacion",
+        "bytes": 20069,
+        "sha256": "4d35d71ab8b7818e7a22793f31235e703e1147fa33ca5fc315263c6c01308bb7"
+      },
+      {
+        "ruta": "public/assets/css/dashboard.css",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 10963,
+        "sha256": "7f87605fba1c9d8599d832c75e2e6d70b4a1072a1e49b0f037f947cc86765700",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/css/events.css",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 6914,
+        "sha256": "75647e9ee9d4fb104a4f54c7b9eb02d61938a4f4ea9596c653dc1ad3aed8f841",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/css/operations-workspace.css",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 4319,
+        "sha256": "c89702c9077ae5bcddd5a89a593fec5dba7623bb154e5a7bf578b6ebb5b9635b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/css/persons-context.css",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 7106,
+        "sha256": "232ab29021c81e067ebbdd01a3a3562a921b311078fb664a6210893311114515",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/css/records.css",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 6535,
+        "sha256": "915f210e0c020feac01c60e4ff7067a4331e52404b156402540938db56d7916d",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/css/statistics.css",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 3830,
+        "sha256": "3e73f3644c5ea72ab79573097273f34aa2345f215e5fee57cd802c5862336d4c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/css/territory.css",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 5002,
+        "sha256": "335786286245fec05adcf61d4127d573ac47c36cab797b9e14c87b4b0b4e7479",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/administration/geocoding.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 22732,
+        "sha256": "ea17c96a1b7f87d6678296c118f5119fc21c8b52e820b9b12d07f85928301ed4",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/administration/index.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 24717,
+        "sha256": "21e57b4ddf7ffa79a0c49b635ecc9c28a217ff8818593a30b60c92f3802efcfd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/administration/territory.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 6187,
+        "sha256": "325d2ddbbb9ea8e1e2705ef224b3b6d92f7096e470160d436be1c26dce9c8cd7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/dashboard/index.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 19460,
+        "sha256": "1adfe688f5fb84d677c88f3a71fcabf46fa8ddf69f5a36f6bf00b1884bade0ac",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/lucide-components.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 12989,
+        "sha256": "7b9ce247a31cb91c40703df58b81de75dd96ac0adf3abea78b2f66a785d0877e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/messaging.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 18050,
+        "sha256": "b806d01c2087df82cc764e6e40a77076d83f172b1989b5c0cd91b7a71fcff820",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/core.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 22106,
+        "sha256": "7448de1da1b4b9eda7af8947a2d5e0dcc4f0e2cd7cd95a8862cdc70724b04786",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/create.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 3211,
+        "sha256": "9e4ef2cc3f0e792edde9399a84ba552911b8bc25f2a8aba60b7710ee7b7ac42e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/details.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 33563,
+        "sha256": "54a3169374afe2ad8e80bb33080a7695189fe1521e61cec17bde3ca7eeaf136a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/event-import.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 16119,
+        "sha256": "c4554d411ee1ca668a8ff9ed771c9207af68e2528418a16faa169557972c172b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/event-maps.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 12189,
+        "sha256": "3efcac254142ea3e2ff09bd6b54d476d04b3bdf8ab5cd18818eeba1594ea7bdc",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/event-selection.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 6789,
+        "sha256": "68a8d8ad1d7994b7e7ca4678f58e65e8b578a6469e8f3133b2d4ad556b770e1c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/events.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 33472,
+        "sha256": "98a32e42c1c481f9439fe9089385475e961f65cb005cc5c00423f62a1784aa24",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/forms.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 27709,
+        "sha256": "5d3c97786094d90e68c9b7e88a9971a6d99ced0f1775d5a44aa87e28dd4eedf4",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/index.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 10523,
+        "sha256": "6db0674cd169351139064dd55a01e396e1ccca8145e21298d49edb86ef3c1e2c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/record-map.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 9554,
+        "sha256": "a9b7b87fd5ecd6e14da90515a6d0f9ef25161ccc7a0c7ef6372ed9b79944001c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/records.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 24397,
+        "sha256": "829bb86e71d2047085e10c4dd13e70f20af94d636770fcb5b832fdb78daaf316",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/work-map.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 6496,
+        "sha256": "770a7b2f16361eaee0fceca014a299d796cd74a6925ffb6092492fae4eb0dc6a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/work-survey.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 16657,
+        "sha256": "52c97a229b7fa94504ddb8f957af92ff1176df1e6846b9677cbbb89cedba10a5",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/operations/workspace.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 24689,
+        "sha256": "421bfae933670476ad21827773d7532f81f805c94f5b4f74941622f1757b2baf",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/persons/identity.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 27378,
+        "sha256": "414436fb8659ab8c050426cbb77b020c3e9e063b9fddcd653e550eed02162357",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/persons/import.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 16091,
+        "sha256": "f359b5aa9a3ef21e40403f8f7424a11afb2a317a1240c028c8d6569b01515861",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/persons/index.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 12810,
+        "sha256": "b6702b3c4d85d0473d7fd3f19a94869cb7a53842e1106cbf567898b96f637051",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/persons/map.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 15815,
+        "sha256": "0638ec8611a5a3889195ffc63c8468b67b9778a3f62c27f14008b44d135e652f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/persons/photo.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 6862,
+        "sha256": "49aeaec6d88dcc5b36e2987412401d27ff8ab7b1aed8f4f2c7e84ff4bd31c041",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/persons/points-map.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 8849,
+        "sha256": "85641143595bd2188b0880c8480de7852bfa71814364d0001bf996910f3dd2b8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/persons/quick-actions.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 4018,
+        "sha256": "1f677134bba6e2d07379c2efa968689acd8cc0cb3d80dfd00a4329e0cf3da3f8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/pwa/network.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 18259,
+        "sha256": "819b03bca333c8349c833b3327fd79212406e8822168a88818ecc807606936c8",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/pwa/register.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 9840,
+        "sha256": "0d6e77875bd86739a9358ac699cff72a6deda459737267267c7a6623d7bf3435",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/pwa/static.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 2487,
+        "sha256": "c763e726391eb800d944b2dc22ffe388e0386aef4bfe527c823e804b043650ba",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/pwa/vault.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 9769,
+        "sha256": "1ac28f1bb1d94d424d5e8f9702071f3af5371d62834cbdff4b704b52fda76e65",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/services/index.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 27644,
+        "sha256": "7a17311f4fb02c88863f879c3a2370c9ef071ba0f65174de2aa2a9cdbc393d08",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/session.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 2162,
+        "sha256": "baa77db032ca8acf4e37c116500d6dd0a3e4f82cbdc292e359d95b4ef7b454d9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/statistics/index.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 19532,
+        "sha256": "1cab0245573eeaa759fe698e4b3fa7b89796d8d219695926e8dc45a4ff0929c1",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/structure/map-branches.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 6763,
+        "sha256": "df15a866a4a24185483c653e8b02800510df723109a29006bebbaf4ceede85e9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/territory.js",
+        "estado": "nuevo",
+        "categoria": "activos",
+        "bytes": 24298,
+        "sha256": "f2d36ad9b6dec69c60f961ee5e2954f364974337d573d1b77360029187e02bc6",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/assets/js/ux.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 24145,
+        "sha256": "c341c9034c5993bad824c172c7b8875943539229ed6e1837ec2ab3514f9afe01",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/pwa-assets.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 31192,
+        "sha256": "c875956703d695f703fa8db192bae10ae93ea11897ca76048cffd01f5bbbff31",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/service-worker.js",
+        "estado": "modificado",
+        "categoria": "activos",
+        "bytes": 11639,
+        "sha256": "31cb5b2d1397b7412e8e815681315395e90b8cb536843d0adb481cb4c557f0bf",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "public/statistics/index.php",
+        "estado": "nuevo",
+        "categoria": "codigo_fuente",
+        "bytes": 350,
+        "sha256": "b72ed875bb5cbbdab21b6f2b4f84126d61de7bf2933e67a4cda0b8a9e35d7fa9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/README.md",
+        "estado": "modificado",
+        "categoria": "documentacion",
+        "bytes": 26072,
+        "sha256": "7b2b450042ccaf64eba2e5a36600ea00b0a649172edaf27260d1fc758814c84e"
+      },
+      {
+        "ruta": "tests/account-creation.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 7160,
+        "sha256": "bb7f4506b3ec1c5ee891500e7ca8abb67c20a6e37053adfdf3ef3c9a1881ee36",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/dashboard-browser.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 9692,
+        "sha256": "7b04b8df6e35ff179250d491bd75b68fa822132a987336c6bffa97f23fe09a52",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/dashboard.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 27743,
+        "sha256": "8e841ccde32acba4e5adddc2a64edbe896a28d048d3e2a502b34f9ce13c18602",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa2-browser.js",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 9573,
+        "sha256": "61793d14094df3bbe3f7d33233db5036357dd61b1f14217c8d7f0b174ffa224d",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa2-quota-writer.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 746,
+        "sha256": "6c96c5b5392ed3b0a1fecabbb5439fd23abd15583456564ed93317dda710ee87",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa2.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 33270,
+        "sha256": "498e1ce172635a222dce80f6b92e5a0cd0bf0307d7fa7454e19ace7e8c1f9c09",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa3-browser.js",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 13899,
+        "sha256": "dcf69fe534d94ec06b4761c6f5ce8aeacc8fbc1f239bf621526acc18eda879f9",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa3-writer.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 870,
+        "sha256": "d36b1ef2f23396ca6f2c7dd7f78bbabfcae67b90887e4f7b369529e336ca578d",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa3.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 28522,
+        "sha256": "9c8bb82f758dc3e330f905210ae4ea35c9c63f3b2ad258c3b5689d5f219311be",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa4-browser.js",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 9766,
+        "sha256": "76da21405f05868384b210e5ad3f188e35cd75a1166fbc733a003de7545ca8dd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa4-volume.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 5060,
+        "sha256": "77179ea898756a4c338da847bb2a20a3e2866aad7017e3530169bc1db7a2a594",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa4.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 20645,
+        "sha256": "151c1e7a2e167ea55a948235f0941c6f5eb7b558a02310ab126868b562e1a24c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa5-browser.js",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 13802,
+        "sha256": "42448156b69978a44a0855f96c3994b49c8735fc81731adf4ee1986b7f23688f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa5-volume.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 5505,
+        "sha256": "7562261ff4821b4e787c8fbb17e334db596933d71d4942caa85ba51774b6c154",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa5.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 25468,
+        "sha256": "09b840458d88279ec25fd2382cfcb84604dd82ce6836bdc760692453346b9534",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa6-browser.js",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 10391,
+        "sha256": "902b48ea215600e9ba3341416b9f00b8c8ab863ee83a8c9b5e3da6cbaf6223ee",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa6-load.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 745,
+        "sha256": "11714c0f26510ca96e6d64a9fb8da20acc372fc9715273697a70bd490c32565c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa6-volume.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 8676,
+        "sha256": "6d4bd6c99574c4f4e97081ec68f6ee6beb6c71696372050ede483e96b413b376",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa6.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 16117,
+        "sha256": "4372b83fe90efdcc58b3fe079555abb99a0dd90158ec60c61518231fab983bfe",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa6b-browser.js",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 12861,
+        "sha256": "c9f8ca022d18f23073369aa0f702a807210e6b57fc75d74fcbdf27f6c8de118f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa6b.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 12733,
+        "sha256": "6453a7411cacc0fd2eee4ccc174a694ccf167c46cb83f19f5c9b87390308c8c7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa7-migrations.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 10645,
+        "sha256": "3f467fdbe48313d4160d626ea722cc3c4f9b6395a1a4114014fceea821d6b08c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa7-restore.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 8253,
+        "sha256": "d4079cdc4f60b2d57821860bc1b80f9f746f3e352602b22c4a2cd8771bb7acda",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa7-time.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 2220,
+        "sha256": "d475233b143e154adfcb45b017fa004913eaf393cc96d3fcbe26a1a111b74d47",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa7b-formatos.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 6267,
+        "sha256": "4f52ec5ec70f1342411e6be62c62cd1d671f4f9a747df8664d0a00d2a141be72",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa7b-ops.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 14299,
+        "sha256": "6ad04b0d0d9561fbe39254ea89477b9741d20c28d106e747f3e3883f1612e532",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa7b-queue.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 3407,
+        "sha256": "d7fbbf87ce117efcc1e1e33621d1f7e7047ba69cdcd8a276c11d087c3f9ed8a3",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/etapa7b-time.php",
+        "estado": "nuevo",
+        "categoria": "pruebas",
+        "bytes": 2401,
+        "sha256": "a2f214ab7557837620500d7955c3fa8c1ebb3f647e79d2836bcd2643f4351dbf",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/frontend.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 6601,
+        "sha256": "f9bef039752df7124ec2bda8ce27d47f0ed4ffd2912daa084bb8902ed0e5caec",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/integration.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 40502,
+        "sha256": "dbb4ff1ce7206aba9d2a8affc5b14eb47bd33145a237a4de17d400946b560b07",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/jornada-rules.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 20079,
+        "sha256": "4ed3f299b81df91d3138f3724cac7f71454d1b939aaa18dfab0565ebeef81299",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/level-role.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 9920,
+        "sha256": "7ef7e69bf6e2b7c182550a7d530f43ed32ed07b659f90715914fa94904bed56a",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/messaging-browser.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 22606,
+        "sha256": "c0ba3ccb9684f0088d70a0ab6cd55cc7d35abe701630158ed2f71ae5a06b4752",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/messaging.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 15344,
+        "sha256": "25e9a85649bf482ab5ff315cc75b38b4ec190cf5b79f14b9b476d92843450fbe",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/operations-writer.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 2030,
+        "sha256": "a631b9ed592f6f935944b4aa56029d789c698e47a32d208e78d8d342c0d196d7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/persons-structure-browser.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 11179,
+        "sha256": "e4b11942c244dd8c9b4764a714c7e7b4035d23f4a98118cad871b9d3c7bcf67c",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase2-frontend.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 8273,
+        "sha256": "17c480008629aaf3bf6db0562b9928c2d0f86e4e4fd7c169329ed0863c94892f",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase2.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 27073,
+        "sha256": "e5949541e548f1438dab5ad869f02a25d29032c007b4e4d7fdd204ecee675ed1",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase3-browser.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 20230,
+        "sha256": "574cf35bbaab869639b92f15565d5c3acf0024e04be996f8d0b00210715b22ad",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase3.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 36954,
+        "sha256": "5db69b50046b31b40f9d865b791c33cc7a2b4d0f9df1c759fcedd94db9205811",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase4.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 47589,
+        "sha256": "426390ffa41405072e2af47c79a3a194dfc8a8319bc3e06a9a64d6deddb8dbbe",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase5-coverage.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 35938,
+        "sha256": "0ec8d59b930cffcaebb9f8f98f31022152d900145f40b5183322393ec27ee55b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase5-migrations.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 9509,
+        "sha256": "84b7966830c37b6202ea3fff18ffba9403dc9c5fc8d193ea1d00ab1924ea32f7",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase5.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 16771,
+        "sha256": "5f87c9dc550ca6ebf88f2275189cdbafcae501e1f103c02f403b23f3a592e515",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase6-coverage.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 29447,
+        "sha256": "177ed5186abd8336303f8c1436a627590bc1a9dd81dd0e7307817d6f6756686e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase6-migrations.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 6538,
+        "sha256": "80fa05853bb0858d22ecdcdc3c2fa664ae31ba6e700ef5038ae2c07b39a55a3e",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase7-migrations.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 4589,
+        "sha256": "18a8bd9b945bb2ab2003d3ff9df7092ce535e48585031b27d9c12e17d6f94b78",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/phase7-services.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 8475,
+        "sha256": "979897928b090d8d18524fae38875b241e12e6329c067ac6c19308c8c2768c22",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/post7-browser.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 29487,
+        "sha256": "6cea139f74151f51e21c4e382b1ea1aa33e1e8aa80dc16f74bff1a8cea533255",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/post7-frontend.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 1300,
+        "sha256": "502ac62be2d2f11e0cfb7236b7cc53727cce38d78b664ebc4bc9d33ec2179ad5",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/post7-migrations.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 6189,
+        "sha256": "b017bccf903e4c1ce06c2cdd6cb5919832eb3940387ffe27b743217550cf12dc",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/post7-resume-migrations.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 4878,
+        "sha256": "4c195415f31d44b8f53be08377b70c57ca69e6113d3969cfd1e9c21198e3b08b",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/pwa-browser.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 23251,
+        "sha256": "29ac9c24a693889b4a8466e8aa479bc42fe3b2183ffb4f3d1c161c3071232fbd",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/pwa-control.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 1969,
+        "sha256": "182943cd873a8026e8715c4cea7c9e1c78dfac4a24af6c96722d780e0d911188",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/pwa-persistence-browser.js",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 34847,
+        "sha256": "75a2e8a0605a04a0f66d6e358cf294197f5733518a99981861456d6e483d9b54",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/pwa.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 5639,
+        "sha256": "9c6840e45e4fed7287c3f632f6babfd988a96f30e692a87259252644072c9305",
+        "cotejado_con_arbol_7b": true
+      },
+      {
+        "ruta": "tests/router.php",
+        "estado": "modificado",
+        "categoria": "pruebas",
+        "bytes": 2633,
+        "sha256": "5a10463a9664e27afe5dbdf4037c05e218ccca57c4df23b71566b9815fa6e6b8",
+        "cotejado_con_arbol_7b": true
+      }
+    ],
+    "rutas_nuevas_excluidas": {
+      "SICRAT-Etapa3-capturas.zip": "evidencia en custodia independiente",
+      "SICRAT-Etapa4-capturas.zip": "evidencia en custodia independiente",
+      "SICRAT-Etapa5-capturas.zip": "evidencia en custodia independiente",
+      "SICRAT-Etapa6-capturas.zip": "evidencia en custodia independiente",
+      "SICRAT-Etapa6B-capturas.zip": "evidencia en custodia independiente",
+      "SICRAT-Etapa7-evidencias.zip": "evidencia en custodia independiente",
+      "SICRAT-Etapa7B-evidencias-cierre.zip": "evidencia en custodia independiente",
+      "SICRAT-Etapa7B-evidencias.zip": "evidencia en custodia independiente",
+      "database/geometries/tamaulipas/28-estatal.geojson.gz": "cartografía heredada en transferencia independiente",
+      "database/geometries/tamaulipas/28-municipal.geojson.gz": "cartografía heredada en transferencia independiente",
+      "database/geometries/tamaulipas/catalogo.json.gz": "cartografía heredada en transferencia independiente"
+    },
+    "exclusiones_efectivas_clave": [
+      ".env",
+      ".env.geocoding-test",
+      "docs/",
+      "vendor/",
+      "storage/private/",
+      "storage/cache/*",
+      "storage/logs/*.log"
+    ],
+    "archivos_heredados_fuera_del_empaquetado_web": [
+      ".DS_Store",
+      ".vite/deps/",
+      "tailwick/"
+    ]
+  },
+  "arbol_validado": {
+    "archivo_zip": "SICRAT-Etapa7B-evidencias-cierre.zip",
+    "miembro": "SICRAT-Etapa7B-cierre/analisis/arbol-validado.sha256",
+    "sha256_lista": "37d51354e1dfdeb1e1b5ea309ec10959e9a5a558f41c2510ad007444705a5c26",
+    "archivos_cotejados": 740,
+    "diferencias": 0,
+    "faltantes": 0,
+    "grupos": {
+      "app": 261,
+      "bin": 8,
+      "raiz": 2,
+      "database": 46,
+      "public": 306,
+      "tests": 117
+    },
+    "scripts_esquema_fuera_de_la_lista_sin_cambios_desde_head": {
+      "database/migrate.php": "20fc54a6e44f936facc63c728e18865e3249bd517a02b021464bca0a554eaad3",
+      "database/preflight.php": "267b8d523d027da8d2b4317b82634413ffc842788c68fd57b363974c21613703"
+    },
+    "lint_php": {
+      "version": "8.3.36",
+      "archivos": 406,
+      "fallos": 0
+    }
+  },
+  "esquema": {
+    "version": "045",
+    "base": "database/database.sql",
+    "numero_migraciones": 45,
+    "ultima_migracion": "database/migrations/20261216_045_instantes_migraciones.php",
+    "archivo_zip": "SICRAT-Etapa7B-evidencias-cierre.zip",
+    "miembro": "SICRAT-Etapa7B-cierre/analisis/esquema-final.sha256",
+    "sha256_lista": "2da375b814d4063bdacea5d9e897d1c94dba492614c44c2d84a00abae0568250",
+    "huellas_cotejadas": 46,
+    "lista_igual_a_evidencia_original": true,
+    "archivos_sha256": {
+      "database/database.sql": "48339f405bccc7a8bd14cee5f16e283aa4a6f5a95c896c6d84fdc925f45e1dcc",
+      "database/migrations/20261011_001_identidad_personas.php": "348ad666cbb068c7ae4c3753e08ced18ed8d1c2e0d5cc80ad0c8122cae9cf426",
+      "database/migrations/20261011_002_importaciones_personas.php": "e4835b3b2ad0c164aa113e2d7cc103149dfc6ee6c24bcfab847d08e13bd72d7b",
+      "database/migrations/20261012_003_autorizacion.php": "e8c0091b0042cc9865dd432cfc4c9e3700e5133b9f9f92fe43bc3569eca7e19d",
+      "database/migrations/20261012_004_estructuras.php": "3ce6e7464cb23ad4f7bd13e8c712b3091398e5916a5e8c3db01997791a1e00de",
+      "database/migrations/20261012_005_servicios_comunes.php": "04fc791a2bb98168b541a2bb48ea98972473bc02e997abd9f8b6c3cf4ee44d55",
+      "database/migrations/20261012_006_operaciones.php": "f2345a6b6989ec8496905b082454d6c5c426f106500c48397699fdaca4aabcd5",
+      "database/migrations/20261012_007_finanzas_inventario.php": "e7c2bd057a4dda4855f443cba89d509e9bf0d10f92a808a8afa3c450a1593c0e",
+      "database/migrations/20261013_008_jornada_resultados.php": "2ea69526592bc9743df1815a6b7198951dbb565480223c181e826ee601fba2ae",
+      "database/migrations/20261013_009_revision_post_fase7.php": "2306aa85ee0bbc1d8486912fb64bae2b756407a5d7c704d6a69a505a15066d93",
+      "database/migrations/20261014_010_padron_tipos_casilla.php": "e93506f11fb002ab3ab00a9b50a47bbf6ece218a10eca6efe64a7f9aacdc05c4",
+      "database/migrations/20261017_011_catalogos_geograficos.php": "cc7235d3de1a3949e50655bf3b88f8763cba5e38b9120efbf1780c86148191bb",
+      "database/migrations/20261018_012_mapa_personas.php": "b1a3ecf580f0069789bd8e81fabdbba4b48774457dde38ae97e60d7756b093fa",
+      "database/migrations/20261019_013_niveles_roles.php": "dd693a70223043616278c67f384ca5ff0267f8b111b00462e255f3033386ddcc",
+      "database/migrations/20261109_014_dashboard.php": "efa3bd842a7b8b0c51325acd7f21b4ec315160b7f24ab4c01e8a9ac8b5cd9d5f",
+      "database/migrations/20261117_015_indices_mapa_personas.php": "1626936ce8c5cbbf58d577ee67c8cd22eb9192f7e5ce6dfa3ce7c5002cdb9368",
+      "database/migrations/20261213_016_personas_geografia.php": "2edadf5c18069778486e8943a7d6011a1bc678f6c8d885acbe603461fd02e8e0",
+      "database/migrations/20261213_017_geocodificacion.php": "87c8d1ff62217d385909f4ed42892777fda30a6b813964b29bac07fb4b1e0ca7",
+      "database/migrations/20261213_018_eventos.php": "d98dbaf380263229d99a96f17d441129cd70a4a1930480e3fb2e04be1ca4ee11",
+      "database/migrations/20261213_019_encuestas_tareas_metas.php": "5aeaae9f06611590c4d02e8070db39aaa651832c8d9082776feea5897bc2092e",
+      "database/migrations/20261213_020_atencion_operativa.php": "ae21c16d181fb90880024618a03060dac6e80c1e616bfd564bd0021faa262584",
+      "database/migrations/20261214_021_estadisticas.php": "a099883f0029cc25f60fd48abc71812a7e2b0e42e6f9a0830232ef4b615f2d74",
+      "database/migrations/20261215_022_cartografia_territorial.php": "72573d99cfc6d93e5dc15b6a1bd9dba18f626b5a7818c08ba59673e4ee6f5ad2",
+      "database/migrations/20261215_023_instantes_aprobaciones.php": "68c91bc274c284fe26f2f54acd7b2c028b6ce0de9d7b9affab254b350c3eb258",
+      "database/migrations/20261215_024_instantes_sesiones.php": "fc4161d91e459075237b0c11c26042687282e47c342f8e4308ed5e598bfd1de2",
+      "database/migrations/20261215_025_historial_atencion.php": "3d926b1810dc11a120add2ab43db941cadf3f6c41f98635c7702fd3fad66cbef",
+      "database/migrations/20261215_026_instantes_estructura.php": "7ce23c1e3bae12e54611ea8f564fb022a34a306b0e3d29fe2321151c4e8fde85",
+      "database/migrations/20261215_027_instantes_trabajos.php": "da7f4bd150e8f7b8e120194c98495072f14733c08f987fb22db6fc6540d8a972",
+      "database/migrations/20261215_028_instantes_mensajeria.php": "8f6d2ea2f511ac927aef6a6390f0867aee261c83c993c719743d15069543cdc5",
+      "database/migrations/20261215_029_instantes_archivos_exportaciones.php": "f1fd6c6d0b38ec7d552743eabcf1ecf6372a84a5a42724e7f5012ba23b6a256b",
+      "database/migrations/20261215_030_horarios_eventos.php": "9bd611e4d358026df5f7a67ac17e9eb2cb37e64bfc59de57aeb6a982f1e1bd85",
+      "database/migrations/20261215_031_indice_cola_mixta.php": "bc34b27b6d405554c0c19388bfb89e5bffd28836fa421583edb66e648cd3cd7e",
+      "database/migrations/20261216_032_instantes_tareas_metas.php": "533e80e835ace066c16f45d4f90354ea09e1ca4c48ec19897a42838c99fab11c",
+      "database/migrations/20261216_033_instantes_encuestas.php": "ccb122c6f7c37e982cc117110f2cf98295b3de2bfe432660ad6b881ba22501cf",
+      "database/migrations/20261216_034_instantes_respaldos.php": "62bf2bd866f0611efbb625bc8c73099ef453eb73b20f0b431bad58900e1b1a7a",
+      "database/migrations/20261216_035_instantes_recursos.php": "b901c40a1fa538d1c5beb760fecc4790d7b49187b1f0dd83128f0e83f1028e26",
+      "database/migrations/20261216_036_instantes_notificaciones.php": "16ab9a98c2d64d3cf9376469d7d73afc1e2f199923a1f7cc761eb74592ed1bb5",
+      "database/migrations/20261216_037_instantes_personas_transporte.php": "715a62902045a87bf6b71a46b8056b82a078f03eddeba2d58444d8030ce5c31d",
+      "database/migrations/20261216_038_instantes_estructura_operativa.php": "cf422586f1b79b7add2e3ec907beba9e9f523721411eb22f0f7f08db7cd24cbf",
+      "database/migrations/20261216_039_instantes_usuarios.php": "91b5bb4515db1509d5ac4f1a23f4c1db1a50331e06dfd8f7b70811e927fe4f0e",
+      "database/migrations/20261216_040_instantes_cartografia.php": "d588d1fd808f8bce23771d43cd61a93a092175704b2ebcab683a76279449258c",
+      "database/migrations/20261216_041_indice_vencimientos_aprobaciones.php": "828a1756ab7fe5668254eabba6587926aa620cc4e4d571b6833fd7605ba2bb83",
+      "database/migrations/20261216_042_instantes_domicilios.php": "590cdc27b86fa4f8cdc34ec5450f2e9b10173773be45f4ee8825d72609f72c49",
+      "database/migrations/20261216_043_instantes_jornada_casillas.php": "cc861b3e1c5054c7b4880513e629a419f2cbde5c916ffd4900c5665ec1080fe3",
+      "database/migrations/20261216_044_instantes_administracion.php": "4cc42f898122e157eaa18aa42f7892141cbe0aa009b77a99a70f853f8080585c",
+      "database/migrations/20261216_045_instantes_migraciones.php": "22fe108a10b00f67c19ca6b0d2e3da26cb06ae0b6c5ec9dfd2402dfd8d79b4b4"
+    }
+  },
+  "pwa": {
+    "version": "32b35adc5cbb0ead",
+    "version_recalculada": "32b35adc5cbb0ead",
+    "activos_cotejados": 277,
+    "diferencias": 0,
+    "faltantes": 0,
+    "archivo_zip": "SICRAT-Etapa7B-evidencias-cierre.zip",
+    "miembro_huellas_de_activos": "SICRAT-Etapa7B-cierre/pwa/huellas-pwa.json",
+    "sha256_miembro_huellas_de_activos": "680449e37435d3e6964ce55373d26d03f6ee5fd97d8aa56adb360c16e26a4680",
+    "miembro_validacion_relevo": "SICRAT-Etapa7B-cierre/pwa/validacion-huellas-pwa.json",
+    "manifiesto_web": {
+      "ruta": "public/manifest.webmanifest",
+      "campo_version": null,
+      "id": "/",
+      "start_url": "/",
+      "scope": "/",
+      "bytes": 722,
+      "sha256": "14704a3243fed3d394df87627c90bb239d0861f3f17acacfd29fd2fe54811a8a"
+    },
+    "mapa_de_activos": {
+      "ruta": "public/pwa-assets.js",
+      "bytes": 31192,
+      "sha256": "c875956703d695f703fa8db192bae10ae93ea11897ca76048cffd01f5bbbff31"
+    },
+    "service_worker": {
+      "ruta": "public/service-worker.js",
+      "bytes": 11639,
+      "sha256": "31cb5b2d1397b7412e8e815681315395e90b8cb536843d0adb481cb4c557f0bf"
+    }
+  },
+  "composer": {
+    "php_local": "8.3.36",
+    "archivos": {
+      "composer.json": {
+        "bytes": 463,
+        "sha256": "54c880232a4ca269e1b7c7987ffb46a41c609ed05c152de9b3c9ecb1a0066074"
+      },
+      "composer.lock": {
+        "bytes": 17166,
+        "sha256": "f3aad68a90e3ff5442a984f92aa2b3d8dc2c4bc81772aab152142bbc45202d8a"
+      }
+    },
+    "content_hash": "88fe82594d25f7cb3a17b9a4b5b315d3",
+    "dependencias": {
+      "chillerlan/php-qrcode": "6.0.1",
+      "chillerlan/php-settings-container": "3.3.0",
+      "openspout/openspout": "v4.32.0",
+      "phpmailer/phpmailer": "v7.1.1",
+      "tecnickcom/tcpdf": "6.11.3"
+    },
+    "dependencias_desarrollo": 0,
+    "lock_validado": true,
+    "plataforma_local_correcta": true,
+    "avisos": [
+      "campo de licencia ausente",
+      "restricción exacta de openspout/openspout"
+    ],
+    "instalacion_en_destino": "composer install --no-dev --prefer-dist --optimize-autoloader"
+  },
+  "evidencias": {
+    "cierre": {
+      "ruta": "SICRAT-Etapa7B-evidencias-cierre.zip",
+      "bytes": 4183654,
+      "sha256": "e9d0883ccc6fa3ee691fff97f9aa3db0be7d1682a4a1ed4dbaba7d80fc54cefd",
+      "miembros_archivo": 277,
+      "crc_correcto": true,
+      "raiz_interna": "SICRAT-Etapa7B-cierre",
+      "miembro_sumario": "SICRAT-Etapa7B-cierre/SHA256SUMS",
+      "sha256_sumario": "155fb15ad780efb28335cefb78b110d08fec80d1087aff5ea84b6a1496a0d6c6",
+      "miembros_cotejados_sha256": 276,
+      "criterios_resueltos": 24,
+      "php": "8.3.36",
+      "regresion_resumen": "SICRAT-Etapa7B-cierre/r01/resumen.tsv",
+      "regresion_resumen_sha256": "8e9c9c67f84e978e44b7f082541a84b465b8da81f321cf1e04276a57a5314cb3",
+      "motores": {
+        "mysql": {
+          "version": "8.0.46",
+          "bloques": {
+            "personas-eventos": 1136,
+            "encuestas-tareas-metas": 1059,
+            "cola-concurrencia": 1124,
+            "atencion-estadisticas-cartografia": 1422,
+            "jornada-mensajeria-finanzas": 3638,
+            "administracion-auditoria": 99,
+            "restauracion": 1581
+          },
+          "total_incluidas_restauraciones": 10059,
+          "restauracion": 1581,
+          "restauracion_sha256": {
+            "restauracion-verificada.json": "81f01fee19ad772e1daf5c188e761e29c7ca33089114f79363148f31e80e6686",
+            "etapa7-restauracion.json": "d15277f9b3219a990d648da5e7c8472c33db3801d0f110880d1b8ed14b066042"
+          },
+          "evidencia_regresion": "SICRAT-Etapa7B-cierre/r01/mysql/resultados.tsv",
+          "evidencia_regresion_sha256": "5a2c34d8fa17ab12cd63492943e4f6263c319f505668cef0165d1f3b88a4ea6a",
+          "registro_restauracion": "SICRAT-Etapa7B-cierre/r01/mysql/restauracion-verificada.json",
+          "respaldo_de_ensayo_sha256": "102bc87a09187bed8fe1253a85d1046d1136c73c11349a7ad400340f09946873",
+          "cotejo_restauracion": {
+            "tablas": 26,
+            "archivos": 29,
+            "versiones_cartograficas": 5,
+            "consultas_http": 5
+          },
+          "relevo_pwa": {
+            "miembro": "SICRAT-Etapa7B-cierre/pwa/mysql/pwa-release-result.json",
+            "sha256": "123c30e659674723474e0336688ee28709f616ddf2f6c28613a87ab6f98d9c5c",
+            "comprobaciones": 31,
+            "vigencia_offline_ms": 43200000
+          }
+        },
+        "maria": {
+          "version": "10.4.21-MariaDB",
+          "bloques": {
+            "personas-eventos": 1136,
+            "encuestas-tareas-metas": 1059,
+            "cola-concurrencia": 1124,
+            "atencion-estadisticas-cartografia": 1422,
+            "jornada-mensajeria-finanzas": 3638,
+            "administracion-auditoria": 99,
+            "restauracion": 1581
+          },
+          "total_incluidas_restauraciones": 10059,
+          "restauracion": 1581,
+          "restauracion_sha256": {
+            "restauracion-verificada.json": "80906c416186a506ad7eaaf696c9d956b55818d68f3216078eabb550b47a6f5b",
+            "etapa7-restauracion.json": "a42132cc4c373c1b052d3fed77301af7c70a226781004f6c1815e26464d8d1e6"
+          },
+          "evidencia_regresion": "SICRAT-Etapa7B-cierre/r01/maria/resultados.tsv",
+          "evidencia_regresion_sha256": "5a2c34d8fa17ab12cd63492943e4f6263c319f505668cef0165d1f3b88a4ea6a",
+          "registro_restauracion": "SICRAT-Etapa7B-cierre/r01/maria/restauracion-verificada.json",
+          "respaldo_de_ensayo_sha256": "58abd7faaef8b0df6ad68573ada5973d810d324c3152bce3375a6e1d2bcf2ce3",
+          "cotejo_restauracion": {
+            "tablas": 26,
+            "archivos": 29,
+            "versiones_cartograficas": 5,
+            "consultas_http": 5
+          },
+          "relevo_pwa": {
+            "miembro": "SICRAT-Etapa7B-cierre/pwa/maria/pwa-release-result.json",
+            "sha256": "557fa7b3600c55aaa54725a6b8c800616948635a6417c6c4646c2b76767c1b1e",
+            "comprobaciones": 31,
+            "vigencia_offline_ms": 43200000
+          }
+        }
+      }
+    },
+    "custodia_separada": {
+      "SICRAT-Etapa3-capturas.zip": {
+        "bytes": 2205433,
+        "sha256": "d78c439ebc8d91bf92e608436e22547c89f77be2b4f0e8069dc1da0c246d06fe",
+        "miembros_archivo": 22,
+        "crc_correcto": true
+      },
+      "SICRAT-Etapa4-capturas.zip": {
+        "bytes": 4148844,
+        "sha256": "da463b4685ad1b7dd21952db8d6c1fab892809c486fc6758f472490d838dc9c6",
+        "miembros_archivo": 39,
+        "crc_correcto": true
+      },
+      "SICRAT-Etapa5-capturas.zip": {
+        "bytes": 3444548,
+        "sha256": "16d945b402eb06a146d4c5004b82e0792df595db7ab936b3a5e1e5b527dde833",
+        "miembros_archivo": 28,
+        "crc_correcto": true
+      },
+      "SICRAT-Etapa6-capturas.zip": {
+        "bytes": 4676575,
+        "sha256": "cdd28cafde67729358893d3e3debfb8216bf5a907a4017e3b55afd42b4e24b98",
+        "miembros_archivo": 24,
+        "crc_correcto": true
+      },
+      "SICRAT-Etapa6B-capturas.zip": {
+        "bytes": 3758323,
+        "sha256": "1f5d2200e1cbe72f0134abfd5562cf8e8fdca18bc6cc3bb0ec51dc9573ec7016",
+        "miembros_archivo": 23,
+        "crc_correcto": true
+      },
+      "SICRAT-Etapa7-evidencias.zip": {
+        "bytes": 3309210,
+        "sha256": "86f7dafcf27fe54128070564d55d107b76aa214baf5dd4c90642cca4d2e6710e",
+        "miembros_archivo": 44,
+        "crc_correcto": true
+      },
+      "SICRAT-Etapa7B-evidencias-cierre.zip": {
+        "bytes": 4183654,
+        "sha256": "e9d0883ccc6fa3ee691fff97f9aa3db0be7d1682a4a1ed4dbaba7d80fc54cefd",
+        "miembros_archivo": 277,
+        "crc_correcto": true
+      },
+      "SICRAT-Etapa7B-evidencias.zip": {
+        "bytes": 1688916,
+        "sha256": "615afb6c765b5ac77d5b9a9a2335894c4ef0a548e90632ab5a0cbb1592e69c7f",
+        "miembros_archivo": 87,
+        "crc_correcto": true
+      },
+      "docs/SICRAT-Etapa2-capturas.zip": {
+        "bytes": 1873535,
+        "sha256": "f7d1346442fb5058132abcfb692cc1b81a5140a7380d88911ee30d32958ecce1",
+        "miembros_archivo": 22,
+        "crc_correcto": true
+      }
+    },
+    "bytes_totales": 29289038
+  },
+  "cartografia": {
+    "paquetes_modernos": {
+      "package-01": {
+        "source": "INEGI",
+        "state": "01",
+        "version": "mg-eic-2025-edicion-2026",
+        "cutoff": "2025-11-14",
+        "downloaded": "2026-12-15",
+        "ruta": "storage/private/cartografia/package-01",
+        "sha256_manifiesto": "5a9ced627e12d5455b5ed7e8e571da905938206a5338b09483405bf01e693fa4",
+        "bytes_validados_sin_manifiesto": 39601247,
+        "bytes_incluido_manifiesto": 39607054,
+        "capas": {
+          "estado": 1,
+          "municipio": 11,
+          "localidad": 2999
+        },
+        "relaciones": 6009,
+        "relaciones_pendientes": 0,
+        "originales": {
+          "01_aguascalientes.zip": {
+            "file": "01_aguascalientes.zip",
+            "original_sha256": "cf7ac4dc3ef8ec4f3dbd7a7ab1b356177a83d41898d3d6d12caced7dbe1bcf00",
+            "sha256": "cf7ac4dc3ef8ec4f3dbd7a7ab1b356177a83d41898d3d6d12caced7dbe1bcf00"
+          }
+        },
+        "archivos_sha256": {
+          "01_aguascalientes.zip": "cf7ac4dc3ef8ec4f3dbd7a7ab1b356177a83d41898d3d6d12caced7dbe1bcf00",
+          "estado.ndjson.gz": "d0fd683c432a3c44c9a77fc45f9fc085010259e851d86f73a393e220c77bb2f9",
+          "localidad.ndjson.gz": "e2a2716b0eaef57618d11fdd81a6df490ba68b2b73f9cbccfd32a61852cfa968",
+          "municipio.ndjson.gz": "36b3c9eca10094efca8a435bebedd973e99a2cd813e5ae49c6870efc3330bfa7",
+          "relations.json.gz": "b4810f87e261040e12223a561166993b71f34815487ea2aefd2f06417ecba92c"
+        },
+        "uso": "solo_ampliacion_de_pruebas",
+        "entrega": false
+      },
+      "package-19": {
+        "source": "INEGI",
+        "state": "19",
+        "version": "mg-eic-2025-edicion-2026",
+        "cutoff": "2025-11-14",
+        "downloaded": "2026-12-15",
+        "ruta": "storage/private/cartografia/package-19",
+        "sha256_manifiesto": "539e4092da69d2a571e3cc360822c06a7d71e5f1a0b828d0509eab67b32243d4",
+        "bytes_validados_sin_manifiesto": 99092594,
+        "bytes_incluido_manifiesto": 99098172,
+        "capas": {
+          "estado": 1,
+          "municipio": 51,
+          "localidad": 10810
+        },
+        "relaciones": 21671,
+        "relaciones_pendientes": 0,
+        "originales": {
+          "19_nuevoleon.zip": {
+            "file": "19_nuevoleon.zip",
+            "original_sha256": "e0543ec80cdf6fb9741ffc23c77e88a84e7a3b2ce258b4c717ce0a9666f71ee9",
+            "sha256": "e0543ec80cdf6fb9741ffc23c77e88a84e7a3b2ce258b4c717ce0a9666f71ee9"
+          }
+        },
+        "archivos_sha256": {
+          "19_nuevoleon.zip": "e0543ec80cdf6fb9741ffc23c77e88a84e7a3b2ce258b4c717ce0a9666f71ee9",
+          "estado.ndjson.gz": "0cd4e19408c9550209ba2e00a94024a1a4be6b57fbec6697e1e9ed6694bac2e9",
+          "localidad.ndjson.gz": "0c802afd732a74688cdd7c8d1ac5c6cddd1c43322c0304912717425070f09cb6",
+          "municipio.ndjson.gz": "2eb39894c55a5c2312ad99b1c2a5331d0f72409c43d821a193b790fa1789011f",
+          "relations.json.gz": "3491f1c6b468b8136a7c13a32698f488e6dcd8ba4c6f1f9a1ad9f28ca090fc3d"
+        },
+        "uso": "entrega_inegi_activacion_explicita",
+        "entrega": true
+      },
+      "package-19-ine": {
+        "source": "INE",
+        "state": "19",
+        "version": "ieepcnl-pe-2023-2024",
+        "cutoff": null,
+        "catalog_cutoff": "2023-11-30",
+        "downloaded": "2026-12-15",
+        "historical_only": true,
+        "ruta": "storage/private/cartografia/package-19-ine",
+        "sha256_manifiesto": "76d585724a077dbd3cb0f26730033a369e78f5ec6a372f7f6d3f35aa8a9abd03",
+        "bytes_validados_sin_manifiesto": 95251209,
+        "bytes_incluido_manifiesto": 95258917,
+        "capas": {
+          "estado": 1,
+          "municipio_electoral": 51,
+          "distrito_federal": 14,
+          "distrito_local": 26,
+          "seccion": 2912
+        },
+        "relaciones": 11739,
+        "relaciones_pendientes": 0,
+        "originales": {
+          "ieepcnl-2024.zip": {
+            "file": "ieepcnl-2024.zip",
+            "original_sha256": "e4a21ba3e9f87e5e494a55dc52de35c3feffa6ae30279521a14eaa5c7df2f79e",
+            "sha256": "e4a21ba3e9f87e5e494a55dc52de35c3feffa6ae30279521a14eaa5c7df2f79e"
+          },
+          "ieepcnl-secciones-2024.xlsx": {
+            "file": "ieepcnl-secciones-2024.xlsx.gz",
+            "original_sha256": "f38f920efd4b1baf07e7865e9f6b100a1eea8497b7fa957233b1c9bd6aa89a5b",
+            "sha256": "7fa3fef96f60f2cb71187a1c9d8e12a9b272b5a825f3c359be6f5db4ab4868a4"
+          },
+          "ieepcnl-municipios-2024.xlsx": {
+            "file": "ieepcnl-municipios-2024.xlsx.gz",
+            "original_sha256": "2349db8110d814dcbfc255502732724ab6c071dcd775f6621b225a9b327515b0",
+            "sha256": "ff2b8cca71d060e79f52a8922ac7aefa96ed30ac8c19358c0bca3223048d9766"
+          }
+        },
+        "archivos_sha256": {
+          "distrito_federal.ndjson.gz": "7ccc621c0d9e873681fc5ffdb2e8d8c0c0053dbe3addfac614f856f28147afba",
+          "distrito_local.ndjson.gz": "1d1c7f10dd622eccbe56195e2c5d75a105daaa2fb743953981856b253f60984d",
+          "estado.ndjson.gz": "bf7cb10e5442956c9782a8ba7f8007a880db69ac85075c998e809785cacadce2",
+          "ieepcnl-2024.zip": "e4a21ba3e9f87e5e494a55dc52de35c3feffa6ae30279521a14eaa5c7df2f79e",
+          "ieepcnl-municipios-2024.xlsx.gz": "ff2b8cca71d060e79f52a8922ac7aefa96ed30ac8c19358c0bca3223048d9766",
+          "ieepcnl-secciones-2024.xlsx.gz": "7fa3fef96f60f2cb71187a1c9d8e12a9b272b5a825f3c359be6f5db4ab4868a4",
+          "municipio_electoral.ndjson.gz": "860eda800a116741c95ce286b087e456f98321de0e864c150074ff14f22b1057",
+          "relations.json.gz": "4b19153a3c9b29c41c921728cf35c25a4c5dc14df191b722e4aa2fab768122dd",
+          "seccion.ndjson.gz": "824a2013f50b542d54729f65ca4b70a288f545afcefae7de11c6caf99779956d"
+        },
+        "uso": "entrega_electoral_publicacion_historica",
+        "entrega": true
+      },
+      "package-28": {
+        "source": "INEGI",
+        "state": "28",
+        "version": "mg-eic-2025-edicion-2026",
+        "cutoff": "2025-11-14",
+        "downloaded": "2026-12-15",
+        "ruta": "storage/private/cartografia/package-28",
+        "sha256_manifiesto": "a5b5afebda80ffd6ef56d71a7260dd8d2fac64159c7d076ad4348c9ab61fdb3d",
+        "bytes_validados_sin_manifiesto": 79549775,
+        "bytes_incluido_manifiesto": 79554723,
+        "capas": {
+          "estado": 1,
+          "municipio": 43,
+          "localidad": 13960
+        },
+        "relaciones": 27963,
+        "relaciones_pendientes": 0,
+        "originales": {
+          "28_tamaulipas.zip": {
+            "file": "28_tamaulipas.zip",
+            "original_sha256": "bdd56a94e9078b51f43a0ce27077d970fb3e87c41566bbd0cc19f36d2ad8e64a",
+            "sha256": "bdd56a94e9078b51f43a0ce27077d970fb3e87c41566bbd0cc19f36d2ad8e64a"
+          }
+        },
+        "archivos_sha256": {
+          "28_tamaulipas.zip": "bdd56a94e9078b51f43a0ce27077d970fb3e87c41566bbd0cc19f36d2ad8e64a",
+          "estado.ndjson.gz": "455d67e2fdab230ba95ac00136558db2bb3ea1a4dd70437bcbd4e8452ed8efed",
+          "localidad.ndjson.gz": "141968b894902bf0a74db239d91e288f8b73658ec391435b94aef3d9e6bea89d",
+          "municipio.ndjson.gz": "eacb4d438ac3c21dbebcc5ff0f30ed608383911990b002b8802c609ebcc9ec07",
+          "relations.json.gz": "958e51912734cc7dc6f03d3e0cd69ef278545d426ede5e1021d3500e3eb9a58e"
+        },
+        "uso": "entrega_inegi_activacion_explicita",
+        "entrega": true
+      }
+    },
+    "heredada_tamaulipas": {
+      "ruta": "database/geometries/tamaulipas",
+      "fuente": "INEGI",
+      "entidad": "28",
+      "version": "INEGI-servicio-2026-12-14-28",
+      "fecha": "2026-12-14",
+      "catalogo_sha256_descomprimido": "0486f76ca0bee7cf44c187e45184f764e247c894c1a5bfffd019e6937d6a6be2",
+      "catalogo_sha256": "24057c60e78218edd83091e68cabc99323752099489b6229d81f767c09ef10ee",
+      "areas": {
+        "estado": 1,
+        "municipio": 43
+      },
+      "archivos": {
+        "28-estatal.geojson.gz": {
+          "bytes": 310590,
+          "sha256": "95b9f62521a40418cb87d38455294fd635b2908038881cc5ced32e16c0a32a98"
+        },
+        "28-municipal.geojson.gz": {
+          "bytes": 591159,
+          "sha256": "51d05aa86e4d75daef1551a360b0771eebcf99a82cb3b84e4086e236c28fd605"
+        },
+        "catalogo.json.gz": {
+          "bytes": 123846,
+          "sha256": "24057c60e78218edd83091e68cabc99323752099489b6229d81f767c09ef10ee"
+        }
+      },
+      "originales_sha256_descomprimidos": {
+        "28-municipal.geojson.gz": "adb820abec1ea2d09a1d909394b02560899a25c29a054497b45f492557cac807",
+        "28-estatal.geojson.gz": "4290d5a49f8dce6bb0a3dc98f846ceb772ccf7bd9a40d926befdd3d9c4369c4c"
+      },
+      "restauracion_sha256": "d00411dab447e1d662cb23755eb4789da5bd9c7efa18b3176cd025ae597dbe75",
+      "entrega": true,
+      "uso": "compatibilidad_historica",
+      "formula_huella_registrada": "SHA-256 de la concatenación de la huella hex del original estatal descomprimido, el JSON de geometría estatal y el JSON de población estatal serializados con Values::json",
+      "origen_relaciones": "database/migrations/20261215_022_cartografia_territorial.php"
+    },
+    "bytes_transferencia_sin_paquete_de_pruebas": 274937407,
+    "electoral_2026_2027": {
+      "estado": "pendiente",
+      "entidades": [
+        "19",
+        "28"
+      ]
+    }
+  },
+  "documentacion": {
+    "archivos": {
+      "CATALOGO_INDICADORES_SICRAT.md": {
+        "bytes": 16300,
+        "sha256": "0cfdb05c8f352a4b59104a840b716b606cf376c4ebd72d5d8f261ffc3a4b7152"
+      },
+      "CIERRE_TEMPORAL_ETAPA7B.md": {
+        "bytes": 41309,
+        "sha256": "072e5c7b9c4749659860850baca491b90e7c23d1c98a87e9982d3f05006e72b2"
+      },
+      "INFORME_ETAPA2_SICRAT.md": {
+        "bytes": 21451,
+        "sha256": "f41432866912b6179f2f9e8d527db4515c6adf1d2c0ee16c5ce5aa8117a320ea"
+      },
+      "INFORME_ETAPA3_SICRAT.md": {
+        "bytes": 17006,
+        "sha256": "da954ffc534feccb737bdddaae61139d01393bc3487776ce48b2aa16ee14ff17"
+      },
+      "INFORME_ETAPA4_SICRAT.md": {
+        "bytes": 15761,
+        "sha256": "293f9707441ecdcb8def2253a0ae53cda7c41ec30761875c8a7308777d867d39"
+      },
+      "INFORME_ETAPA5_SICRAT.md": {
+        "bytes": 18700,
+        "sha256": "b76b29925355a2a15524c1722efc72d94e9f366c4c085f38a46724096e73fe61"
+      },
+      "INFORME_ETAPA6B_SICRAT.md": {
+        "bytes": 22842,
+        "sha256": "2d4c7c45cd47a365fb7c0a9fe4924753e7a5b3e2180829745612654fba065031"
+      },
+      "INFORME_ETAPA6_SICRAT.md": {
+        "bytes": 17734,
+        "sha256": "a0c992e843315bb725c630bb2e4d9d81b8320e6640a466d84c6a7d2dccba4f4a"
+      },
+      "INFORME_ETAPA7B_SICRAT.md": {
+        "bytes": 20077,
+        "sha256": "52ac5b47f5a28891b2cdcfb48e8638309054e04a70fba6f5433a648303493703"
+      },
+      "INFORME_ETAPA7_SICRAT.md": {
+        "bytes": 15566,
+        "sha256": "a2d6c0f336553891e0c954e7e8893fea37bfd863a6887ed0df76c367da2e01a8"
+      },
+      "INVENTARIO_CARTOGRAFIA_SICRAT.md": {
+        "bytes": 5279,
+        "sha256": "6d3e60dae46c87c76819adde895bf345367fa4a9944808b9a154f33c2d531754"
+      },
+      "INVENTARIO_TEMPORAL_SICRAT.md": {
+        "bytes": 126682,
+        "sha256": "850a534c7bd03afa088d1a37327d19b692bde4474818c4ac47762278fe408993"
+      },
+      "MATRIZ_VALIDACION_SICRAT.md": {
+        "bytes": 16900,
+        "sha256": "996691510ed84b8076047801844972e63bcf35a6f0c809aa634c1b21a8435dbf"
+      },
+      "PENDIENTES_PREPRODUCCION_SICRAT.md": {
+        "bytes": 2262,
+        "sha256": "f47c409b55fd9c1e87999cd112c4b687affdd551b858d9dc358d900ccba67265"
+      },
+      "POLITICA_TEMPORAL_SICRAT.md": {
+        "bytes": 12351,
+        "sha256": "95a1fc8d31b4fdd24af214a6626759c1edf6698bb4abae37db29777ea6df8f9d"
+      },
+      "PREPARACION_PREPRODUCCION_SICRAT.md": {
+        "bytes": 24827,
+        "sha256": "dfafd8ecd168c1cd67315c9980b606f833ca4f7fee664503ab6853964378c347"
+      },
+      "PROCEDIMIENTO_DESPLIEGUE_PRUEBAS_SICRAT.md": {
+        "bytes": 9218,
+        "sha256": "2b6f7b2762e1dd776c811dd43a24deff39bc1d71797135d7595434afc1b4631d"
+      },
+      "README.md": {
+        "bytes": 293,
+        "sha256": "e2f77e54a429fb487424354c23a8402ddd411694a32af2c52484d42aebfe9efd"
+      },
+      "VALIDACION_ACTUALIZACION_PWA_SICRAT.md": {
+        "bytes": 7263,
+        "sha256": "656366ab493fd63d98501ad3f511459f63cd4e053d26e5df9664d7a10a868049"
+      },
+      "database/migrations/README.md": {
+        "bytes": 20069,
+        "sha256": "4d35d71ab8b7818e7a22793f31235e703e1147fa33ca5fc315263c6c01308bb7"
+      },
+      "tests/README.md": {
+        "bytes": 26072,
+        "sha256": "7b2b450042ccaf64eba2e5a36600ea00b0a649172edaf27260d1fc758814c84e"
+      }
+    },
+    "copias_del_zip_cotejadas": 8
+  },
+  "hallazgos_sensibles": {
+    "seleccion_preexistente_revisada": 319,
+    "blobs_historicos_revisados": 1929,
+    "cuenta_semilla_historica": {
+      "ruta": "database/database.sql",
+      "linea": 118,
+      "activa": true,
+      "privilegiada": true,
+      "requiere_control_antes_de_habilitar_pruebas": true,
+      "tratamiento": "Aprovisionar la cuenta de destino por canal privado, desactivar o sustituir la credencial de la semilla si existe, y tratar la exposición histórica por separado."
+    },
+    "configuracion_rastreada": {
+      "ruta": "app/Core/config.php",
+      "requerida_por_bootstrap": true,
+      "valores_operativos_por_entorno": true
+    },
+    "entorno_excluido": [
+      ".env",
+      ".env.geocoding-test"
+    ]
+  },
+  "transferencia": {
+    "desde_git": [
+      "app/",
+      "bin/",
+      "database/",
+      "public/",
+      "composer.json",
+      "composer.lock"
+    ],
+    "independiente": [
+      "paquetes cartográficos",
+      "evidencias custodiadas",
+      "respaldo y archivos privados autorizados"
+    ],
+    "generar_o_configurar": [
+      "vendor/",
+      "entorno y secretos",
+      "Nginx y PHP-FPM",
+      "MySQL y permisos",
+      "workers y scheduler",
+      "sesiones, caché y logs",
+      "almacenamiento privado, temporales y respaldos",
+      "restauración del entorno de pruebas"
+    ],
+    "procedimiento": "PROCEDIMIENTO_DESPLIEGUE_PRUEBAS_SICRAT.md"
+  }
+}

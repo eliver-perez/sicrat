@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Services\Operations\OperationalTime;
+
 use PDO;
 use App\Auth\Authorization;
 
@@ -168,6 +170,7 @@ class PersonsRepository
     }
 
     public function insertPerson(array $data): int {
+        $instant=OperationalTime::now();
         $stmt = $this->db->prepare("
             INSERT INTO personas (
                 uuid,
@@ -178,7 +181,8 @@ class PersonsRepository
                 paterno,
                 materno,
                 registrado_por,
-                f_registro
+                f_registro,
+                registro_utc
             ) VALUES (
                 :uuid,
                 :organizacion,
@@ -188,7 +192,8 @@ class PersonsRepository
                 :paterno,
                 :materno,
                 :registro,
-                NOW()
+                :local,
+                :utc
             )
         ");
 
@@ -200,6 +205,8 @@ class PersonsRepository
         $stmt->bindValue(':paterno', $data['last_name'], PDO::PARAM_STR);
         $stmt->bindValue(':materno', $data['last_name_2'], PDO::PARAM_STR);
         $stmt->bindValue(':registro', $data['uid'], PDO::PARAM_INT);
+        $stmt->bindValue(':local', OperationalTime::local($instant));
+        $stmt->bindValue(':utc', $instant);
         $stmt->execute();
 
         return (int) $this->db->lastInsertId();

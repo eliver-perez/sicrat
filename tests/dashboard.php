@@ -46,24 +46,39 @@ $otherTask=dashboardApi('/api/operations/tareas','POST',['title'=>'SECRETO rama 
 $personA=(int)$connection->query("SELECT persona FROM usuarios WHERE usuario='dashboard-a'")->fetchColumn();
 $personB=(int)$connection->query("SELECT persona FROM usuarios WHERE usuario='dashboard-b'")->fetchColumn();
 $personC=(int)$connection->query("SELECT persona FROM usuarios WHERE usuario='dashboard-c'")->fetchColumn();
-$connection->prepare("INSERT INTO incidencias(uuid,organizacion,proceso,persona,tipo,descripcion,prioridad,estatus,reportado_por,responsable,estado,f_reporte,folio) VALUES (?,1,?,?,1,'Atender incidencia Dashboard',4,1,?,?,'abierta',NOW(),'DB-INC')")->execute([random_bytes(16),$dashboardProcess,$personA,$dashboardIds['a'],$personA]);
-$connection->prepare("INSERT INTO peticiones(uuid,organizacion,proceso,persona,capturado_por,categoria,descripcion,prioridad,estado,responsable,fecha,folio) VALUES (?,1,?,?,?,'Apoyo','Atender petición Dashboard',2,'abierta',?,NOW(),'DB-PET')")->execute([random_bytes(16),$dashboardProcess,$personA,$dashboardIds['a'],$personA]);
+$caseInstant=App\Services\Operations\OperationalTime::now();
+$caseCivil=App\Services\Operations\OperationalTime::local($caseInstant);
+$connection->prepare("INSERT INTO incidencias(uuid,organizacion,proceso,persona,tipo,descripcion,prioridad,estatus,reportado_por,responsable,estado,f_reporte,fecha_utc,folio) VALUES (?,1,?,?,1,'Atender incidencia Dashboard',4,1,?,?,'abierta',?,?,'DB-INC')")->execute([random_bytes(16),$dashboardProcess,$personA,$dashboardIds['a'],$personA,$caseCivil,$caseInstant]);
+$connection->prepare("INSERT INTO peticiones(uuid,organizacion,proceso,persona,capturado_por,categoria,descripcion,prioridad,estado,responsable,fecha,fecha_utc,folio) VALUES (?,1,?,?,?,'Apoyo','Atender petición Dashboard',2,'abierta',?,?,?,'DB-PET')")->execute([random_bytes(16),$dashboardProcess,$personA,$dashboardIds['a'],$personA,$caseCivil,$caseInstant]);
 $taskId=(int)$connection->query("SELECT id FROM tareas WHERE titulo='Preparar equipo Dashboard'")->fetchColumn();
-$audit=$connection->prepare("INSERT INTO auditoria(organizacion,proceso,usuario,accion,entidad,entidad_id,f_registro) VALUES (1,?,?,'editar','tareas',?,NOW())");
+$audit=$connection->prepare("INSERT INTO auditoria(organizacion,proceso,usuario,accion,entidad,entidad_id,f_registro,fecha_utc)
+    VALUES (1,?,?,'editar','tareas',?,'2026-12-16 15:41:58','2026-12-16 15:41:58')");
 foreach(['a','b','c'] as $suffix) $audit->execute([$dashboardProcess,$dashboardIds[$suffix],$taskId]);
 // A shared structure event needs its historical election snapshot, never just today's membership.
 $memberB=$connection->prepare('SELECT id FROM estructura WHERE uuid=?');$memberB->execute([App\Services\Common\Values::binary($dashboardMembers['b'])]);$memberBId=(int)$memberB->fetchColumn();
-$sharedAudit=$connection->prepare("INSERT INTO auditoria(organizacion,proceso,usuario,accion,entidad,entidad_id,informacion,f_registro) VALUES (1,NULL,?,'alta','estructura',?,?,NOW())");
+$sharedAudit=$connection->prepare("INSERT INTO auditoria(organizacion,proceso,usuario,accion,entidad,entidad_id,informacion,f_registro)
+    VALUES (1,NULL,?,'alta','estructura',?,?,'2026-12-15 09:41:58')");
 $sharedAudit->execute([$dashboardIds['b'],$memberBId,json_encode(['elecciones'=>[$dashboardProcess]])]);
 $sharedAudit->execute([$dashboardIds['b'],$memberBId,json_encode(['elecciones'=>[1]])]);
 $connection->prepare("INSERT INTO auditoria(organizacion,proceso,usuario,accion,entidad,entidad_id,f_registro) VALUES (2,?,?, 'editar','tareas',?,NOW()),(1,1,?,'editar','tareas',?,NOW())")->execute([$dashboardProcess,$dashboardIds['b'],$taskId,$dashboardIds['b'],$taskId]);
 $summary=dashboardApi('/api/dashboard',client:'a');
 verify(count($summary['activity'])===3 && in_array('Estructura',array_column($summary['activity'],'module'),true),'Activity rejects foreign organization/election and ambiguous historical events.');
-verify($summary['election']==='Elección Dashboard','Dashboard uses active election.');
+$dashboardTime = App\Services\Operations\OperationalTime::class;
+verify($summary['activity'][0]['date_utc']===null && $summary['activity'][0]['date']==='2026-12-15 09:41:58'
+    && $summary['activity'][1]['date_utc']==='2026-12-16T15:41:58Z' && $summary['activity'][1]['date']===$dashboardTime::local('2026-12-16 15:41:58'),
+    'La actividad sigue la secuencia de registro y conserva la presentación histórica y canónica.');
+verify($summary['election']==='Elección Dashboard' && $summary['organization']==='Cliente A'
+    && $summary['first_name']==='Equipo','Dashboard shows the selected context and the first name.');
 $kpis=array_column($summary['kpis'],null,'key');
 verify($kpis['personas']['value']===2 && $kpis['estructura']['value']===2 && $kpis['tareas']['value']===1,'Dashboard counts enforce own and descendant scopes: '.json_encode($kpis));
 verify(!isset($kpis['jornada']),'No Jornada widget without a Jornada permission.');
+verify($kpis['tareas']['url']==='operations/?module=tareas&state=open' && $kpis['tareas']['detail']==='Vencidas · 1',
+    'The task KPI exposes the authorized pending list and the real deadline.');
 verify(count($summary['charts'])>=2 && count($summary['charts'])<=3,'Dashboard selects at most three meaningful charts.');
+$day = (new DateTimeImmutable('today',App\Services\Operations\OperationalTime::zone()))->format('Y-m-d');
+$chartByDay = array_column($summary['charts'],null,'key');
+verify(array_column($chartByDay['estructura']['rows'],'value','label')[$day]===2,
+    'Dashboard counts new structure projections on the configured civil day.');
 verify(in_array('Tú',array_column($summary['activity'],'actor'),true) && in_array('Equipo B',array_column($summary['activity'],'actor'),true),'Own and authorized team activity are present.');
 verify(!in_array('Equipo C',array_column($summary['activity'],'actor'),true) && !str_contains(json_encode($summary),'SECRETO'),'Other branch activity and records are absent, even on a readable task.');
 verify(count($summary['pending'])===3 && $summary['pending'][0]['urgent'],'Mixed task/case pending and urgent priority.');
@@ -74,6 +89,14 @@ verify(!in_array('incidencias',array_column($denied['kpis'],'key'),true) && !in_
 $connection->prepare("UPDATE permisos_usuarios SET valor=1 WHERE usuario=? AND permiso='incidencias.ver'")->execute([$dashboardIds['a']]);
 $note=dashboardApi('/api/dashboard/notes','POST',['texto'=>'PRIVADA A <img src=x onerror=alert(1)>','recordatorio'=>'2027-01-01T12:30:00Z','fijada'=>1],'a');
 verify($note['recordatorio']==='2027-01-01T12:30:00Z' && $note['fijada'] && !$note['realizada'],'Private reminder and pin persist.');
+$expectedReminder = $dashboardTime::iso($dashboardTime::utc('2028-02-29 23:55:00'));
+$civilNote = dashboardApi('/api/dashboard/notes','POST',['texto'=>'Recordatorio límite de febrero','recordatorio_local'=>'2028-02-29T23:55'],'a');
+$savedCivilNote = $connection->prepare('SELECT recordatorio FROM dashboard_notas WHERE uuid=?');
+$savedCivilNote->execute([App\Services\Common\Values::binary($civilNote['uuid'])]);
+verify($civilNote['recordatorio']===$expectedReminder && $dashboardTime::iso($savedCivilNote->fetchColumn())===$expectedReminder,
+    'Un recordatorio civil de año bisiesto coincide en BD y API.');
+dashboardApi('/api/dashboard/notes/'.$civilNote['uuid'],'DELETE',null,'a');
+dashboardApi('/api/dashboard/notes','POST',['texto'=>'Fecha inexistente','recordatorio_local'=>'2027-02-29T23:55'],'a',422);
 foreach(['b','admin'] as $client) {
     dashboardApi('/api/dashboard/notes/'.$note['uuid'],client:$client,status:404);
     dashboardApi('/api/dashboard/notes/'.$note['uuid'],'PUT',['texto'=>'Acceso ajeno'],$client,404);
@@ -163,12 +186,73 @@ foreach(['/api/dashboard?days=7','/api/dashboard/notes?offset=0'] as $path) {
 echo 'Dashboard ampliado: '.($checks-$dashboardStart)." comprobaciones PHP.\n";
 // Parent task may await another assignee's validation while mine is still actionable.
 $connection->prepare("UPDATE tareas SET estado='validacion',prioridad=NULL WHERE id=?")->execute([$taskId]);
-verify(in_array('Tareas',array_column(dashboardApi('/api/dashboard',client:'a')['pending'],'module'),true),'An open assignment remains actionable during another item validation; legacy null priority is supported.');
+$partial=dashboardApi('/api/dashboard',client:'a');
+verify(in_array('Tareas',array_column($partial['pending'],'module'),true)
+    && array_column($partial['kpis'],'detail','key')['tareas']==='Vencidas · 1',
+    'An overdue assignment remains actionable during another item validation; legacy null priority is supported.');
 $connection->prepare("UPDATE tareas SET estado='pendiente',prioridad=2 WHERE id=?")->execute([$taskId]);
 $connection->prepare("UPDATE incidencias SET responsable=NULL,asignado_a=? WHERE folio='DB-INC'")->execute([$dashboardIds['a']]);
 verify(in_array('Incidencias',array_column(dashboardApi('/api/dashboard',client:'a')['pending'],'module'),true),'Legacy incident account assignment stays actionable.');
 $connection->prepare("UPDATE incidencias SET responsable=?,asignado_a=NULL WHERE folio='DB-INC'")->execute([$personA]);
-foreach([date('Y-m-d H:i:s'),date('Y-m-d H:i:s',time()-60*86400)] as $visitDate) dashboardApi('/api/operations/interacciones','POST',['person'=>$dashboardPeople['b'],'type'=>'VISITA','result'=>'Visita Dashboard','date'=>$visitDate]);
-$visits=array_column(dashboardApi('/api/dashboard?days=7',client:'a')['kpis'],null,'key');
-verify($visits['visitas']['value']===1,'Visit KPI respects the selected period, not all history.');
+$oldVisit=dashboardApi('/api/operations/interacciones','POST',[
+    'person'=>$dashboardPeople['b'],'type'=>'VISITA','result'=>'Visita Dashboard','date'=>date('Y-m-d H:i:s',time()-60*86400)]);
+$charts=array_column(dashboardApi('/api/dashboard?days=7',client:'a')['charts'],null,'key');
+$series=array_column($charts['actividad']['series'],null,'label');
+verify($series['Interacciones registradas']['total']===1,'The registration series uses the capture date even when the visit occurred earlier.');
+$connection->prepare("UPDATE interacciones SET registro_utc=UTC_TIMESTAMP()-INTERVAL 10 DAY WHERE uuid=?")
+    ->execute([App\Services\Common\Values::binary($oldVisit['uuid'])]);
+$charts=array_column(dashboardApi('/api/dashboard?days=7',client:'a')['charts'],null,'key');
+$series=array_column($charts['actividad']['series'],null,'label');
+verify($series['Interacciones registradas']['total']===0,'The seven-day series excludes older captures.');
+$charts=array_column(dashboardApi('/api/dashboard?days=15',client:'a')['charts'],null,'key');
+$series=array_column($charts['actividad']['series'],null,'label');
+verify($series['Interacciones registradas']['total']===1 && count($series['Interacciones registradas']['rows'])===15,
+    'The fifteen-day series includes earlier captures in a complete calendar.');
+foreach (['eventos','encuestas','mensajeria'] as $module) {
+    dashboardApi('/api/organizations/'.$organizationIds[0].'/modules/'.$module,'PUT',['authorized'=>1,'selected'=>1]);
+}
+$connection->prepare("UPDATE permisos_usuarios SET valor=1 WHERE usuario=? AND permiso IN
+    ('eventos.ver','encuestas.ver','metas.ver','metas.editar','mensajes.ver')")->execute([$dashboardIds['a']]);
+$type=dashboardApi('/api/operations/event-types','POST',['name'=>'Reunión Dashboard'])['rows'][0]['uuid'];
+$addEvent=static fn(string $title,int $days,string $person)=>dashboardApi('/api/operations/eventos','POST',[
+    'title'=>$title,'type'=>$type,'start'=>date('Y-m-d H:i:s',strtotime("$days days")),'responsibles'=>[$person]
+])['uuid'];
+$next=$addEvent('Próximo Dashboard',1,$dashboardPeople['a']);
+$later=$addEvent('Segundo Dashboard',2,$dashboardPeople['a']);
+$addEvent('Fuera de periodo Dashboard',8,$dashboardPeople['a']);
+$addEvent('Fuera de ámbito Dashboard',1,$dashboardPeople['c']);
+$cancelled=$addEvent('Cancelado Dashboard',1,$dashboardPeople['a']);
+dashboardApi('/api/operations/eventos/'.$cancelled,'PUT',['state'=>'cancelado']);
+$finished=$addEvent('Finalizado Dashboard',-10,$dashboardPeople['a']);
+dashboardApi('/api/operations/eventos/'.$finished,'PUT',['state'=>'finalizado']);
+$completed=dashboardApi('/api/operations/tareas','POST',['title'=>'Tarea que sí terminó','assignees'=>[$dashboardPeople['a']]]);
+$item=dashboardApi('/api/operations/tareas/'.$completed['uuid'].'/items')['rows'][0]['uuid'];
+dashboardApi('/api/operations/tareas/'.$completed['uuid'].'/state','POST',['item'=>$item,'state'=>'completada','reason'=>'Prueba de finalización']);
+
+$goal=dashboardApi('/api/operations/metas','POST',['title'=>'Meta Dashboard cumplida','responsible'=>$dashboardPeople['a'],
+    'quantity'=>3,'start'=>date('Y-m-d'),'end'=>date('Y-m-d',strtotime('+5 days'))])['uuid'];
+dashboardApi('/api/operations/metas/'.$goal.'/progress','POST',['progress'=>3,'reason'=>'Meta cumplida']);
+$survey=dashboardApi('/api/operations/encuestas','POST',['title'=>'Encuesta vigente Dashboard',
+    'questions'=>[['key'=>'uso','title'=>'Consulta','type'=>'TEXTO']]])['uuid'];
+dashboardApi('/api/operations/encuestas/'.$survey.'/publish','POST',[]);
+$chat=dashboardApi('/api/operations/conversaciones','POST',['type'=>'DIRECTA','recipient'=>$dashboardUsers['a']])['uuid'];
+dashboardApi('/api/operations/conversaciones/'.$chat.'/send','POST',['text'=>'Prueba de mensaje sin leer']);
+$summary=dashboardApi('/api/dashboard',client:'a');
+$kpis=array_column($summary['kpis'],null,'key');
+verify(count($kpis)===8 && $kpis['eventos']['value']===2 && $kpis['metas']['value']===1 && $kpis['encuestas']['value']===1,
+    'Enabled and authorized operational KPIs cover all eight sources.');
+verify(array_column($summary['upcoming']['rows'],'uuid')===[$next,$later]
+    && array_column(dashboardApi('/api/operations/eventos?state=upcoming',client:'a')['rows'],'uuid')===[$next,$later],
+    'Upcoming list and filtered module share schedule, state and authorized scope.');
+verify($kpis['metas']['detail']==='Objetivo alcanzado · 1'
+    && in_array('Meta Dashboard cumplida',array_column($summary['pending'],'title'),true)
+    && in_array('1 mensaje sin leer',array_column($summary['pending'],'title'),true),
+    'Personal pending includes a closable assigned goal and the account’s unread messages.');
+$chart=array_column($summary['charts'],null,'key')['actividad'];
+$series=array_column($chart['series'],null,'label');
+verify($series['Tareas completadas']['total']===1 && $series['Eventos realizados']['total']===1,
+    'Completed tasks and events use their actual completion dates.');
+verify(!isset($series['Capturas de encuestas completadas']),'Survey series never use unpublished or daily counts.');
+verify(!str_contains(json_encode(dashboardApi('/api/dashboard',client:'b')),'1 mensaje sin leer'),
+    'Unread counts are personal even within the same election.');
 echo 'Dashboard final: '.($checks-$dashboardStart)." comprobaciones PHP.\n";

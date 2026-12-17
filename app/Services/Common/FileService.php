@@ -6,6 +6,7 @@ namespace App\Services\Common;
 
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
+use App\Services\Operations\OperationalTime;
 
 class FileService
 {
@@ -23,11 +24,14 @@ class FileService
 		[$scope,$params]=$this->owners->listingPredicate($process,$actor,'archivos.ver',['personas']);
 		$limit=\App\Core\Pagination::limit($filters['limit'] ?? 25);
 		$offset=\App\Core\Pagination::offset($filters['offset'] ?? 0);
-		$rows=$this->repository->rows("SELECT a.uuid,a.nombre_original,a.mime_type,a.tamanio,a.f_registro,a.estado
+		$rows=$this->repository->rows("SELECT a.uuid,a.nombre_original,a.mime_type,a.tamanio,a.f_registro,a.registro_utc,a.estado
 			FROM archivos a JOIN archivos_variantes v ON v.archivo=a.id AND v.variante='normal'
 			WHERE a.organizacion=? AND a.proceso <=> ? AND a.estado='activo' AND ($scope)
-			ORDER BY a.f_registro DESC,a.id DESC LIMIT ".($limit+1).' OFFSET '.$offset,[$organization,$process,...$params]);
-		foreach ($rows as &$row) $row['uuid']=Values::uuidText($row['uuid']);
+			ORDER BY a.registro_utc DESC,a.f_registro DESC,a.id DESC LIMIT ".($limit+1).' OFFSET '.$offset,[$organization,$process,...$params]);
+		foreach ($rows as &$row) {
+			$row['uuid']=Values::uuidText($row['uuid']);
+			$row = OperationalTime::present($row,['f_registro'=>'registro_utc']);
+		}
 		return ['rows'=>array_slice($rows,0,$limit),'pagination'=>\App\Core\Pagination::response($rows,$limit,$offset)];
 	}
 	public function upload(array $file,int $organization,?int $process,string $entity,int $record): array
@@ -82,37 +86,160 @@ class FileService
 			} catch (\Throwable $error) { foreach ($paths as $path) $this->storage->remove($path); throw $error; }
 		});
 	}
-	public function generated(string $source,int $organization,?int $process,int $export,int $actor,string $name,string $mime): int
+	/**
+	 * El propietario se crea o autoriza dentro de la misma transacción que su fotografía.
+	 * Los archivos de la versión anterior se retiran después de confirmar la referencia nueva.
+	 */
+	public function personPhoto(?array $file, array $crop, callable $person): array
+	{
+		$source = $file === null ? null : $this->photoSource($file);
+		$actor = (new Access($this->repository))->actor();
+		return (new OperationLock($this->repository))->run('almacenamiento', function () use ($source,$crop,$person,$actor) {
+			$createdPaths = $retiredPaths = [];
+			try {
+				$result = $this->repository->transaction(function () use ($source,$crop,$person,$actor,&$createdPaths,&$retiredPaths) {
+					$result = $person();
+					if (!isset($result['record'])) return $result;
+					$record = $result['record'];
+					$organization = $result['organization'];
+					$old = $this->repository->one('SELECT fotografia FROM personas WHERE id=? AND organizacion=? FOR UPDATE',[$record,$organization]);
+					$previous = $old['fotografia'] ?? null;
+					$new = null;
+					if ($source !== null) {
+						$uuid = Values::uuid();
+						$directory = "archivos/fotografias/$uuid";
+						$createdPaths = ['normal'=>"$directory/normal.webp",'thumb'=>"$directory/thumb.webp"];
+						$maxPixels = Values::integer(env('PERSON_PHOTO_MAX_PIXELS',24000000),1,40000000);
+						$maxEdge = Values::integer(env('PERSON_PHOTO_MAX_EDGE',12000),512,16384);
+						$processor = new ImageProcessor(512, (int) env('IMAGE_WEBP_QUALITY',80), 128, $maxPixels, $maxEdge);
+						$converted = null;
+						try {
+							if (in_array((new \finfo(FILEINFO_MIME_TYPE))->file($source),['image/heic','image/heif'],true)) {
+								$converted = $this->storage->temporary();
+								HeicImage::convert($source,$converted,$maxPixels,$maxEdge);
+							}
+							$dimensions = $processor->process($converted ?? $source,$this->storage->path($createdPaths['normal'],true),
+								$this->storage->path($createdPaths['thumb'],true),$crop);
+						} catch (ServiceFailure $error) {
+							if (!$error->retryable && str_starts_with($error->getMessage(),'Imagen inválida')) {
+								throw new \InvalidArgumentException($error->getMessage());
+							}
+							if (!$error->retryable && str_contains($error->getMessage(),'decodificarse')) {
+								throw new \InvalidArgumentException($error->getMessage());
+							}
+							throw $error;
+						} finally { if ($converted !== null) @unlink($converted); }
+						$variants = [];
+						foreach ($createdPaths as $variant=>$path) {
+							$variants[$variant] = ['path'=>$path,'mime'=>'image/webp',...$dimensions[$variant]];
+						}
+						$instant = OperationalTime::now();
+						$new = $this->store($uuid,$organization,null,'personas_fotografias',$record,$actor,'fotografia.webp',$variants,'EVIDENCIA',$instant);
+						$result['photo'] = $uuid;
+					}
+					if ($previous !== null || $new !== null) {
+						$instant ??= OperationalTime::now();
+						$this->repository->execute('UPDATE personas SET fotografia=?,f_actualizacion=?,actualizacion_utc=? WHERE id=?',[$new,OperationalTime::local($instant),$instant,$record]);
+						if ($previous !== null) {
+							$retiredPaths = array_column($this->repository->rows('SELECT ruta FROM archivos_variantes WHERE archivo=?',[$previous]),'ruta');
+							$this->repository->execute("UPDATE archivos SET estado='eliminado',retiro_utc=? WHERE id=?",[$instant,$previous]);
+						}
+						(new AuditService($this->repository))->record($organization,null,$new===null ? 'retirar_fotografia' : ($previous===null ? 'agregar_fotografia' : 'sustituir_fotografia'),
+							'personas',$record,['archivo'=>$previous],['archivo'=>$new],[],$actor,$instant);
+					}
+					return $result;
+				});
+			} catch (\Throwable $error) {
+				$this->removePhotoPaths($createdPaths);
+				throw $error;
+			}
+			$this->removePhotoPaths($retiredPaths);
+			return $result;
+		});
+	}
+
+	private function photoSource(array $file): string
+	{
+		$source = $file['tmp_name'] ?? null;
+		if (($file['error'] ?? UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK || !is_string($source) || !is_uploaded_file($source)) {
+			throw new \InvalidArgumentException('No se recibió una fotografía válida. Revisa el límite de carga.');
+		}
+		$size = filesize($source);
+		if (!$size || $size > Values::integer(env('PERSON_PHOTO_MAX_BYTES',10485760),1024,52428800)) {
+			throw new \InvalidArgumentException('La fotografía está vacía o supera el tamaño permitido.');
+		}
+		$mime = (new \finfo(FILEINFO_MIME_TYPE))->file($source);
+		if (!in_array($mime,['image/jpeg','image/png','image/webp','image/heic','image/heif'],true)) {
+			throw new \InvalidArgumentException('Selecciona una imagen JPEG, PNG, WebP o HEIC compatible.');
+		}
+		return $source;
+	}
+
+	private function removePhotoPaths(array $paths): void
+	{
+		foreach ($paths as $path) {
+			try { $this->storage->remove($path); }
+			catch (\Throwable $error) { error_log('No fue posible limpiar una variante de fotografía; quedará para mantenimiento.'); }
+		}
+		if ($paths !== []) {
+			try { @rmdir(dirname($this->storage->path(reset($paths)))); }
+			catch (\Throwable) { /* El mantenimiento volverá a comprobar el directorio. */ }
+		}
+	}
+
+	public function prunePersonPhotos(): void
+	{
+		(new OperationLock($this->repository))->run('almacenamiento', function () {
+			$paths = glob($this->storage->path('archivos/fotografias').'/*/normal.webp') ?: [];
+			$paths = [...$paths, ...(glob($this->storage->path('archivos/fotografias').'/*/thumb.webp') ?: [])];
+			$active = array_flip(array_column($this->repository->rows("SELECT v.ruta FROM archivos_variantes v
+				JOIN archivos a ON a.id=v.archivo JOIN personas p ON p.fotografia=a.id
+				WHERE a.entidad='personas_fotografias' AND a.estado='activo'"),'ruta'));
+			foreach ($paths as $path) {
+				$relative = substr($path,strlen($this->storage->root())+1);
+				if (!isset($active[$relative])) $this->removePhotoPaths([$relative]);
+			}
+		});
+	}
+
+	public function generated(string $source,int $organization,?int $process,int $export,int $actor,string $name,string $mime,?string $instant = null): int
 	{
 		if (!in_array($mime,['application/pdf','text/csv','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/zip'],true)) throw new \InvalidArgumentException('Formato de exportación inválido.');
-		return (new OperationLock($this->repository))->run('almacenamiento',function () use ($source,$organization,$process,$export,$actor,$name,$mime) {
+		return (new OperationLock($this->repository))->run('almacenamiento',function () use ($source,$organization,$process,$export,$actor,$name,$mime,$instant) {
 			$uuid=Values::uuid(); $path='archivos/'.$uuid.'/normal.'.pathinfo($name,PATHINFO_EXTENSION);
 			if (!copy($source,$this->storage->path($path,true))) throw new ServiceFailure('No se pudo guardar la exportación.'); chmod($this->storage->path($path),0600);
-			try { return $this->store($uuid,$organization,$process,'exportaciones',$export,$actor,$name,['normal'=>['path'=>$path,'mime'=>$mime,'width'=>null,'height'=>null]],'DOCUMENTO'); }
+			try { return $this->store($uuid,$organization,$process,'exportaciones',$export,$actor,$name,['normal'=>['path'=>$path,'mime'=>$mime,'width'=>null,'height'=>null]],'DOCUMENTO',$instant); }
 			catch (\Throwable $error) { $this->storage->remove($path); throw $error; }
 		});
 	}
-	private function store(string $uuid,int $organization,?int $process,string $entity,int $record,int $actor,string $name,array $variants,string $type): int
+	private function store(string $uuid,int $organization,?int $process,string $entity,int $record,int $actor,string $name,array $variants,string $type,?string $instant = null): int
 	{
-		return $this->repository->transaction(function () use ($uuid,$organization,$process,$entity,$record,$actor,$name,$variants,$type) {
-			if ($entity!=='exportaciones') {
+		return $this->repository->transaction(function () use ($uuid,$organization,$process,$entity,$record,$actor,$name,$variants,$type,$instant) {
+			if (!in_array($entity, ['exportaciones','personas_fotografias'], true)) {
 				$this->owners->lock($entity,$record);
 				$this->authorizeUpload($entity,$record,$organization,$process,$actor);
 			}
 			$normal=$variants['normal']; $path=$this->storage->path($normal['path']);
 			$typeId=$this->repository->one('SELECT id FROM archivos_tipos WHERE codigo=?',[$type])['id'];
-			$id=$this->repository->insert("INSERT INTO archivos (uuid,organizacion,proceso,entidad,entidad_id,tipo,nombre_original,ruta,mime_type,tamanio,sha256,estado,subido_por,ancho,alto,f_registro) VALUES (?,?,?,?,?,?,?,?,?,?,?,'activo',?,?,?,NOW())",[Values::binary($uuid),$organization,$process,$entity,$record,$typeId,$name,$normal['path'],$normal['mime'],filesize($path),hash_file('sha256',$path),$actor,$normal['width'],$normal['height']]);
+			$instant ??= OperationalTime::now();
+			$id=$this->repository->insert("INSERT INTO archivos (uuid,organizacion,proceso,entidad,entidad_id,tipo,nombre_original,ruta,mime_type,tamanio,sha256,estado,subido_por,ancho,alto,f_registro,registro_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?,'activo',?,?,?,?,?)",[Values::binary($uuid),$organization,$process,$entity,$record,$typeId,$name,$normal['path'],$normal['mime'],filesize($path),hash_file('sha256',$path),$actor,$normal['width'],$normal['height'],OperationalTime::local($instant),$instant]);
 			foreach ($variants as $variant=>$info) { $path=$this->storage->path($info['path']); $this->repository->execute('INSERT INTO archivos_variantes (archivo,variante,ruta,mime,tamanio,sha256,ancho,alto) VALUES (?,?,?,?,?,?,?,?)',[$id,$variant,$info['path'],$info['mime'],filesize($path),hash_file('sha256',$path),$info['width'],$info['height']]); }
-			(new AuditService($this->repository))->record($organization,$process,'subir','archivos',$id,null,['tipo'=>$type,'entidad'=>$entity,'registro'=>$record],[], $actor);
+			(new AuditService($this->repository))->record($organization,$process,'subir','archivos',$id,null,['tipo'=>$type,'entidad'=>$entity,'registro'=>$record],[],$actor,$instant);
 			return $id;
 		});
 	}
 	public function authorized(string $uuid,string $variant = 'normal',bool $audit = true): array
 	{
 		if (!in_array($variant,['normal','thumb'],true)) throw new \InvalidArgumentException('Variante inválida.');
-		$row=$this->repository->one("SELECT a.*,v.ruta variante_ruta,v.mime,v.tamanio variante_tamanio,v.sha256 variante_hash FROM archivos a JOIN archivos_variantes v ON v.archivo=a.id AND v.variante=? WHERE a.uuid=? AND a.estado='activo'",[$variant,Values::binary($uuid)]) ?? throw new HttpError('Archivo no disponible.',404);
+		$row=$this->repository->one("SELECT a.*,v.ruta variante_ruta,v.mime,v.tamanio variante_tamanio,v.sha256 variante_hash FROM archivos a JOIN archivos_variantes v ON v.archivo=a.id AND v.variante=? WHERE a.uuid=? AND a.estado='activo' AND (a.entidad<>'personas_fotografias' OR EXISTS
+			(SELECT 1 FROM personas p WHERE p.fotografia=a.id AND p.id=a.entidad_id AND p.organizacion=a.organizacion))",[$variant,Values::binary($uuid)]) ?? throw new HttpError('Archivo no disponible.',404);
 		$actor=(new Access($this->repository))->actor(); $process=$row['proceso']===null ? null : (int) $row['proceso'];
-		$permission=$row['entidad']==='exportaciones' ? 'exportaciones.descargar' : 'archivos.ver';
+		$permission=match ($row['entidad']) {
+			'personas_fotografias' => 'personas.ver',
+			'exportaciones' => 'exportaciones.descargar',
+			default => 'archivos.ver',
+		};
+		if ($row['entidad']==='personas_fotografias' && !\App\Core\Auth::isSuperAdmin()) $process=\App\Core\Auth::processId();
 		(new Access($this->repository))->context((int) $row['organizacion'],$process,$permission,$actor);
 		$this->owners->authorize($row['entidad'],(int) $row['entidad_id'],(int) $row['organizacion'],$process,'read',$actor);
 		$this->owners->authorize($row['entidad'],(int) $row['entidad_id'],(int) $row['organizacion'],$process,'read',$actor,$permission);
@@ -129,7 +256,7 @@ class FileService
 		if (($filters['search'] ?? '')!=='') { $filter.=' AND (p.codigo_persona LIKE ? OR CONCAT_WS(\' \',p.nombre,p.paterno,p.materno) LIKE ?)'; $search='%'.$filters['search'].'%'; $parameters[]=$search; $parameters[]=$search; }
 		if (($filters['section'] ?? null)!==null) { $filter.=' AND p.seccion=?'; $parameters[]=$filters['section']; }
 		do {
-			$rows=$this->repository->rows("SELECT a.id,a.uuid FROM archivos a LEFT JOIN personas p ON a.entidad='personas' AND p.id=a.entidad_id WHERE a.organizacion=? AND (a.proceso IS NULL OR a.proceso <=> ?) AND a.entidad NOT IN ('exportaciones','mensajes') AND a.estado='activo' AND a.id>? $filter ORDER BY a.id LIMIT 100",[$organization,$process,$last,...$parameters]);
+			$rows=$this->repository->rows("SELECT a.id,a.uuid FROM archivos a LEFT JOIN personas p ON a.entidad='personas' AND p.id=a.entidad_id WHERE a.organizacion=? AND (a.proceso IS NULL OR a.proceso <=> ?) AND a.entidad NOT IN ('exportaciones','mensajes','personas_fotografias') AND a.estado='activo' AND a.id>? $filter ORDER BY a.id LIMIT 100",[$organization,$process,$last,...$parameters]);
 			foreach ($rows as $row) {
 				$last=(int) $row['id']; $uuid=Values::uuidText($row['uuid']);
 				try { $file=$this->authorized($uuid,'normal',false); yield ['uuid'=>$uuid,...$file]; }
@@ -151,8 +278,9 @@ class FileService
 			if(($current['estado'] ?? null)!=='activo') throw new HttpError('El archivo ya fue retirado.',409);
 			(new Access($this->repository))->context((int)$row['organizacion'],$process,'archivos.eliminar',$actor);
 			$this->owners->authorize($row['entidad'],(int)$row['entidad_id'],(int)$row['organizacion'],$process,'write',$actor,'archivos.eliminar');
-			$this->repository->execute("UPDATE archivos SET estado='eliminado' WHERE id=?",[$row['id']]);
-			(new AuditService($this->repository))->record((int) $row['organizacion'],$process,'baja','archivos',(int) $row['id'],['estado'=>'activo'],['estado'=>'eliminado']);
+			$instant = OperationalTime::now();
+			$this->repository->execute("UPDATE archivos SET estado='eliminado',retiro_utc=? WHERE id=?",[$instant,$row['id']]);
+			(new AuditService($this->repository))->record((int) $row['organizacion'],$process,'baja','archivos',(int) $row['id'],['estado'=>'activo'],['estado'=>'eliminado'],[], $actor,$instant);
 		});
 	}
 }

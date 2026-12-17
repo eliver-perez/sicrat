@@ -159,3 +159,105 @@ La preferencia recuerda la elección por cuenta y organización en el mismo nave
 ## Ronda UI/UX y sesión
 
 `php tests/integration.php --dashboard --uiux` añade búsquedas parciales con acentos/mayúsculas, alcance autorizado, nombre/código de persona vinculada, actividad con asunto y ruta, selección por fila/teclado y guardado real de tareas. Revisa el tema desde el botón real, capturas claras/oscuras, móvil/escritorio, selección en Servicios y login después de una sesión sustituida por otro cliente; incluye jQuery sin intercepción del worker. Artefactos `uiux-*.png` en el directorio temporal. Complementar con `--pwa`, `--phase4 --persons-structure --browser` y `--phase4 --browser`. Detalles en `UI_UX.md`.
+
+## Etapa 2 de Personas e infraestructura geográfica
+
+```sh
+php tests/integration.php --etapa2
+php tests/integration.php --etapa2 --phase4 --browser
+```
+
+La suite comprueba fotografías protegidas, recorte y orientación, domicilios rurales, importaciones, permisos, cuotas concurrentes, validación geográfica, alternancia y trabajos con proveedores simulados. `--phase4` añade el respaldo y la restauración completa de una persona con fotografía. `--browser` deja capturas de la ficha y de Geocodificación en ambos temas y en los cinco anchos solicitados. Las pruebas usan registros ficticios y destinos desechables. `SICRAT_STAGE1_CSV` permite usar una muestra del CSV sintético de la Etapa 1 para comprobar el procesamiento masivo con respuestas simuladas.
+
+## Etapa 3 de Eventos y brigadas
+
+```sh
+php tests/integration.php --etapa3
+php tests/integration.php --etapa3 --etapa3-volumen --browser
+```
+
+El primer comando cubre tipos, selección paginada, asistencias, permisos, exportación, registros históricos, concurrencia, mapas e importaciones CSV y XLSX con archivos ficticios. También comprueba reversión de fallos de vinculación y recuperación de cola. El segundo añade un lote de 3 000 filas y ejecuta Chrome en ambos temas y cinco tamaños. El mapa se comprueba con proveedores y teselas bloqueados. Los artefactos `etapa3-*.png` y las métricas en `etapa3.json` quedan en el directorio temporal del ejecutor.
+
+## Etapa 4 de Encuestas, tareas y metas
+
+```sh
+php tests/integration.php --etapa4
+php tests/integration.php --etapa4 --etapa4-volumen
+php tests/integration.php --etapa4 --browser
+```
+
+La suite reconstruye ocho capturas de una versión anterior, publica resultados por mes y comprueba las exportaciones con el scheduler y el worker reales. También verifica evidencias privadas, envíos anónimos, asignaciones múltiples, mapas, cierres, reaperturas y concurrencia mediante dos conexiones. Genera exclusivamente datos ficticios en una instancia desechable. La opción de volumen deja tiempos, consultas, memoria y planes en `etapa4-volumen.json`. La opción de navegador deja PNG en ambos temas y verifica cinco anchos mediante emulación de Chrome.
+
+Cuando se ejecutan los ensayos de respaldo y restauración, configura `MYSQL_CLIENT_BINARY` y `MYSQL_DUMP_BINARY` para el mismo motor que usa la base desechable. Ejecuta las regresiones de Etapa 2 y de revisión posterior a Fase 7 en corridas independientes, ya que la segunda modifica cuentas y sesiones de los actores compartidos.
+
+## Etapa 5 de Peticiones, incidencias e interacciones
+
+```sh
+php tests/integration.php --etapa5
+php tests/integration.php --etapa5 --browser
+php tests/integration.php --etapa5 --etapa5-volumen
+```
+
+Usar PHP 8.3 y apuntar `DB_HOST` y `DB_PORT` a un servidor local. La suite genera 21 peticiones, 16 incidencias y 51 interacciones ficticias en una base desechable. Verifica los flujos autorizados, la concurrencia, el mapa, las fechas, el scheduler y el worker. Chrome emula cinco anchos, temas claro y oscuro y GPS. La opción de volumen conserva tiempos, consultas, memoria y planes en `etapa5-volumen.json`.
+
+## Etapa 6 · Dashboard y Estadísticas
+
+```sh
+php tests/integration.php --etapa6
+php tests/integration.php --etapa6 --etapa6-browser
+php tests/integration.php --etapa6 --etapa6-volumen
+```
+
+Ejecutar con PHP 8.3 y un motor local en loopback. El informe de la suite indica el directorio temporal de las capturas, ejemplos PDF/XLSX/CSV y mediciones JSON. La suite de volumen usa 100 a 100,000 casos, y añade personas con participación, asientos de caja y movimientos aplicados de inventario. Cada prueba usa una base generada desechable.
+
+### Etapa 6B · Cartografía territorial
+
+Los paquetes locales `package-19` y `package-28` deben estar en `storage/private/cartografia` o en el directorio señalado por `SICRAT_TERRITORY_TEST_PACKAGES`. La suite incorpora también `package-19-ine` y `package-01` si están presentes. El navegador requiere Chrome local.
+
+```bash
+php tests/integration.php --etapa6 --etapa6b
+php tests/integration.php --etapa6 --etapa6b --etapa6b-browser
+```
+
+Se verifican importación transaccional, activación diferenciada, vínculos históricos, fuentes, relaciones, precisión, ETag y compresión. Chrome usa datos ficticios y mide la interfaz en cinco anchos y ambos temas. Los archivos `6b-*.png`, `etapa6b-api.json` y `etapa6b-browser.json` quedan en el directorio privado que imprime el ejecutor.
+
+## Etapa 7 · Consolidación
+
+Usar PHP 8.3 y una instancia local desechable del motor indicado. Configurar el cliente nativo de ese motor. Cada llamada a `integration.php` usa otra base, puerto, directorio y cookies. Las comprobaciones HTTP que comparten cuentas ficticias terminan antes de iniciar Chrome. Cada invocación de Chrome tiene un perfil exclusivo. La prueba de persistencia vuelve a abrir deliberadamente su perfil de ensayo.
+
+```sh
+php tests/etapa7-time.php
+php tests/etapa7-migrations.php
+php tests/integration.php --messaging --jornada-media --jornada-assignments --browser
+php tests/integration.php --messaging --browser --messaging-browser-only
+php tests/integration.php --phase4 --etapa2 --etapa3 --etapa4 --etapa5 --etapa3-volumen --etapa4-volumen --etapa5-volumen
+php tests/integration.php --etapa6b --etapa6-browser --etapa6b-browser
+php tests/integration.php --dashboard --pwa
+php tests/integration.php --etapa7-restore
+```
+
+La restauración integral carga también Etapas 2 y 6B y Fase 4. Restaura en otra base, comprueba huellas de archivos y compara configuración, permisos, archivos, finanzas, inventario, publicaciones y cartografía. Genera `etapa7-restauracion.json`. Los recorridos de las Etapas 2 a 5 se ejecutan individualmente con `--browser`. El escenario PWA comprueba diez bloqueos tardíos de la pestaña previa y compara la vigencia.
+
+## Etapa 7B
+
+```sh
+php tests/etapa7-time.php
+php tests/etapa7b-time.php
+php tests/etapa7-migrations.php
+php tests/integration.php --etapa7b-queue
+php tests/integration.php --etapa4 --etapa7b-ops
+php tests/integration.php --etapa7b-auditoria
+php tests/integration.php --phase4 --etapa7b-queue
+php tests/integration.php --etapa2 --etapa3 --jornada-media --jornada-assignments
+php tests/integration.php --etapa5 --etapa6b
+php tests/integration.php --etapa7-restore
+php tests/integration.php --pwa-release-upgrade
+```
+
+La cola usa un reloj fijo y dos conexiones SQL de zonas distintas. Fase 4 repite diez rondas de concurrencia y prueba el ciclo de respaldo, restauración y retención. La validación operativa usa instantes fijos para recurrencias, vigencia y agrupaciones. La prueba de release requiere `SICRAT_PWA_PREVIOUS` con un árbol histórico independiente y sus dependencias. En la misma base ficticia y el mismo origen, monta la aplicación anterior, instala la app en un perfil Chrome temporal y aplica las migraciones antes del relevo. El router sirve los archivos completos de cada árbol. Chrome instala por el dominio PWA de DevTools sobre pipe y desinstala la aplicación de ensayo al terminar. El JSON describe las comprobaciones y las tres capturas pertinentes. [Informe PWA](../VALIDACION_ACTUALIZACION_PWA_SICRAT.md)
+
+Las regresiones de Personas y brigadas cotejan los instantes de domicilio, geocodificación, vencimiento del lote, cola y auditoría. Jornada comprueba dos periodos de aviso durante la hora repetida y conserva la idempotencia en cada uno. Atención verifica la coincidencia entre filtro y mes operativo al cruzar el 29 de febrero, además de conservar el mes de una fila histórica sin usarla para calcular duraciones. La prueba de migraciones distingue marcas UTC observadas durante la ejecución de aplicaciones previas de esquema.
+
+La prueba de operación de 7B cubre también las cohortes de Encuestas y el avance de Metas en el cambio de mes. `--etapa7b-auditoria` coteja el listado de cuentas y el filtro de Auditoría con marcas históricas y canónicas al cierre de un día bisiesto en la base desechable.
+
+El paquete de cierre contiene los comandos ejecutados en ambos motores, los planes y las muestras de rendimiento, los archivos de control y sus huellas. Las restauraciones finales usan el cliente y el volcado nativos de cada motor y otro esquema desechable. El resultado JSON coteja archivos, tablas, cartografía y respuestas HTTP. El relevo PWA se puede reutilizar cuando coinciden sus huellas del manifiesto, del worker y de todos los activos. [Evidencias del cierre](../SICRAT-Etapa7B-evidencias-cierre.zip)

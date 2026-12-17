@@ -27,12 +27,17 @@ class Context
 	public function require(string $entity,int $process,string $permission,?int $actor = null): array
 	{
 		$definition=Catalog::entity($entity);
-		$organization=$this->repository->one('SELECT organizacion FROM procesos_electorales WHERE id=? AND estatus=1',[$process])['organizacion'] ?? throw new HttpError('Elección no disponible.',404);
-		$user=$this->repository->one('SELECT u.organizacion,t.codigo FROM usuarios u JOIN usuarios_tipos t ON t.id=u.tipo_usuario WHERE u.id=? AND u.activo=1',[$actor ?? $this->actor()]) ?? throw new HttpError('Cuenta no disponible.',401);
+        $actor ??= $this->actor();
+        $modules=new ModuleRepository($this->repository->connection());
+		$organization=$modules->processOrganization($process) ?? throw new HttpError('Elección no disponible.',404);
+        $key='operation-actor:'.spl_object_id($this->repository->connection()).':'.$actor;
+		$user=PermissionRepository::readOnce($key,fn()=>$this->repository->one(
+            'SELECT u.organizacion,t.codigo FROM usuarios u JOIN usuarios_tipos t ON t.id=u.tipo_usuario WHERE u.id=? AND u.activo=1',[$actor]))
+            ?? throw new HttpError('Cuenta no disponible.',401);
 		if ($user['codigo']!=='superadmin' && (int) $user['organizacion']!==(int) $organization) throw new HttpError('Elección no disponible.',404);
-		$effective=(new Access($this->repository))->context((int) $organization,$process,$permission,$actor ?? $this->actor());
-		(new ModuleRepository($this->repository->connection()))->require($definition['module'],$process);
-		return ['organization'=>(int) $organization,'process'=>$process,'actor'=>$actor ?? $this->actor(),'effective'=>$effective];
+		$effective=(new Access($this->repository))->context($organization,$process,$permission,$actor);
+		$modules->require($definition['module'],$process);
+		return ['organization'=>$organization,'process'=>$process,'actor'=>$actor,'effective'=>$effective];
 	}
 	public function allowed(string $permission,int $process,?int $actor = null): bool
 	{
@@ -70,7 +75,7 @@ class Context
 			if ($entity==='tareas') foreach (['tareas_asignaciones','tareas_subtareas'] as $table) { $parts[]="EXISTS (SELECT 1 FROM $table assigned JOIN personas p ON p.id=assigned.persona WHERE assigned.tarea=r.id AND ($scope))"; $arguments=[...$arguments,...$params]; }
 			if ($entity==='tareas' && in_array('propio',$context['effective']['scopes'][$permission] ?? [],true)) { $parts[]='EXISTS (SELECT 1 FROM tareas_asignaciones historical WHERE historical.tarea=r.id AND historical.usuario_historico=?)'; $arguments[]=$actor; }
 			if ($entity==='incidencias' && in_array('propio',$context['effective']['scopes'][$permission] ?? [],true)) { $parts[]='r.asignado_a=?'; $arguments[]=$actor; }
-			if ($entity==='eventos' && $permission==='eventos.ver') { $parts[]="EXISTS (SELECT 1 FROM eventos_participantes attendee JOIN personas_procesos pp ON pp.id=attendee.persona_proceso JOIN personas p ON p.id=pp.persona WHERE attendee.evento=r.id AND ($scope))"; $arguments=[...$arguments,...$params]; }
+			if ($entity==='eventos' && $permission==='eventos.ver') { $parts[]="EXISTS (SELECT 1 FROM eventos_participantes attendee LEFT JOIN personas_procesos pp ON pp.id=attendee.persona_proceso JOIN personas p ON p.id=COALESCE(pp.persona,attendee.persona_directa) WHERE attendee.evento=r.id AND ($scope))"; $arguments=[...$arguments,...$params]; }
 			$parts[]="EXISTS (SELECT 1 FROM operaciones_personas related JOIN personas p ON p.id=related.persona WHERE related.entidad=? AND related.registro=r.id AND ($scope))"; $arguments=[...$arguments,$entity,...$params];
 			$where.=' AND ('.implode(' OR ',$parts).')'; $parameters=[...$parameters,...$arguments];
 		}
@@ -88,15 +93,21 @@ class Context
 		if (!$this->repository->one("SELECT r.id FROM $entity r WHERE r.id=? AND ($where)",[$row['id'],...$params])) throw new HttpError('Registro fuera de tu alcance.',404);
 		$row['uuid']=Values::uuidText($row['uuid']); return $row;
 	}
-	public function history(string $entity,array $row,string $action,string $note = '',?array $before = null,?array $after = null): void
+	public function history(string $entity,array $row,string $action,string $note = '',?array $before = null,?array $after = null,?string $instant = null,?int $actor = null): void
 	{
 		if(isset($before['estado'],$after['estado']) && $before['estado']!==$after['estado']) {
 			$states=['abierta'=>'Abierta','en_atencion'=>'En atención','correccion'=>'Requiere corrección','validacion'=>'Pendiente de validación','cerrada'=>'Resuelta','cancelada'=>'Cancelada','pendiente'=>'Pendiente','completada'=>'Completada'];
 			$transition='Estado cambiado de '.($states[$before['estado']] ?? $before['estado']).' a '.($states[$after['estado']] ?? $after['estado']).'.';
 			$note=$transition.($note!=='' ? ' '.$note : '');
 		}
-		$this->repository->execute('INSERT INTO operaciones_historial (organizacion,proceso,entidad,registro,usuario,accion,nota,fecha) VALUES (?,?,?,?,?,?,?,NOW())',[$row['organizacion'],$row['proceso'],$entity,$row['id'],$this->actor(),$action,Values::text($note,5000,true)]);
-		(new AuditService($this->repository))->record((int) $row['organizacion'],(int) $row['proceso'],$action,$entity,(int) $row['id'],$before,$after);
+        $instant ??= OperationalTime::now();
+        $assignment = isset($after['responsable']) && ($before['responsable'] ?? null) != $after['responsable'];
+        $this->repository->execute('INSERT INTO operaciones_historial
+            (organizacion,proceso,entidad,registro,usuario,accion,nota,fecha,fecha_utc,estado_resultante,asignacion)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$row['organizacion'],$row['proceso'],$entity,$row['id'],
+            $actor ?? $this->actor(),$action,Values::text($note,5000,true),OperationalTime::local($instant),$instant,$after['estado'] ?? null,(int)$assignment]);
+        (new AuditService($this->repository))->record((int) $row['organizacion'],(int) $row['proceso'],
+            $action,$entity,(int) $row['id'],$before,$after,[],$actor,$instant);
 	}
 	public function version(array $row,array $data): void
 	{

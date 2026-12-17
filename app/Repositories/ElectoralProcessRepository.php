@@ -6,6 +6,7 @@ namespace App\Repositories;
 
 use PDO;
 use App\Auth\Authorization;
+use App\Services\Operations\OperationalTime;
 
 class ElectoralProcessRepository
 {
@@ -60,7 +61,9 @@ class ElectoralProcessRepository
                 ce.caracter,
                 pe.estatus,
                 COALESCE(r.nombre, 'N/D') registro,
-                COALESCE(DATE_FORMAT(pe.f_registro, '%d/%m/%Y %r'), '') f_registro
+                COALESCE(DATE_FORMAT(pe.f_registro, '%d/%m/%Y %r'), '') f_registro,
+                pe.registro_utc,
+                pe.actualizacion_utc
             FROM procesos_electorales pe
                 INNER JOIN tipos_eleccion te
                     ON pe.tipo = te.id
@@ -141,7 +144,7 @@ class ElectoralProcessRepository
         return $process ? (int) $process['id'] : null;
     }
 
-    public function insertProcess(array $data): int {
+    public function insertProcess(array $data, string $instant): int {
         $stmt = $this->db->prepare("
             INSERT INTO procesos_electorales (
                 uuid,
@@ -154,7 +157,8 @@ class ElectoralProcessRepository
                 f_fin,
                 estatus,
                 registro,
-                f_registro
+                f_registro,
+                registro_utc
             ) VALUES (
                 :uuid,
                 :organizacion,
@@ -166,7 +170,8 @@ class ElectoralProcessRepository
                 :f_fin,
                 :estatus,
                 :registro,
-                NOW()
+                :fecha_local,
+                :fecha_utc
             )
         ");
 
@@ -180,6 +185,8 @@ class ElectoralProcessRepository
         $stmt->bindValue(':f_fin', $data['end_date'], PDO::PARAM_STR);
         $stmt->bindValue(':estatus', $data['status'], PDO::PARAM_INT);
         $stmt->bindValue(':registro', $data['uid'], PDO::PARAM_INT);
+        $stmt->bindValue(':fecha_local', OperationalTime::local($instant), PDO::PARAM_STR);
+        $stmt->bindValue(':fecha_utc', $instant, PDO::PARAM_STR);
         $stmt->execute();
 
         return (int) $this->db->lastInsertId();

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\Service;
 use App\Auth\Authorization;
 use App\Repositories\SectionsRepository;
@@ -81,6 +83,7 @@ class SectionsService extends Service
             }
 
             $sectionUuid = $this->generateUuidBinary();
+            $instant=OperationalTime::now();
             $sectionId = $this->sectionsRepository->insertSection([
                     'uuid'                          => $sectionUuid,
                     'state'                         => $state,
@@ -89,9 +92,9 @@ class SectionsService extends Service
                     'local_district'                => null,
                     'federal_district'              => null,
                     'uid'                           => $uid
-                ]);
+                ],$instant);
 
-            $geography->attachSection($sectionId);
+            $geography->attachSection($sectionId,instant:$instant);
             $conn->commit();
 
             return [

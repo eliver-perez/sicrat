@@ -15,8 +15,8 @@ try {
     $db->prepare("INSERT INTO organizaciones(uuid,organizacion,f_registro) VALUES(?,'Organización histórica',NOW())")->execute([random_bytes(16)]);
     $db->prepare("INSERT INTO procesos_electorales(uuid,organizacion,proceso,tipo,caracter,registro,f_registro) VALUES(?,1,'Elección histórica',1,1,1,NOW())")->execute([random_bytes(16)]);
     $before=[];foreach($db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $table)$before[$table]=$db->query('SELECT * FROM '.$table)->fetchAll(PDO::FETCH_ASSOC);
-    $db->exec('CREATE TABLE jornada_versiones(id INT PRIMARY KEY,uuid BINARY(16))');migration7Reject(fn()=>(require $file)($db,$runner));migration7Check(!$runner->columnExists('jornada_config','proceso'),'El conflicto no crea tablas previas al DDL.');$db->exec('DROP TABLE jornada_versiones');
-    migration7Check($runner->run()===[basename($file),'20261013_009_revision_post_fase7.php','20261014_010_padron_tipos_casilla.php'],'Desde Fase 6 aplica 008 y la revisión incremental 009.');
+    $db->exec('CREATE TABLE jornada_versiones(id INT PRIMARY KEY,uuid BINARY(16))');migration7Reject(fn()=>$runner->applyFile($file));migration7Check(!$runner->columnExists('jornada_config','proceso'),'El conflicto no crea tablas previas al DDL.');$db->exec('DROP TABLE jornada_versiones');
+    migration7Check($runner->run('20261014_010_padron_tipos_casilla.php')===[basename($file),'20261013_009_revision_post_fase7.php','20261014_010_padron_tipos_casilla.php'],'Desde Fase 6 aplica 008 y la revisión incremental 009.');
     foreach($before as $table=>$rows) {
         $now=$db->query('SELECT * FROM '.$table)->fetchAll(PDO::FETCH_ASSOC);
         if(in_array($table,['permisos','permisos_usuarios_tipo','esquema_migraciones'],true)) {migration7Check(count($now)>=count($rows),'Sólo añade catálogo en '.$table);continue;}
@@ -24,11 +24,11 @@ try {
         migration7Check($now===$rows,'Datos históricos intactos: '.$table);
     }
     foreach($db->query("SHOW TABLES LIKE 'jornada_%'")->fetchAll(PDO::FETCH_COLUMN) as $table)migration7Check((int)$db->query('SELECT COUNT(*) FROM '.$table)->fetchColumn()===0,'No inventa datos en '.$table);
-    migration7Check($runner->run()===[],'Idempotencia con checksums.');
-    (require $file)($db,$runner);migration7Check($runner->run()===[],'Reanudación directa no cambia registro.');
-    $db->exec('ALTER TABLE jornada_casillas DROP INDEX uuid');migration7Reject(fn()=>(require $file)($db,$runner));$db->exec('ALTER TABLE jornada_casillas ADD UNIQUE(uuid)');
+    migration7Check($runner->run('20261014_010_padron_tipos_casilla.php')===[],'Idempotencia con checksums.');
+    $runner->applyFile($file);migration7Check($runner->run('20261014_010_padron_tipos_casilla.php')===[],'Reanudación directa no cambia registro.');
+    $db->exec('ALTER TABLE jornada_casillas DROP INDEX uuid');migration7Reject(fn()=>$runner->applyFile($file));$db->exec('ALTER TABLE jornada_casillas ADD UNIQUE(uuid)');
     $key=$db->query("SELECT constraint_name FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND table_name='jornada_casillas' AND referenced_table_name='casillas'")->fetchColumn();
-    $db->exec('ALTER TABLE jornada_casillas DROP FOREIGN KEY `'.$key.'`');migration7Reject(fn()=>(require $file)($db,$runner));$db->exec('ALTER TABLE jornada_casillas ADD FOREIGN KEY(casilla) REFERENCES casillas(id)');
-    (require $file)($db,$runner);
+    $db->exec('ALTER TABLE jornada_casillas DROP FOREIGN KEY `'.$key.'`');migration7Reject(fn()=>$runner->applyFile($file));$db->exec('ALTER TABLE jornada_casillas ADD FOREIGN KEY(casilla) REFERENCES casillas(id)');
+    $runner->applyFile($file);
     echo 'OK: '.$checks." comprobaciones Fase 7 de migración incremental, historia, conflictos y reentrada.\n";
 } finally {$db->exec('DROP DATABASE IF EXISTS `'.$name.'`');}

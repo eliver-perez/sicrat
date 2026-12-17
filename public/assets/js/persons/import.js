@@ -36,6 +36,7 @@ async function cancelImport() {
     } finally { importCancelDecision = null; resume(); }
 }
 
+const importFieldLabel = key => ({state:'Estado',municipality:'Municipio'})[key] || personLabels[key] || key;
 const importStateLabels = {nuevo: 'Nueva persona', vinculado: 'Registro existente utilizado', completado: 'Datos faltantes completados', omitido: 'Omitida', rechazado: 'Rechazada', error: 'Error'};
 function importPlan(summary) {
     if (!summary) return;
@@ -74,7 +75,7 @@ function importPreview() {
         personImportRows.forEach(function (row) {
             const line = $('<div>', {class: 'p-3 border border-default-200 mb-3'});
             line.append($('<strong>').text(`Fila ${row.row}`));
-            line.append($('<p>').text(Object.entries(row.data).map(([key, value]) => `${personLabels[key] || key}: ${value || ''}`).join(' · ')));
+            line.append($('<p>').text(Object.entries(row.data).map(([key, value]) => `${importFieldLabel(key)}: ${value || ''}`).join(' · ')));
             if (row.review?.note) line.append($('<p>',{class:'ux-help'}).text(row.review.note));
             if (row.review.error) line.append($('<p>', {class: 'text-danger'}).text(row.review.error));
             else {
@@ -198,9 +199,9 @@ function InitializePersonImport() {
             response.data.fields.forEach(function (field) {
                 const selector = $('<select>', {name: field, class: 'form-input'}).append($('<option>', {value: '', text: 'No importar'}));
                 response.data.headers.forEach(function (header, position) { selector.append($('<option>', {value: position, text: header || `Columna ${position + 1}`})); });
-                const matched = response.data.headers.findIndex(header => header.toLowerCase().trim() === field || header.toLowerCase().trim() === (personLabels[field] || '').toLowerCase());
+                const matched = response.data.headers.findIndex(header => header.toLowerCase().trim() === field || header.toLowerCase().trim() === importFieldLabel(field).toLowerCase());
                 if (matched >= 0) selector.val(String(matched));
-                box.append($('<label>').text(personLabels[field] || field).append(selector));
+                box.append($('<label>').text(importFieldLabel(field)).append(selector));
             });
             $('#person-import-mapping').removeClass('hidden');
         }).fail(identityError).always(function () { importBusy(false); });

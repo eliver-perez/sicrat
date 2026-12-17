@@ -14,6 +14,7 @@ use OpenSpout\Common\Entity\Cell\FormulaCell;
 
 class PersonImportService extends Service
 {
+    private const TERRITORY_CONTEXT = ['state'=>true,'municipality'=>true];
     public const MAX_ROWS = 20000;
     public const MAX_BYTES = 10485760;
     private PersonIdentityService $identity;
@@ -22,26 +23,23 @@ class PersonImportService extends Service
         $this->identity = new PersonIdentityService(new PersonIdentityRepository($repository->connection()));
     }
 
-    public function upload(array $file, ?string $organization, string $delimiter = ','): array
+    public function upload(array $file, ?string $organization, string $delimiter = ',', int $sheet = 0, int $header = 1, ?int $event = null): array
     {
         Authorization::requireOperation('persons.import');
         $organizationId = $this->identity->organization($organization);
         $effective = (new \App\Repositories\PermissionRepository($this->repository->connection()))->require(\App\Core\Auth::id() ?? 0,'personas.importar',\App\Core\Auth::processId());
         if (!$effective['super'] && !in_array('organizacion',$effective['scopes']['personas.importar'],true)) throw new HttpError('La importación requiere alcance de organización para revisar identidades y coincidencias.',403);
-        if (in_array($file['error'] ?? null, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) throw new InvalidArgumentException('El archivo supera el límite de carga permitido por el servidor.');
-        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) throw new InvalidArgumentException('Selecciona un archivo válido.');
-        if (($file['size'] ?? 0) < 1) throw new InvalidArgumentException('El archivo está vacío.');
-        if (($file['size'] ?? 0) > self::MAX_BYTES || filesize($file['tmp_name']) > self::MAX_BYTES) throw new InvalidArgumentException('El archivo debe pesar como máximo 10 MB.');
-        $extension = strtolower(pathinfo($file['name'] ?? '',PATHINFO_EXTENSION));
-        if (!in_array($extension,['csv','xlsx'],true)) throw new InvalidArgumentException('Solo se admiten CSV y XLSX.');
-        if (!in_array($delimiter,[',',';',"\t"],true)) throw new InvalidArgumentException('Separador no válido.');
-        if ($extension === 'xlsx') $this->validateArchive($file['tmp_name']);
+        $extension = $this->validateUpload($file);
+        if (!in_array($delimiter,[',',';', "\t"],true)) throw new InvalidArgumentException('Separador no válido.');
+        if ($sheet < 0 || $sheet > 199 || $header < 1 || $header > 100) throw new InvalidArgumentException('Hoja o encabezado fuera de rango.');
         $id = $this->uuidBinaryToString($this->generateUuidBinary());
         $this->repository->purgeExpired();
         $number = 0;
+        $line = 0;
         $db = $this->repository->connection();
         try {
-            foreach ($this->readRows($file['tmp_name'],$extension,$delimiter) as $values) {
+            foreach ($this->readRows($file['tmp_name'],$extension,$delimiter,$sheet,$event!==null) as $values) {
+                if (++$line < $header) continue;
                 if (count($values) > 50) throw new InvalidArgumentException('Se admiten hasta 50 columnas.');
                 foreach ($values as $value) {
                     if (!mb_check_encoding($value,'UTF-8') || strlen($value) > 2000) throw new InvalidArgumentException('Usa texto UTF-8 y celdas de hasta 2000 bytes.');
@@ -49,7 +47,7 @@ class PersonImportService extends Service
                 if ($number === 0) {
                     $headers = array_map(static fn ($value) => trim(ltrim($value,"\xEF\xBB\xBF")),$values);
                     if ($headers === [] || count(array_filter($headers)) === 0) throw new InvalidArgumentException('El archivo necesita encabezados.');
-                    $this->repository->create($id,$organizationId,$headers);
+                    $this->repository->create($id,$organizationId,$headers,$event);
                     $number++;
                     continue;
                 }
@@ -63,12 +61,42 @@ class PersonImportService extends Service
             if ($db->inTransaction()) $db->commit();
             if ($number < 2) throw new InvalidArgumentException('El archivo no contiene personas.');
             $this->repository->updateImport($id,['total'=>$number-1]);
-            return ['id'=>$id,'headers'=>$headers,'total'=>$number-1,'fields'=>array_keys(PersonIdentityService::FIELDS),'expires_in_hours'=>24];
+            return ['id'=>$id,'headers'=>$headers,'total'=>$number-1,'fields'=>array_keys(PersonIdentityService::FIELDS + PersonIdentityService::ADDRESS_FIELDS + self::TERRITORY_CONTEXT),'expires_in_hours'=>24];
         } catch (\Throwable $exception) {
             if ($db->inTransaction()) $db->rollBack();
             $this->repository->remove($id);
             throw $exception;
         }
+    }
+
+    private function validateUpload(array $file): string
+    {
+        if (in_array($file['error'] ?? null, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) throw new InvalidArgumentException('El archivo supera el límite de carga permitido por el servidor.');
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) throw new InvalidArgumentException('Selecciona un archivo válido.');
+        if (($file['size'] ?? 0) < 1) throw new InvalidArgumentException('El archivo está vacío.');
+        if (($file['size'] ?? 0) > self::MAX_BYTES || filesize($file['tmp_name']) > self::MAX_BYTES) throw new InvalidArgumentException('El archivo debe pesar como máximo 10 MB.');
+        $extension = strtolower(pathinfo($file['name'] ?? '',PATHINFO_EXTENSION));
+        if (!in_array($extension,['csv','xlsx'],true)) throw new InvalidArgumentException('Solo se admiten CSV y XLSX.');
+        if ($extension === 'xlsx') $this->validateArchive($file['tmp_name']);
+        return $extension;
+    }
+
+    public function sheets(array $file): array
+    {
+        $extension = $this->validateUpload($file);
+        if ($extension === 'csv') return [];
+        $reader = new \OpenSpout\Reader\XLSX\Reader();
+        $sheets = [];
+        try {
+            $reader->open($file['tmp_name']);
+            foreach ($reader->getSheetIterator() as $sheet) {
+                $sheets[] = $sheet->getName();
+                if (count($sheets) > 200) throw new InvalidArgumentException('El libro tiene demasiadas hojas.');
+            }
+        } catch (\OpenSpout\Common\Exception\SpoutException $exception) {
+            throw new InvalidArgumentException('El XLSX está dañado o no puede leerse.',0,$exception);
+        } finally { $reader->close(); }
+        return $sheets;
     }
 
     private function validateArchive(string $path): void
@@ -86,7 +114,7 @@ class PersonImportService extends Service
         } finally { $zip->close(); }
     }
 
-    private function readRows(string $path, string $extension, string $delimiter): \Generator
+    private function readRows(string $path, string $extension, string $delimiter, int $selectedSheet, bool $preserveRows): \Generator
     {
         if ($extension === 'csv') {
             $handle = fopen($path,'rb');
@@ -99,10 +127,13 @@ class PersonImportService extends Service
         mkdir($temporary,0700);
         $options = new \OpenSpout\Reader\XLSX\Options();
         $options->setTempFolder($temporary);
+        $options->SHOULD_PRESERVE_EMPTY_ROWS = $preserveRows;
         $reader = new \OpenSpout\Reader\XLSX\Reader($options);
         try {
             $reader->open($path);
+            $index = 0;
             foreach ($reader->getSheetIterator() as $sheet) {
+                if ($index++ !== $selectedSheet) continue;
                 foreach ($sheet->getRowIterator() as $row) {
                     $values = [];
                     foreach ($row->getCells() as $cell) {
@@ -112,8 +143,9 @@ class PersonImportService extends Service
                     }
                     yield $values;
                 }
-                break; // La interfaz informa que se importa únicamente la primera hoja.
+                return;
             }
+            throw new InvalidArgumentException('La hoja elegida no existe.');
         } catch (\OpenSpout\Common\Exception\SpoutException $exception) {
             throw new InvalidArgumentException('El XLSX está dañado o no puede leerse.', 0, $exception);
         } finally { $reader->close(); @rmdir($temporary); }
@@ -139,23 +171,28 @@ class PersonImportService extends Service
         try {
             $import = $this->repository->get($id);
             if ($import['estado'] !== 'cargado') throw new HttpError('El mapeo ya fue fijado. Carga un archivo nuevo para cambiarlo.',409);
-            $mapping = $data['mapping'] ?? [];
-            if (!is_array($mapping) || !isset($mapping['name'])) throw new InvalidArgumentException('Asigna una columna al nombre.');
-            $headers = json_decode($import['encabezados'],true,512,JSON_THROW_ON_ERROR);
-            $normalized = [];
-            foreach ($mapping as $field=>$column) {
-                if (!array_key_exists($field,PersonIdentityService::FIELDS)) throw new InvalidArgumentException('Campo de destino desconocido.');
-                if ($column === '' || $column === null) continue;
-                $position = filter_var($column,FILTER_VALIDATE_INT);
-                if ($position === false || $position < 0 || $position >= count($headers)) throw new InvalidArgumentException('Columna inválida.');
-                $normalized[$field]=$position;
-            }
+            $normalized = self::mapping($import,$data['mapping'] ?? [],PersonIdentityService::FIELDS + PersonIdentityService::ADDRESS_FIELDS + self::TERRITORY_CONTEXT);
             if (!isset($normalized['name'])) throw new InvalidArgumentException('Asigna una columna al nombre.');
             $mode=$data['mode'] ?? 'batches';
             if (!in_array($mode,['batches','automatic'],true)) throw new InvalidArgumentException('Selecciona una modalidad de importación.');
             $this->repository->updateImport($id,['mapeo'=>json_encode($normalized,JSON_THROW_ON_ERROR),'detectar_duplicados'=>$mode==='automatic' ? 1 : $this->normalizeStatus($data['detect_duplicates'] ?? 1),'modo'=>$mode,'estado'=>'revision']);
             return ['total'=>(int) $import['total']];
         } finally { $this->repository->release($id); }
+    }
+
+    public static function mapping(array $import, mixed $mapping, array $fields): array
+    {
+        if (!is_array($mapping)) throw new InvalidArgumentException('Mapeo inválido.');
+        $headers = json_decode($import['encabezados'],true,512,JSON_THROW_ON_ERROR);
+        $normalized = [];
+        foreach ($mapping as $field=>$column) {
+            if (!array_key_exists($field,$fields)) throw new InvalidArgumentException('Campo de destino desconocido.');
+            if ($column === '' || $column === null) continue;
+            $position = filter_var($column,FILTER_VALIDATE_INT);
+            if ($position === false || $position < 0 || $position >= count($headers)) throw new InvalidArgumentException('Columna inválida.');
+            $normalized[$field]=$position;
+        }
+        return $normalized;
     }
 
     public function preview(string $id, int $after): array
@@ -176,6 +213,7 @@ class PersonImportService extends Service
             if ($next !== null && $after >= $next) throw new InvalidArgumentException('Revisa los lotes en orden.');
             $mapping = json_decode($import['mapeo'],true,512,JSON_THROW_ON_ERROR);
             $result = [];
+            $identityRepository = new PersonIdentityRepository($this->repository->connection());
             foreach ($this->repository->reviewRows($id,max(0,$after)) as $row) {
                 if ($row['estado'] !== 'pendiente') { $result[]=$this->previewRow($row); continue; }
                 $values = json_decode($row['datos'],true,512,JSON_THROW_ON_ERROR);
@@ -183,7 +221,14 @@ class PersonImportService extends Service
                 foreach ($mapping as $field=>$column) $data[$field]=$values[$column] ?? null;
                 try {
                     $fields = $this->identity->normalize($data);
+                    $data = [...$data,...$identityRepository->importTerritory($data)];
+                    $this->identity->addressChanges($this->identity->addressFields($data));
+                    $data['coordinate_source'] = 'importacion';
                     $inspection = $this->identity->inspect((int) $import['organizacion'],$fields,(bool) $import['detectar_duplicados']);
+                    if (!empty($data['locality'])) {
+                        $territory = $identityRepository->territory((int) $data['locality'],isset($data['neighborhood']) ? (int) $data['neighborhood'] : null);
+                        $inspection['territory'] = ['locality'=>$territory['localidad'] ?? '', 'neighborhood'=>$territory['neighborhood'] ?? ''];
+                    }
                     $normalizedName = trim(implode(' ',array_filter([$fields['nombre'],$fields['paterno'],$fields['materno']],static fn($value)=>$value!==null && $value!=='')));
                     $fileMatches = $this->repository->fileMatches($id,(int) $row['fila'],[...$fields,'nombre_completo'=>$normalizedName],(bool) $import['detectar_duplicados']);
                     $inspection['file_matches']=$fileMatches;
@@ -219,7 +264,13 @@ class PersonImportService extends Service
 
     private function previewRow(array $row): array
     {
-        return ['row'=>(int) $row['fila'],'data'=>json_decode($row['normalizados'] ?? $row['datos'],true,512,JSON_THROW_ON_ERROR),'state'=>$row['estado'],'review'=>$row['revision'] ? json_decode($row['revision'],true,512,JSON_THROW_ON_ERROR) : null,
+        $review = $row['revision'] ? json_decode($row['revision'],true,512,JSON_THROW_ON_ERROR) : null;
+        $data = json_decode($row['normalizados'] ?? $row['datos'],true,512,JSON_THROW_ON_ERROR);
+        unset($data['coordinate_source']);
+        foreach ($review['territory'] ?? [] as $key=>$label) {
+            if (array_key_exists($key,$data)) $data[$key] = $label;
+        }
+        return ['row'=>(int) $row['fila'],'data'=>$data,'state'=>$row['estado'],'review'=>$review,
             'decision'=>$row['decision'] ? json_decode($row['decision'],true,512,JSON_THROW_ON_ERROR) : null];
     }
 

@@ -89,3 +89,29 @@
 /* Los avisos de la ficha no interceptan el cierre ni los controles del formulario. */
 #person-detail .swal2-container:has(.swal2-toast) { top:auto; bottom:0; pointer-events:none }
 #person-detail .swal2-container .swal2-toast { pointer-events:none }
+
+.person-photo {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+    flex-wrap: wrap;
+}
+.person-photo > img, .person-photo > canvas, .person-photo-avatar {
+    width: 4rem;
+    height: 4rem;
+    flex: 0 0 4rem;
+    object-fit: cover;
+    border-radius: .65rem;
+}
+.person-photo-avatar {
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--sicrat-primary) 12%, transparent);
+    color: var(--sicrat-primary);
+}
+.person-photo [hidden] { display: none !important; }
+
+.person-map-pin.sicrat-map-suggestion {
+    color: #92400e;
+    background: #fef3c7;
+}

@@ -9,15 +9,16 @@ use App\Core\Pagination;
 use App\Repositories\CommonRepository;
 use App\Services\Common\AuditService;
 use App\Services\Common\Values;
+use App\Services\Operations\OperationalTime;
 
 class Configuration
 {
     public const CATALOGS = ['partidos'=>'jornada_partidos','candidaturas'=>'jornada_candidaturas','coaliciones'=>'jornada_coaliciones','opciones'=>'jornada_opciones'];
     private Context $context;
     public function __construct(private CommonRepository $repository) { $this->context=new Context($repository); }
-    private function audit(string $action,string $entity,int $id,?array $before,array $after): void
+    private function audit(string $action,string $entity,int $id,?array $before,array $after,?string $instant=null): void
     {
-        (new AuditService($this->repository))->record($this->context->organization,$this->context->process,$action,$entity,$id,$before,$after);
+        (new AuditService($this->repository))->record($this->context->organization,$this->context->process,$action,$entity,$id,$before,$after,instant:$instant);
     }
     public function view(): array
     {
@@ -37,7 +38,10 @@ class Configuration
                 if($type==='coaliciones') $row['partidos']=array_column($this->repository->rows('SELECT partido FROM jornada_coalicion_partidos WHERE coalicion=?',[$row['id']]),'partido');
             } unset($row);
         }
-        if($config) { $config['captura_local']=(new \DateTimeImmutable($config['captura_desde'],new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone($config['zona']))->format('Y-m-d\TH:i'); }
+        if($config) {
+            $config['captura_local']=OperationalTime::fromUtc($config['captura_desde'])->setTimezone(new \DateTimeZone($config['zona']))->format('Y-m-d\TH:i');
+            foreach (['captura_desde','fecha','abierto_en','cerrado_en'] as $field) $config[$field.'_utc']=OperationalTime::iso($config[$field]);
+        }
         return ['configuration'=>$config,'catalogs'=>$catalogs,'enabled'=>$ctx->enabled(),'checklist'=>$this->checklist(),'locked'=>(bool)$this->repository->one('SELECT id FROM jornada_versiones WHERE proceso=? LIMIT 1',[$ctx->process])];
     }
     public static function utc(mixed $value,mixed $zone): string
@@ -45,10 +49,8 @@ class Configuration
         $zone=Values::text($zone,64);
         if(!in_array($zone,\DateTimeZone::listIdentifiers(),true)) throw new \InvalidArgumentException('Selecciona una zona horaria IANA válida.');
         $local=Values::text($value,16);
-        $date=\DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$local,new \DateTimeZone($zone));
-        if(!$date || $date->format('Y-m-d\TH:i')!==$local) throw new \InvalidArgumentException('Fecha u hora local inválida.');
-        foreach([-7200,-3600,3600,7200] as $offset) if($date->setTimestamp($date->getTimestamp()+$offset)->format('Y-m-d\TH:i')===$local) throw new \InvalidArgumentException('La hora es ambigua por un cambio horario; elige otra hora.');
-        return $date->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/D',$local)) throw new \InvalidArgumentException('Fecha u hora local inválida.');
+        return OperationalTime::utc(str_replace('T',' ',$local).':00',new \DateTimeZone($zone));
     }
     private function mutable(): void
     {
@@ -62,12 +64,13 @@ class Configuration
         if(!in_array($policy,['preliminar','validar'],true) || !in_array($denominator,['total_acta','candidaturas','seleccionadas'],true)) throw new \InvalidArgumentException('Política inicial o denominador inválido.');
         $photo=Values::integer($data['foto_obligatoria'] ?? 0,0,1);
         $this->repository->transaction(function() use($ctx,$zone,$start,$policy,$denominator,$photo,$data) {
-            $this->repository->execute("INSERT IGNORE INTO jornada_config(proceso,organizacion,zona,captura_desde,editado_por,fecha) VALUES(?,?,?,?,?,UTC_TIMESTAMP())",[$ctx->process,$ctx->organization,$zone,$start,$ctx->actor]);
+            $instant=OperationalTime::now();
+            $this->repository->execute("INSERT IGNORE INTO jornada_config(proceso,organizacion,zona,captura_desde,editado_por,fecha) VALUES(?,?,?,?,?,?)",[$ctx->process,$ctx->organization,$zone,$start,$ctx->actor,$instant]);
             $before=$ctx->lock('jornada.configurar'); $ctx->broad('jornada.configurar',true); $this->mutable();
             if((int)($data['version'] ?? 1)!==(int)$before['version']) throw new HttpError('La configuración cambió. Recarga antes de guardar.',409);
-            $this->repository->execute('UPDATE jornada_config SET zona=?,captura_desde=?,politica_inicial=?,foto_obligatoria=?,denominador=?,editado_por=?,fecha=UTC_TIMESTAMP(),version=version+1 WHERE proceso=?',[$zone,$start,$policy,$photo,$denominator,$ctx->actor,$ctx->process]);
-            if(isset($data['fecha_eleccion'])) $this->repository->execute('UPDATE procesos_electorales SET f_eleccion=?,f_actualizacion=NOW() WHERE id=?',[Values::date($data['fecha_eleccion']),$ctx->process]);
-            $this->audit('configurar','jornada_config',$ctx->process,$before,['zona'=>$zone,'captura_desde'=>$start,'politica_inicial'=>$policy,'foto_obligatoria'=>$photo,'denominador'=>$denominator]);
+            $this->repository->execute('UPDATE jornada_config SET zona=?,captura_desde=?,politica_inicial=?,foto_obligatoria=?,denominador=?,editado_por=?,fecha=?,version=version+1 WHERE proceso=?',[$zone,$start,$policy,$photo,$denominator,$ctx->actor,$instant,$ctx->process]);
+            if(isset($data['fecha_eleccion'])) $this->repository->execute('UPDATE procesos_electorales SET f_eleccion=?,f_actualizacion=?,actualizacion_utc=? WHERE id=?',[Values::date($data['fecha_eleccion']),OperationalTime::local($instant),$instant,$ctx->process]);
+            $this->audit('configurar','jornada_config',$ctx->process,$before,['zona'=>$zone,'captura_desde'=>$start,'politica_inicial'=>$policy,'foto_obligatoria'=>$photo,'denominador'=>$denominator],$instant);
         });
         return $this->view();
     }
@@ -151,9 +154,10 @@ class Configuration
             $reason=Values::text($data['motivo'] ?? null,500);
             $state=$action==='cerrar' ? 'cerrada' : 'abierta';
             $field=$action==='cerrar' ? 'cerrado_en' : 'abierto_en';
-            $this->repository->execute("UPDATE jornada_config SET estado=?,motivo=?,editado_por=?,fecha=UTC_TIMESTAMP(),version=version+1,$field=UTC_TIMESTAMP() WHERE proceso=?",[$state,$reason,$ctx->actor,$ctx->process]);
-            $this->audit($action,'jornada_config',$ctx->process,$before,['estado'=>$state,'motivo'=>$reason]);
-            (new Notifications($this->repository))->event('estado','Jornada Electoral '.$state,'Cambio de estado registrado: '.$reason);
+            $instant=OperationalTime::now();
+            $this->repository->execute("UPDATE jornada_config SET estado=?,motivo=?,editado_por=?,fecha=?,version=version+1,$field=? WHERE proceso=?",[$state,$reason,$ctx->actor,$instant,$instant,$ctx->process]);
+            $this->audit($action,'jornada_config',$ctx->process,$before,['estado'=>$state,'motivo'=>$reason],$instant);
+            (new Notifications($this->repository))->event('estado','Jornada Electoral '.$state,'Cambio de estado registrado: '.$reason,instant:$instant);
         });
         return $this->view();
     }
@@ -173,6 +177,8 @@ class Configuration
         return $this->repository->transaction(function() use($ctx,$data) {
             $config = $ctx->lock('jornada.configurar');
             $ctx->broad('jornada.configurar', true);
+            $instant=OperationalTime::now();
+            $geography=new \App\Services\GeographyService($this->repository);
             // Incorporar una casilla es aditivo; el acta y las asociaciones previas siguen protegidas.
             if(isset($data['fisica'])) {
                 $numeric=is_int($data['fisica']) || (is_string($data['fisica']) && ctype_digit($data['fisica']));
@@ -181,22 +187,25 @@ class Configuration
                 if(!\App\Core\Auth::isSuperAdmin() && !$this->repository->one('SELECT casilla FROM casillas_procesos WHERE casilla=? AND proceso=? AND activo=1',[$id,$ctx->process]))throw new HttpError('Casilla no disponible en esta elección.',404);
             } else {
                 $section=$this->repository->one('SELECT id FROM secciones_electorales WHERE uuid=? FOR UPDATE',[Values::binary($data['seccion'] ?? null)]) ?? throw new HttpError('Sección no disponible.',404);
-                (new \App\Services\GeographyService($this->repository))->assertSection((int)$section['id']);
-                $name=Values::text($data['nombre'] ?? null,60);$type=(new \App\Services\GeographyService($this->repository))->boothType($data['tipo'] ?? null);
+                $geography->assertSection((int)$section['id']);
+                $name=Values::text($data['nombre'] ?? null,60);$type=$geography->boothType($data['tipo'] ?? null);
                 $location=\App\Services\GeographyService::boothLocation($data,$data['ubicacion'] ?? '');
                 $physical=$this->repository->one('SELECT id FROM casillas WHERE seccion=? AND casilla=? AND tipo=? FOR UPDATE',[$section['id'],$name,$type]);
-                $id=$physical ? (int)$physical['id'] : $this->repository->insert('INSERT INTO casillas(uuid,seccion,tipo,casilla,ubicacion,domicilio,registro,f_registro) VALUES(?,?,?,?,?,?,?,NOW())',[random_bytes(16),$section['id'],$type,$name,$location,Values::text($data['domicilio'] ?? '',255,true),$ctx->actor]);
+                $id=$physical ? (int)$physical['id'] : $geography->insertBooth(random_bytes(16),(int)$section['id'],$name,$type,$location,
+                    Values::text($data['domicilio'] ?? '',255,true),$instant);
             }
-            $physicalSection=(int)$this->repository->one('SELECT seccion FROM casillas WHERE id=?',[$id])['seccion'];(new \App\Services\GeographyService($this->repository))->attachBooth($id,$physicalSection,$ctx->process);
+            $physicalSection=(int)$this->repository->one('SELECT seccion FROM casillas WHERE id=?',[$id])['seccion'];
+            $geography->attachBooth($id,$physicalSection,$ctx->process,$instant);
             $existing=$this->repository->one('SELECT id,uuid FROM jornada_casillas WHERE proceso=? AND casilla=?',[$ctx->process,$id]);
             if($existing) return ['uuid'=>Values::uuidText($existing['uuid'])];
             $uuid=Values::uuid();
-            $link=$this->repository->insert('INSERT INTO jornada_casillas(uuid,organizacion,proceso,casilla) VALUES(?,?,?,?)',[Values::binary($uuid),$ctx->organization,$ctx->process,$id]);
+            $link=$this->repository->insert('INSERT INTO jornada_casillas(uuid,organizacion,proceso,casilla,registro_utc) VALUES(?,?,?,?,?)',
+                [Values::binary($uuid),$ctx->organization,$ctx->process,$id,$instant]);
             $this->audit('asociar', 'jornada_casillas', $link, null, [
                 'casilla' => $id,
                 'estado_jornada' => $config['estado'],
                 'incorporada_iniciada' => $config['abierto_en'] !== null || $config['estado'] !== 'preparacion',
-            ]);
+            ],$instant);
             return ['uuid'=>$uuid];
         });
     }
@@ -215,6 +224,7 @@ class Configuration
         return $this->repository->transaction(function () use ($ctx, $casillas, $users, $active) {
             $ctx->lock('jornada.asignar_capturistas');
             $ctx->broad('jornada.asignar_capturistas', true);
+            $instant=OperationalTime::now();
             $count = 0;
             foreach (array_unique($users) as $uuid) {
                 $user = $this->repository->one(
@@ -235,11 +245,11 @@ class Configuration
                     $this->repository->execute(
                         'INSERT INTO jornada_capturistas
                             (uuid,organizacion,proceso,casilla,usuario,activo,asignado_por,fecha,retirado_en)
-                         VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(),IF(?=0,UTC_TIMESTAMP(),NULL))
+                         VALUES (?,?,?,?,?,?,?,?,?)
                          ON DUPLICATE KEY UPDATE activo=VALUES(activo),asignado_por=VALUES(asignado_por),
                             retirado_en=VALUES(retirado_en)',
                         [random_bytes(16), $ctx->organization, $ctx->process, $casilla['id'],
-                            $user['id'], $active, $ctx->actor, $active]
+                            $user['id'], $active, $ctx->actor, $instant, $active ? null : $instant]
                     );
                     $id = (int) $this->repository->one(
                         'SELECT id FROM jornada_capturistas WHERE casilla=? AND usuario=?',
@@ -249,7 +259,7 @@ class Configuration
                         'usuario' => $user['id'],
                         'casilla' => $casilla['id'],
                         'activo' => $active,
-                    ]);
+                    ],$instant);
                     $count++;
                 }
             }

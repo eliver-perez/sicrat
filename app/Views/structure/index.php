@@ -117,6 +117,7 @@
         <p id="structure-map-legend" class="ux-help" role="status">Mostrando toda mi estructura</p>
     </div>
     <div id="structure-map-canvas" class="person-overview-canvas" aria-label="Ubicaciones de la estructura"></div>
+    <div data-territory-panel></div>
     <p id="structure-map-status" class="ux-help" role="status"></p>
 </dialog>
 <dialog id="structure-map-branches" class="card p-5" aria-labelledby="structure-map-branches-title">
@@ -146,6 +147,7 @@
     </div>
 </dialog>
 <?php require __DIR__ . '/../persons/detail.php'; ?>
+<?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <script src="<?= escape_html(asset('js/persons/points-map.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/map-branches.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/map.js')); ?>"></script>

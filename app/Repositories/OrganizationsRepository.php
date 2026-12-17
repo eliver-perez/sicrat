@@ -6,6 +6,7 @@ namespace App\Repositories;
 
 use PDO;
 use App\Auth\Authorization;
+use App\Services\Operations\OperationalTime;
 
 class OrganizationsRepository
 {
@@ -27,7 +28,9 @@ class OrganizationsRepository
                 o.email,
                 o.activo,
                 COALESCE(r.nombre, 'N/D') registro,
-                COALESCE(DATE_FORMAT(o.f_registro, '%d/%m/%Y %r'), '') f_registro
+                COALESCE(DATE_FORMAT(o.f_registro, '%d/%m/%Y %r'), '') f_registro,
+                o.registro_utc,
+                o.actualizacion_utc
             FROM organizaciones o
                 LEFT JOIN usuarios r
                     ON o.registro = r.id
@@ -92,7 +95,7 @@ class OrganizationsRepository
         return $id !== false ? (int) $id : null;
     }
 
-    public function insertOrganization(array $data): int {
+    public function insertOrganization(array $data, string $instant): int {
         $stmt = $this->db->prepare("
             INSERT INTO organizaciones (
                 uuid,
@@ -102,7 +105,8 @@ class OrganizationsRepository
                 email,
                 activo,
                 registro,
-                f_registro
+                f_registro,
+                registro_utc
             ) VALUES (
                 :uuid,
                 :organizacion,
@@ -111,7 +115,8 @@ class OrganizationsRepository
                 :email,
                 :activo,
                 :registro,
-                NOW()
+                :fecha_local,
+                :fecha_utc
             )
         ");
 
@@ -122,6 +127,8 @@ class OrganizationsRepository
         $stmt->bindValue(':email', $data['email'], PDO::PARAM_STR);
         $stmt->bindValue(':activo', $data['active'], PDO::PARAM_INT);
         $stmt->bindValue(':registro', $data['uid'], PDO::PARAM_INT);
+        $stmt->bindValue(':fecha_local', OperationalTime::local($instant), PDO::PARAM_STR);
+        $stmt->bindValue(':fecha_utc', $instant, PDO::PARAM_STR);
         $stmt->execute();
 
         return (int) $this->db->lastInsertId();
@@ -139,7 +146,9 @@ class OrganizationsRepository
                 o.email,
                 o.activo,
                 COALESCE(r.nombre, 'N/D') registro,
-                COALESCE(DATE_FORMAT(o.f_registro, '%d/%m/%Y %r'), '') f_registro
+                COALESCE(DATE_FORMAT(o.f_registro, '%d/%m/%Y %r'), '') f_registro,
+                o.registro_utc,
+                o.actualizacion_utc
             FROM organizaciones o
                 LEFT JOIN usuarios r
                     ON o.registro = r.id
@@ -168,7 +177,9 @@ class OrganizationsRepository
                 COALESCE(DATE_FORMAT(pe.f_fin, '%d/%m/%Y %r'), '') f_fin,
                 pe.estatus,
                 COALESCE(r.nombre, 'N/D') registro,
-                COALESCE(DATE_FORMAT(pe.f_registro, '%d/%m/%Y %r'), '') f_registro
+                COALESCE(DATE_FORMAT(pe.f_registro, '%d/%m/%Y %r'), '') f_registro,
+                pe.registro_utc,
+                pe.actualizacion_utc
             FROM procesos_electorales pe
                 INNER JOIN organizaciones o
                     ON pe.organizacion = o.id

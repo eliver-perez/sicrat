@@ -1,0 +1,128 @@
+{
+  "source": "INE",
+  "state": "19",
+  "version": "ieepcnl-pe-2023-2024",
+  "cutoff": null,
+  "catalog_cutoff": "2023-11-30",
+  "downloaded": "2026-12-15",
+  "historical_only": true,
+  "process": "Proceso Electoral 2023-2024",
+  "process_evidence": "https://www.ieepcnl.mx/info/geografia/",
+  "attribution": "Cartografía Electoral 2024 publicada por IEEPCNL",
+  "reference": "https://www.ieepcnl.mx/info/geografia/",
+  "originals": {
+    "ieepcnl-2024.zip": {
+      "url": "https://www.ieepcnl.mx/data/info/geografia/2024/CE_FORMATO_SHAPEFILE_2024.zip",
+      "file": "ieepcnl-2024.zip",
+      "original_sha256": "e4a21ba3e9f87e5e494a55dc52de35c3feffa6ae30279521a14eaa5c7df2f79e",
+      "sha256": "e4a21ba3e9f87e5e494a55dc52de35c3feffa6ae30279521a14eaa5c7df2f79e",
+      "bytes": 87753214
+    },
+    "ieepcnl-secciones-2024.xlsx": {
+      "url": "https://www.ieepcnl.mx/data/info/geografia/2024/LISTADO%20DE%20SECCIONES%202024.xlsx",
+      "file": "ieepcnl-secciones-2024.xlsx.gz",
+      "original_sha256": "f38f920efd4b1baf07e7865e9f6b100a1eea8497b7fa957233b1c9bd6aa89a5b",
+      "sha256": "7fa3fef96f60f2cb71187a1c9d8e12a9b272b5a825f3c359be6f5db4ab4868a4",
+      "bytes": 884872
+    },
+    "ieepcnl-municipios-2024.xlsx": {
+      "url": "https://www.ieepcnl.mx/data/info/geografia/2024/LISTADO%20DE%20MUNICIPIOS%202024.xlsx",
+      "file": "ieepcnl-municipios-2024.xlsx.gz",
+      "original_sha256": "2349db8110d814dcbfc255502732724ab6c071dcd775f6621b225a9b327515b0",
+      "sha256": "ff2b8cca71d060e79f52a8922ac7aefa96ed30ac8c19358c0bca3223048d9766",
+      "bytes": 20525
+    }
+  },
+  "layers": {
+    "estado": {
+      "expected": 1,
+      "count": 1,
+      "original_crs": [
+        "PROJCS[\"WGS 84 / UTM zone 14N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",-99],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],AUTHORITY[\"EPSG\",\"32614\"],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]"
+      ],
+      "catalogs": [
+        "ieepcnl-2024.zip"
+      ],
+      "optimization": "simplificación conjunta de cobertura",
+      "vertices": 3734,
+      "view_vertices": 2817,
+      "points": 0
+    },
+    "municipio_electoral": {
+      "expected": 51,
+      "count": 51,
+      "original_crs": [
+        "PROJCS[\"WGS 84 / UTM zone 14N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",-99],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],AUTHORITY[\"EPSG\",\"32614\"],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]"
+      ],
+      "catalogs": [
+        "ieepcnl-municipios-2024.xlsx"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 50463,
+      "view_vertices": 50463,
+      "points": 0
+    },
+    "distrito_federal": {
+      "expected": 14,
+      "count": 14,
+      "original_crs": [
+        "PROJCS[\"WGS 84 / UTM zone 14N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",-99],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],AUTHORITY[\"EPSG\",\"32614\"],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]"
+      ],
+      "catalogs": [
+        "ieepcnl-2024.zip"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 16617,
+      "view_vertices": 16617,
+      "points": 0
+    },
+    "distrito_local": {
+      "expected": 26,
+      "count": 26,
+      "original_crs": [
+        "PROJCS[\"WGS 84 / UTM zone 14N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",-99],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],AUTHORITY[\"EPSG\",\"32614\"],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]"
+      ],
+      "catalogs": [
+        "ieepcnl-secciones-2024.xlsx"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 25459,
+      "view_vertices": 25459,
+      "points": 0
+    },
+    "seccion": {
+      "expected": 2912,
+      "count": 2912,
+      "original_crs": [
+        "PROJCS[\"WGS 84 / UTM zone 14N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",-99],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],AUTHORITY[\"EPSG\",\"32614\"],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]"
+      ],
+      "catalogs": [
+        "ieepcnl-secciones-2024.xlsx"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 262354,
+      "view_vertices": 262354,
+      "points": 0
+    }
+  },
+  "format": 2,
+  "entity_name": "NUEVO LEON",
+  "validation": {
+    "status": "verified",
+    "repairs": [],
+    "boundary_exceptions": [],
+    "relations": 11739,
+    "pending": 0
+  },
+  "files": {
+    "distrito_federal.ndjson.gz": "7ccc621c0d9e873681fc5ffdb2e8d8c0c0053dbe3addfac614f856f28147afba",
+    "distrito_local.ndjson.gz": "1d1c7f10dd622eccbe56195e2c5d75a105daaa2fb743953981856b253f60984d",
+    "estado.ndjson.gz": "bf7cb10e5442956c9782a8ba7f8007a880db69ac85075c998e809785cacadce2",
+    "ieepcnl-2024.zip": "e4a21ba3e9f87e5e494a55dc52de35c3feffa6ae30279521a14eaa5c7df2f79e",
+    "ieepcnl-municipios-2024.xlsx.gz": "ff2b8cca71d060e79f52a8922ac7aefa96ed30ac8c19358c0bca3223048d9766",
+    "ieepcnl-secciones-2024.xlsx.gz": "7fa3fef96f60f2cb71187a1c9d8e12a9b272b5a825f3c359be6f5db4ab4868a4",
+    "municipio_electoral.ndjson.gz": "860eda800a116741c95ce286b087e456f98321de0e864c150074ff14f22b1057",
+    "relations.json.gz": "4b19153a3c9b29c41c921728cf35c25a4c5dc14df191b722e4aa2fab768122dd",
+    "seccion.ndjson.gz": "824a2013f50b542d54729f65ca4b70a288f545afcefae7de11c6caf99779956d"
+  }
+}

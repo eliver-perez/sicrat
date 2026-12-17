@@ -106,9 +106,13 @@ function InitializeValues(url) {
             users.forEach(user => ui.option(select,user.id,`${user.username} · ${user.name}`));
             if(!canManageUsers)return;const find=ui.text('button','Buscar cuenta','btn');find.type='button';find.className='btn ux-account-find';select.after(find);find.addEventListener('click',()=>ui.run(()=>visual.entitySelector({title:'Seleccionar cuenta',selected:select.value,load:async(search,offset)=>{const response=await ui.request('users?'+new URLSearchParams({search,offset,limit:25}));return {rows:response.data.users.map(user=>({value:user.id,label:user.username+' · '+user.name})),pagination:response.pagination};},choose:user=>{if(!Array.from(select.options).some(option=>option.value===user.value))ui.option(select,user.value,user.label);select.value=user.value;select.dispatchEvent(new Event('change'));}}),find));
         });
-        const activate = visual.tabs(element('administration-tabs'));
+        const activate = visual.tabs(element('administration-tabs'),button=>{
+            element('phase3-message').hidden = button.id==='administration-tab-geocoding';
+        });
         ['modules','levels','permissions'].forEach(key => element('administration-tab-' + key).hidden = !ui.allowed(state.me,{modules:'modulos.seleccionar',levels:'niveles.administrar',permissions:'permisos.administrar'}[key]));
+        window.SicratGeocoding?.initialize(state.organizations);
         const initial = element('administration-tabs').querySelector('button:not([hidden])'); if (initial) activate(initial);
+        if (new URLSearchParams(location.search).get('tab')==='geocoding') element('administration-tab-geocoding')?.click();
         if (!state.election) { ui.state('Selecciona una elección de trabajo para configurar niveles y permisos electorales.'); return; }
         if (ui.allowed(state.me,'niveles.administrar')) {
             const capabilities=(await ui.request('operations/capabilities')).data;

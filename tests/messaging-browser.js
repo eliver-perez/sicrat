@@ -16,13 +16,26 @@ async function peer(base,directory,pause) {
         for(let n=0;n<100;n++){pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();if(pages.some(page=>page.type==='page'))break;await pause(100);}
         socket=new WebSocket(pages.find(page=>page.type==='page').webSocketDebuggerUrl);
         await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
-        let id=0;const pending=new Map(),failures=[];
-        socket.addEventListener('message',event=>{const result=JSON.parse(event.data);if(result.method==='Runtime.exceptionThrown')failures.push(result.params.exceptionDetails.exception?.description || result.params.exceptionDetails.text);if(result.id){const task=pending.get(result.id);pending.delete(result.id);if(result.error)task.reject(new Error(result.error.message));else task.resolve(result.result);}});
+        let id=0;const pending=new Map(),failures=[],loaded=new Set();
+        socket.addEventListener('message',event=>{
+            const result=JSON.parse(event.data);
+            if(result.method==='Runtime.exceptionThrown')failures.push(result.params.exceptionDetails.exception?.description || result.params.exceptionDetails.text);
+            if(result.method==='Page.lifecycleEvent' && result.params.name==='load')loaded.add(result.params.loaderId);
+            if(result.id){const task=pending.get(result.id);pending.delete(result.id);if(result.error)task.reject(new Error(result.error.message));else task.resolve(result.result);}
+        });
         const call=(method,params={})=>new Promise((resolve,reject)=>{const next=++id;pending.set(next,{resolve,reject});socket.send(JSON.stringify({id:next,method,params}));});
         const evaluate=async expression=>{const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);return result.result.value;};
         const waitFor=async expression=>{for(let n=0;n<120;n++){if(await evaluate('Boolean('+expression+')'))return;await pause(100);}throw new Error('Sesión B no completó: '+expression+' '+JSON.stringify(await evaluate('({url:location.href,text:document.body.innerText.slice(-2000)})')));};
-        await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
-        return {call,evaluate,waitFor,navigate:async route=>{await call('Page.navigate',{url:base+route});await waitFor('document.readyState==="complete"');},failures,close:()=>{socket.close();process.kill('SIGTERM');}};
+        await call('Page.enable');await call('Page.setLifecycleEventsEnabled',{enabled:true});
+        await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
+        const navigate=async route=>{
+            const navigation=await call('Page.navigate',{url:base+route});
+            if(navigation.errorText)throw new Error('La sesión B no pudo navegar a '+route+' ('+navigation.errorText+').');
+            if(!navigation.loaderId)return;
+            for(let n=0;n<200 && !loaded.has(navigation.loaderId);n++)await pause(100);
+            assert.ok(loaded.delete(navigation.loaderId),'Carga del nuevo documento de la sesión B.');
+        };
+        return {call,evaluate,waitFor,navigate,failures,close:()=>{socket.close();process.kill('SIGTERM');}};
     }catch(error){socket?.close();process.kill('SIGTERM');throw error;}
 }
 
@@ -35,9 +48,22 @@ module.exports=async function(context) {
     async function login(client,letter){
         await client.call('Page.addScriptToEvaluateOnNewDocument',{source:tracking});
         await client.navigate('/autenticacion/');
-        verify(await client.evaluate(`(async()=>{const token=document.querySelector('meta[name="csrf-token"]').content;return (await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':token},body:JSON.stringify({username:'chat-${letter}',password:'Mensajeria prueba segura'})})).status;})()`)===200,'Login real '+letter);
-        await client.navigate('/');
-        verify(await client.evaluate(`(async()=>{const token=document.querySelector('meta[name="csrf-token"]').content;return (await fetch('/api/auth/election',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':token},body:JSON.stringify({process:${JSON.stringify(fixtures.election)}})})).status;})()`)===200,'Contexto electoral '+letter);
+        const login=await client.evaluate(`(async()=>{
+            const token=document.querySelector('meta[name="csrf-token"]').content;
+            const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':token},
+                body:JSON.stringify({username:'chat-${letter}',password:'Mensajeria prueba segura'})});
+            return {http:response.status,application:(await response.json()).status};
+        })()`);
+        verify(login.http===200 && login.application==='OK','Login real '+letter);
+        const election=await client.evaluate(`(async()=>{
+            const session=await fetch('/api/auth/me',{cache:'no-store'});
+            if(!session.ok)return {session:session.status,election:null};
+            const {data}=await session.json();
+            const response=await fetch('/api/auth/election',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':data.csrf_token},
+                body:JSON.stringify({process:${JSON.stringify(fixtures.election)}})});
+            return {session:session.status,election:response.status};
+        })()`);
+        verify(election.session===200 && election.election===200,'Contexto electoral '+letter+' '+JSON.stringify(election));
         await client.navigate('/operations/?module=conversaciones');await client.waitFor('!!window.SicratOperations?.list && !!document.querySelector("[data-open-chat]")');
     }
     async function menu(client,kind){await client.evaluate('document.getElementById("operation-new").click()');await client.evaluate('document.getElementById('+JSON.stringify('chat-new-'+kind)+').click()');await client.waitFor('document.getElementById("operation-create-dialog").open && !!window.SicratOperations.createDTO');}

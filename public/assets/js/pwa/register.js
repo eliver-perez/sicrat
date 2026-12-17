@@ -6,6 +6,7 @@
     let probe;
     let preparing;
     let expiryTimer;
+    let viewVersion = 0;
     const offlineView = () => Boolean(document.querySelector('[data-offline-shell]'));
     const date = value => value ? new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : 'Sin información';
 
@@ -36,7 +37,6 @@
         if (state.unlocked && state.localDeadline) {
             expiryTimer = setTimeout(() => {
                 clearPrivateView('Se requiere conexión. Han pasado más de 12 horas desde la última verificación de acceso.');
-                send('LOCK').catch(() => {});
             }, Math.max(0, state.localDeadline - performance.now()));
         }
         const band = document.getElementById('sicrat-offline-band');
@@ -45,31 +45,38 @@
         document.documentElement.classList.toggle('sicrat-is-offline', state.online === false);
         window.dispatchEvent(new CustomEvent('sicrat:pwa-state', { detail: { ...state } }));
     }
-    function apply(result) {
+    function apply(result, version) {
+        if (version !== viewVersion || window.SicratSession?.leaving) return state;
         Object.assign(state, result, { localDeadline: performance.now() + result.remainingMs });
         render();
         return state;
     }
     async function refresh(checkServer = false) {
-        if (probe) return probe;
-        probe = send(checkServer ? 'PROBE' : 'STATUS').then(apply)
-            .catch(error => announce(error.message)).finally(() => { probe = null; });
-        return probe;
+        if (probe && (!checkServer || probe.checkServer)) return probe.result;
+        const version = viewVersion;
+        const current = { checkServer };
+        probe = current;
+        current.result = send(checkServer ? 'PROBE' : 'STATUS').then(result => {
+            if (probe === current) return apply(result, version);
+        }).catch(error => announce(error.message)).finally(() => { if (probe === current) probe = null; });
+        return current.result;
     }
     async function prepare() {
         if (preparing || !navigator.serviceWorker.controller) return preparing;
         preparing = (async () => {
+            const version = viewVersion;
             if (!offlineView() && !document.getElementById('electoral-context')) { await refresh(true); return; }
             try {
                 if (offlineView()) {
                     await refresh(true);
-                    if (blocked) return;
-                    apply(await send('RECOVER'));
+                    if (blocked || version !== viewVersion) return;
+                    apply(await send('RECOVER'), version);
                 } else {
                     const result = await send('CONNECT');
+                    if (version !== viewVersion || !result.unlocked || window.SicratSession?.leaving) return;
                     blocked = false;
                     try { sessionStorage.removeItem(blockedKey); } catch { /* La recuperación no depende de sessionStorage. */ }
-                    apply(result);
+                    apply(result, version);
                     if (!result.persistent) announce('Este navegador no pudo conservar el acceso offline al cerrar la aplicación. Puedes seguir trabajando con conexión.');
                     // La retención reduce desalojos automáticos; no altera el plazo de autorización.
                     if (result.persistent && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
@@ -79,6 +86,7 @@
         return preparing;
     }
     function clearPrivateView(message) {
+        viewVersion++;
         state.unlocked = false;
         window.dispatchEvent(new CustomEvent('sicrat:pwa-locked', { detail: message }));
         announce(message);
@@ -113,8 +121,8 @@
             // Late lock/expiry notices must not replace an authentication redirect with the offline shell.
             if (window.SicratSession?.leaving) return;
             if (message.type === 'connection') { state.online = message.online; render(); }
-            if (message.type === 'auth-required') {blockPreviousView();window.SicratSession?.expired(message.reason,true);return;}
-            if (message.type === 'session-ended') {blockPreviousView();window.SicratSession?.expired(message.reason || 'logout',true);return;}
+            if (message.type === 'auth-required') {viewVersion++;blockPreviousView();window.SicratSession?.expired(message.reason,true);return;}
+            if (message.type === 'session-ended') {viewVersion++;blockPreviousView();window.SicratSession?.expired(message.reason || 'logout',true);return;}
             if (message.type === 'locked') { blockPreviousView(); if(message.code==='session-ended'){window.SicratSession?.expired('logout');return;} if(['permissions','context-changed'].includes(message.code) && state.online!==false){location.replace('/?callBack=deniedAccess');return;} clearPrivateView(message.reason); }
             if (message.type === 'expired') clearPrivateView('Se requiere conexión. Han pasado más de 12 horas desde la última verificación de acceso.');
             if (message.type === 'storage-error') announce(message.reason);

@@ -11,6 +11,8 @@ module.exports = async ({base,directory,call,evaluate,waitFor,navigate,pause}) =
     await navigate('/');
     await waitFor('document.getElementById("dashboard")?.dataset.loaded === "true" && document.querySelector(".db-note-text")');
     await waitFor('document.querySelector(".apexcharts-canvas")');
+    check(await evaluate('document.getElementById("db-greeting").textContent === "Bienvenido, Equipo"'), 'Greeting uses the first name');
+    check(await evaluate('document.getElementById("db-upcoming").textContent.includes("Próximo Dashboard")'), 'Upcoming events appear in the Dashboard');
     check(await evaluate('document.querySelectorAll(".db-kpi").length>=3 && !document.querySelector("[data-key=jornada]")'),'Allowed KPI rendered, unauthorized Jornada absent');
     check(await evaluate('document.querySelectorAll("[data-chart]").length <=3'),'At most three charts');
     check(await evaluate('!document.querySelector(".ux-module-grid") && !document.getElementById("dashboard").textContent.includes("Abrir personas")'),'Menu cards removed');
@@ -20,16 +22,44 @@ module.exports = async ({base,directory,call,evaluate,waitFor,navigate,pause}) =
         check(await evaluate('!!document.getElementById("electoral-context-select") && !!document.getElementById("button-toggle-menu")'),'Existing header and navigation present');
         const image=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.join(directory,`dashboard-${width}.png`),Buffer.from(image.data,'base64'));
     }
+    await evaluate('document.getElementById("light-dark-mode").click()');
+    await waitFor('document.documentElement.dataset.theme === "dark" && document.querySelector("[data-chart=actividad] .apexcharts-theme-dark")');
+    const dark=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+    fs.writeFileSync(path.join(directory,'dashboard-dark.png'),Buffer.from(dark.data,'base64'));
+    check(await evaluate('getComputedStyle(document.querySelector(".db-kpi")).backgroundColor !== "rgb(255, 255, 255)"'), 'Dark mode styles the linked cards');
+    const legend = '[data-chart=actividad] .apexcharts-legend-series';
+    await evaluate(`[...document.querySelectorAll(${JSON.stringify(legend)})].find(item=>item.textContent.includes("Eventos realizados")).click()`);
+    await waitFor(`[...document.querySelectorAll(${JSON.stringify(legend)})].some(item=>item.textContent.includes("Eventos realizados") && !item.classList.contains("apexcharts-inactive-legend"))`);
+    checks++;
+    await evaluate('document.querySelector("[data-key=eventos]").click()');
+    await waitFor('document.querySelector("#operation-filter [name=state]")?.value === "upcoming" && document.getElementById("operation-list")?.textContent.includes("Próximo Dashboard")');
+    check(await evaluate('!document.getElementById("operation-list").textContent.includes("Fuera de ámbito Dashboard")'), 'Context link preserves the authorized event filter');
+    await navigate('/');
+    await waitFor('document.getElementById("dashboard")?.dataset.loaded === "true"');
+    await call('Emulation.setTimezoneOverride',{timezoneId:'Asia/Tokyo'});
     await evaluate('document.getElementById("db-note-new").click()');
     await waitFor('document.getElementById("db-note-dialog").open');
     await evaluate('document.getElementById("db-note-text").value="Nota desde Chrome <img src=x onerror=alert(1)>";document.getElementById("db-note-reminder").value="2027-02-01T12:30";document.getElementById("db-note-pin").checked=true;document.getElementById("db-note-form").requestSubmit()');
     await waitFor('!document.getElementById("db-note-dialog").open && document.getElementById("db-notes").textContent.includes("Nota desde Chrome")');
     check(await evaluate('!document.querySelector("#db-notes img")'),'Notes render as text, no stored HTML/XSS');
-    await evaluate('document.querySelector("#db-notes .db-note-actions button").click()');
+    const readReminder = async () => await evaluate(`(async()=>{
+        const {data}=await (await fetch('/api/dashboard/notes')).json();
+        return data.rows.find(row=>row.texto.startsWith('Nota desde Chrome') || row.texto==='Nota editada Chrome').recordatorio;
+    })()`);
+    const savedReminder = await readReminder();
+    const localTime = await evaluate(`new Intl.DateTimeFormat('es-MX',{timeZone:document.documentElement.dataset.appTimezone,
+        hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(${JSON.stringify(savedReminder)}))`);
+    check(localTime==='12:30','Tokyo browser saves 12:30 in the operational zone');
+    const noteRow = `text => [...document.querySelectorAll('#db-notes article')].find(row=>row.querySelector('.db-note-text').textContent.startsWith(text))`;
+    check(await evaluate(`(${noteRow})('Nota desde Chrome').textContent.includes('12:30')`),'Dashboard displays the same operational time');
+    await evaluate(`(${noteRow})('Nota desde Chrome').querySelector('.db-note-actions button').click()`);
     await waitFor('document.getElementById("db-note-dialog").open');
+    check(await evaluate('document.getElementById("db-note-reminder").value === "2027-02-01T12:30"'),'Editing restores the scheduled wall time in Tokyo');
     await evaluate('document.getElementById("db-note-text").value="Nota editada Chrome";document.getElementById("db-note-form").requestSubmit()');
     await waitFor('!document.getElementById("db-note-dialog").open && document.getElementById("db-notes").textContent.includes("Nota editada Chrome")');checks++;
-    await evaluate('document.querySelectorAll("#db-notes .db-note-actions button")[1].click()');
+    check(await readReminder()===savedReminder,'Editing the text preserves the original instant');
+    await call('Emulation.setTimezoneOverride',{timezoneId:''});
+    await evaluate(`(${noteRow})('Nota editada Chrome').querySelectorAll('.db-note-actions button')[1].click()`);
     await waitFor('document.querySelector(".db-note-done")');checks++;
     // Read both queries after writes, which invalidate the existing PWA private cache.
     await waitFor('window.SicratPwa && SicratPwa.state.unlocked');

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Services\Operations\OperationalTime;
+
 use PDO;
 
 class SectionsRepository
@@ -103,7 +105,7 @@ class SectionsRepository
         return (bool) $stmt->fetchColumn();
     }
 
-    public function insertSection(array $data): int {
+    public function insertSection(array $data,string $instant): int {
         $stmt = $this->db->prepare("
             INSERT INTO secciones_electorales (
                 uuid,
@@ -113,7 +115,8 @@ class SectionsRepository
                 distrito_local,
                 distrito_federal,
                 registro,
-                f_registro
+                f_registro,
+                registro_utc
             ) VALUES (
                 :uuid,
                 :estado,
@@ -122,7 +125,8 @@ class SectionsRepository
                 :distrito_local,
                 :distrito_federal,
                 :registro,
-                NOW()
+                :local,
+                :utc
             )
         ");
 
@@ -133,6 +137,8 @@ class SectionsRepository
         $stmt->bindValue(':distrito_local', $data['local_district'], PDO::PARAM_INT);
         $stmt->bindValue(':distrito_federal', $data['federal_district'], PDO::PARAM_STR);
         $stmt->bindValue(':registro', $data['uid'], PDO::PARAM_INT);
+        $stmt->bindValue(':local',OperationalTime::local($instant));
+        $stmt->bindValue(':utc',$instant);
         $stmt->execute();
 
         return (int) $this->db->lastInsertId();

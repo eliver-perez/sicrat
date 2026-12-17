@@ -9,6 +9,12 @@ if($can(['personas.ver']))$groups['Estructura'][]=['/persons','Personas','user-r
 if($can(['usuarios.administrar']))$groups['Estructura'][]=['/users','Usuarios','users'];
 if($process){
     $db=(new \App\Core\Database())->getConnection();$modules=new \App\Repositories\ModuleRepository($db);
+    if ($can(['estadisticas.ver'])) {
+        try {
+            new \App\Services\Statistics\Access(new \App\Repositories\CommonRepository($db));
+            $groups['Administración'][]=['/statistics','Estadísticas e indicadores','chart-no-axes-combined'];
+        } catch (\App\Core\HttpError) {}
+    }
     try{if($can(['estructura.ver'])){$modules->require('estructura',$process);$groups['Estructura'][]=['/structure','Estructura organizacional','network'];}}catch(\App\Core\HttpError){}
     foreach(['interacciones'=>['Interacciones','phone'],'encuestas'=>['Encuestas','clipboard-list'],'tareas'=>['Tareas y metas','list-checks'],'eventos'=>['Eventos y brigadas','calendar-days'],'peticiones'=>['Peticiones e incidencias','clipboard'],'transporte'=>['Transporte y logística','bus'],'conversaciones'=>['Mensajería','messages-square']] as $entity=>[$name,$icon]){
         $definition=\App\Services\Operations\Catalog::entity($entity);$rights=$entity==='encuestas' ? ['encuestas.ver','encuestas.crear','encuestas.aplicar','encuestas.ver_resultados','encuestas.corregir','encuestas.administrar','encuestas.aprobar'] : [$definition['permission'].'.ver'];

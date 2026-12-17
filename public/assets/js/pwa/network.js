@@ -4,6 +4,7 @@ globalThis.SicratPwaNetwork = (() => {
     const db = SicratPwaDatabase;
     let online = null;
     let validation = null;
+    let transfer = null;
     let lastValidation = 0;
     let probing = null;
     const pending = new Map();
@@ -110,7 +111,15 @@ globalThis.SicratPwaNetwork = (() => {
         if (!response.headers.get('Content-Type')?.includes('application/json')) return response;
         const body = await response.clone().json();
         if (body.success === false) return response;
-        const record = { url, body, module: rule.module, etag: response.headers.get('ETag'), updatedAt: now, checkedAt: now };
+        let storedBody = body;
+        let etag = response.headers.get('ETag');
+        if (rule.module === 'personas' && body.data && Object.hasOwn(body.data,'photo')) {
+            const {photo, ...data} = body.data;
+            storedBody = {...body,data};
+            // La representación completa debe venir del servidor cuando la ficha tiene foto.
+            if (photo) etag = null;
+        }
+        const record = { url, body: storedBody, module: rule.module, etag, updatedAt: now, checkedAt: now };
         if (rule.module === 'mensajes' && url.split('?')[0].endsWith('/messages')) {
             const delta = body.data;
             if (delta?.message_updates?.length || delta?.attachment_updates?.length) {
@@ -135,7 +144,22 @@ globalThis.SicratPwaNetwork = (() => {
             'X-Sicrat-Local': stale ? '1' : 'validated', 'X-Sicrat-Updated': String(record.updatedAt)
         } });
     }
-    async function validate(force = false) {
+    async function connect(work) {
+        if (transfer) throw new Error('Ya se está abriendo el perfil en otra pantalla.');
+        // La validación en curso termina antes de transferir. Su barrera no debe invalidar el nuevo contexto.
+        const current = (async () => {
+            await validation?.catch(() => {});
+            return work();
+        })();
+        transfer = current;
+        try { return await current; }
+        finally { transfer = null; }
+    }
+    async function validate(force = false, duringTransfer = false) {
+        if (transfer && !duringTransfer) {
+            await transfer;
+            return vault.active?.grant.context ?? null;
+        }
         if (validation) return validation;
         if (!force && online === true && Date.now() - lastValidation < 60000 && vault.valid()) return vault.active.grant.context;
         validation = (async () => {
@@ -308,6 +332,6 @@ globalThis.SicratPwaNetwork = (() => {
             return error('Esta operación requiere conexión a Internet. Si se interrumpió durante el envío, comprueba su resultado antes de reintentar.');
         }
     }
-    return { read, mutate, onlineRequest, authenticationLost, probe, reachable, validate, context, broadcast, state, invalidate, error,
+    return { read, mutate, onlineRequest, authenticationLost, probe, reachable, connect, validate, context, broadcast, state, invalidate, error,
         get online() { return online; }, get validating() { return Boolean(validation); } };
 })();

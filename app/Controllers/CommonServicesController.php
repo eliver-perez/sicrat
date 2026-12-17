@@ -61,7 +61,7 @@ class CommonServicesController extends Controller
 		$entity=Values::text($request->input('entity'),80); $record=$request->input('record');
 		if(in_array($entity,['jornada_borradores','jornada_partidos','jornada_candidaturas'],true) && is_string($record) && !ctype_digit($record)) $record=$this->repository->one("SELECT id FROM $entity WHERE uuid=?",[Values::binary($record)])['id'] ?? throw new HttpError('Recurso electoral no disponible.',404);
 		if ($entity==='personas' && is_string($record) && !ctype_digit($record)) $record=$this->repository->one('SELECT id FROM personas WHERE uuid=?',[Values::binary($record)])['id'] ?? throw new HttpError('Persona no disponible.',404);
-		elseif (is_string($record) && !ctype_digit($record) && (isset(\App\Services\Operations\Catalog::ENTITIES[$entity]) || $entity==='mensajes')) {
+		elseif (is_string($record) && !ctype_digit($record) && (isset(\App\Services\Operations\Catalog::ENTITIES[$entity]) || in_array($entity,['mensajes','encuestas_aplicaciones'],true))) {
 			$record=$this->repository->one("SELECT id FROM $entity WHERE uuid=?",[Values::binary($record)])['id'] ?? throw new HttpError('Recurso no disponible.',404);
 		}
 		elseif (is_string($record) && !ctype_digit($record) && in_array($entity,array_column(\App\Services\Resources\Catalog::ENTITIES,0),true)) {
@@ -98,10 +98,11 @@ class CommonServicesController extends Controller
 		[$organization,$process]=$this->context($request);
 		(new Access($this->repository))->broad($organization,$process,'notificaciones.administrar');
 		$limit=\App\Core\Pagination::limit($request->query('limit',25)); $offset=\App\Core\Pagination::offset($request->query('offset',0));
-		$rows=$this->repository->rows("SELECT d.id,d.canal,d.estado,d.intentos,d.externo_id,d.error,d.fecha,d.enviado_en,
+		$rows=$this->repository->rows("SELECT d.id,d.canal,d.estado,d.intentos,d.externo_id,d.error,d.fecha,d.fecha_utc,d.enviado_en,d.enviado_utc,
 			TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) destinatario_nombre
 			FROM notificaciones_envios d JOIN personas p ON p.id=d.persona AND p.organizacion=d.organizacion
-			WHERE d.organizacion=? AND d.proceso <=> ? ORDER BY d.fecha DESC,d.id LIMIT ".($limit+1).' OFFSET '.$offset,[$organization,$process]);
+			WHERE d.organizacion=? AND d.proceso <=> ? ORDER BY d.fecha_utc DESC,d.fecha DESC,d.id LIMIT ".($limit+1).' OFFSET '.$offset,[$organization,$process]);
+		$rows=array_map(static fn(array $row): array=>\App\Services\Operations\OperationalTime::present($row,['fecha'=>'fecha_utc','enviado_en'=>'enviado_utc']),$rows);
 		$response->success(['rows'=>array_slice($rows,0,$limit),'pagination'=>\App\Core\Pagination::response($rows,$limit,$offset)]);
 	}
 	public function exports(Request $request,Response $response): void

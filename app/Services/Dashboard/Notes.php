@@ -8,6 +8,7 @@ use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
 use App\Services\Common\Values;
+use App\Services\Operations\OperationalTime;
 
 /** Personal, general notes: ownership is mandatory, including for Super Administrators. */
 final class Notes
@@ -17,7 +18,7 @@ final class Notes
     private function present(array $row): array
     {
         $row['uuid']=Values::uuidText($row['uuid']);
-        foreach (['creada','modificada','recordatorio'] as $field) if ($row[$field]!==null) $row[$field]=str_replace(' ','T',$row[$field]).'Z';
+        foreach (['creada','modificada','recordatorio'] as $field) $row[$field]=OperationalTime::iso($row[$field]);
         $row['realizada']=(bool)$row['realizada']; $row['fijada']=(bool)$row['fijada'];
         return $row;
     }
@@ -35,21 +36,28 @@ final class Notes
     public function save(?string $uuid,array $data): array
     {
         $text=Values::text($data['texto'] ?? null,1000);
-        $reminder=$data['recordatorio'] ?? null;
-        if ($reminder==='') $reminder=null;
-        if ($reminder!==null) {
+        $civil = array_key_exists('recordatorio_local',$data);
+        $reminder = $data[$civil ? 'recordatorio_local' : 'recordatorio'] ?? null;
+        if ($reminder === '') $reminder = null;
+        if ($reminder !== null && $civil) {
+            if (!is_string($reminder) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/D',$reminder)) {
+                throw new \InvalidArgumentException('Recordatorio inválido.');
+            }
+            $reminder = OperationalTime::utc(str_replace('T',' ',$reminder).':00');
+        } elseif ($reminder !== null) {
             if (!is_string($reminder)) throw new \InvalidArgumentException('Recordatorio inválido.');
             $date=\DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z',$reminder,new \DateTimeZone('UTC'));
             if (!$date || $date->format('Y-m-d\TH:i:s\Z')!==$reminder) throw new \InvalidArgumentException('Recordatorio inválido.');
             $reminder=$date->format('Y-m-d H:i:s');
         }
         $done=Values::integer($data['realizada'] ?? 0,0,1); $pinned=Values::integer($data['fijada'] ?? 0,0,1);
+        $instant=OperationalTime::now();
         if ($uuid===null) {
             $uuid=Values::uuid();
-            $this->repository->execute('INSERT INTO dashboard_notas (uuid,usuario,texto,recordatorio,realizada,fijada,creada,modificada) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())',[Values::binary($uuid),$this->actor,$text,$reminder,$done,$pinned]);
+            $this->repository->execute('INSERT INTO dashboard_notas (uuid,usuario,texto,recordatorio,realizada,fijada,creada,modificada) VALUES (?,?,?,?,?,?,?,?)',[Values::binary($uuid),$this->actor,$text,$reminder,$done,$pinned,$instant,$instant]);
         } else {
             $this->get($uuid);
-            $this->repository->execute('UPDATE dashboard_notas SET texto=?,recordatorio=?,realizada=?,fijada=?,modificada=UTC_TIMESTAMP() WHERE uuid=? AND usuario=?',[$text,$reminder,$done,$pinned,Values::binary($uuid),$this->actor]);
+            $this->repository->execute('UPDATE dashboard_notas SET texto=?,recordatorio=?,realizada=?,fijada=?,modificada=? WHERE uuid=? AND usuario=?',[$text,$reminder,$done,$pinned,$instant,Values::binary($uuid),$this->actor]);
         }
         return $this->get($uuid);
     }

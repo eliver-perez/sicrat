@@ -7,10 +7,12 @@ namespace App\Repositories;
 use App\Auth\Authorization;
 use App\Core\Auth;
 use App\Core\HttpError;
+use App\Services\Operations\OperationalTime;
 use PDO;
 
 class PersonImportRepository
 {
+    public const ACTIVE = '(b.expira_utc>? OR (b.expira_utc IS NULL AND b.expira_en>NOW()))';
     public function __construct(private PDO $db) {}
     public function connection(): PDO { return $this->db; }
     public function acquire(string $id): void
@@ -39,15 +41,18 @@ class PersonImportRepository
         $statement->execute([$id]);
         return $statement->fetchColumn();
     }
-    public function create(string $id, int $organization, array $headers): void
+    public function create(string $id, int $organization, array $headers, ?int $event = null): void
     {
-        $statement = $this->db->prepare('INSERT INTO personas_importaciones (id,organizacion,usuario,encabezados,f_registro,expira_en) VALUES (?,?,?,?,NOW(),DATE_ADD(NOW(),INTERVAL 1 DAY))');
-        $statement->execute([$id,$organization,Auth::id(),json_encode($headers, JSON_THROW_ON_ERROR)]);
+        $now=OperationalTime::instant();
+        $instant=OperationalTime::now($now);
+        $expires=OperationalTime::now($now->add(new \DateInterval('PT24H')));
+        $statement = $this->db->prepare('INSERT INTO personas_importaciones (id,organizacion,usuario,encabezados,evento,f_registro,expira_en,registro_utc,expira_utc) VALUES (?,?,?,?,?,?,?,?,?)');
+        $statement->execute([$id,$organization,Auth::id(),json_encode($headers, JSON_THROW_ON_ERROR),$event,OperationalTime::local($instant),OperationalTime::local($expires),$instant,$expires]);
     }
-    public function get(string $id): array
+    public function get(string $id, ?int $event = null): array
     {
-        $statement = $this->db->prepare('SELECT * FROM personas_importaciones WHERE id=? AND usuario=? AND expira_en>NOW()');
-        $statement->execute([$id,Auth::id()]);
+        $statement = $this->db->prepare('SELECT b.* FROM personas_importaciones b WHERE b.id=? AND b.usuario=? AND b.evento <=> ? AND '.self::ACTIVE);
+        $statement->execute([$id,Auth::id(),$event,OperationalTime::now()]);
         $import = $statement->fetch(PDO::FETCH_ASSOC);
         if (!$import) throw new HttpError('La importación no está disponible o expiró.',404);
         Authorization::assertOrganization((int) $import['organizacion']);
@@ -137,5 +142,9 @@ class PersonImportRepository
         $statement = $this->db->prepare('DELETE FROM personas_importaciones WHERE id=?');
         $statement->execute([$id]);
     }
-    public function purgeExpired(): void { $this->db->exec('DELETE FROM personas_importaciones WHERE expira_en<=NOW() LIMIT 1'); }
+    public function purgeExpired(int $limit=1): void
+    {
+        $statement=$this->db->prepare('DELETE FROM personas_importaciones WHERE expira_utc<=? OR (expira_utc IS NULL AND expira_en<=NOW()) LIMIT '.max(1,$limit));
+        $statement->execute([OperationalTime::now()]);
+    }
 }

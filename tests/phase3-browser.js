@@ -4,8 +4,7 @@ const path = require('node:path');
 const {spawn} = require('node:child_process');
 const [base, directory] = process.argv.slice(2);
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base || '') || !path.basename(directory || '').match(/^sicrat_phase1_test_[a-f0-9]{12}$/)) throw new Error('El navegador requiere el servidor y directorio desechables de integration.php.');
-const profile = path.join(directory, process.argv.includes('--only-dashboard') ? 'chrome-profile-dashboard' : 'chrome-profile');
-fs.mkdirSync(profile, {mode: 0o700});
+const profile = fs.mkdtempSync(path.join(directory, 'chrome-profile-'));
 const browser = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-extensions','--disable-sync','--metrics-recording-only','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'], {stdio: ['ignore','ignore',fs.openSync(path.join(directory,'chrome.log'),'a',0o600)]});
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 let socket; let checks = 0;
@@ -20,13 +19,16 @@ async function main() {
     socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
     await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true}); socket.addEventListener('error',reject,{once:true}); });
     let nextId=0; const pending=new Map();
+    const loadedDocuments=new Set();
     socket.addEventListener('message', event => {
         const message=JSON.parse(event.data);
         if (message.method === 'Runtime.exceptionThrown') failures.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+        if (message.method === 'Page.lifecycleEvent' && message.params.name === 'load') loadedDocuments.add(message.params.loaderId);
         if (message.id) { const callback=pending.get(message.id); pending.delete(message.id); if (message.error) callback.reject(new Error(message.error.message)); else callback.resolve(message.result); }
     });
     const call=(method,params={},sessionId=null) => new Promise((resolve,reject) => { const id=++nextId; pending.set(id,{resolve,reject}); socket.send(JSON.stringify({id,method,params,...(sessionId ? {sessionId} : {})})); });
-    await call('Page.enable'); await call('Runtime.enable'); await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
+    await call('Page.enable'); await call('Page.setLifecycleEventsEnabled',{enabled:true});
+    await call('Runtime.enable'); await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false});
     async function evaluate(expression) {
         const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
@@ -47,7 +49,51 @@ async function main() {
         fs.writeFileSync(path.join(directory,'browser-failure.png'),Buffer.from(screenshot.data,'base64'),{mode:0o600});
         throw new Error('La interfaz no completó: ' + expression);
     }
-    async function navigate(route) { await call('Page.navigate',{url:base+route}); await waitFor('document.readyState === "complete"'); }
+    async function navigate(route) {
+        const navigation=await call('Page.navigate',{url:base+route});
+        if (navigation.errorText) throw new Error('Chrome no pudo navegar a '+route+' ('+navigation.errorText+').');
+        if (navigation.loaderId) {
+            for (let attempt=0; attempt<200 && !loadedDocuments.has(navigation.loaderId); attempt++) await pause(100);
+            assert.ok(loadedDocuments.delete(navigation.loaderId),'Carga del documento nuevo para '+route);
+        }
+        await waitFor('document.readyState === "complete"');
+    }
+    if (process.argv.includes('--only-etapa5')) {
+        checks += await require('./etapa5-browser.js')({base,directory,call,evaluate,waitFor,navigate,pause});
+        assert.deepEqual(failures,[]);
+        console.log(`Etapa 5: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
+        return;
+    }
+    if (process.argv.includes('--only-etapa4')) {
+        checks += await require('./etapa4-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
+        assert.deepEqual(failures,[]);
+        console.log(`Etapa 4: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
+        return;
+    }
+    if (process.argv.includes('--only-etapa3')) {
+        checks += await require('./etapa3-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
+        assert.deepEqual(failures,[]);
+        console.log(`Etapa 3: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
+        return;
+    }
+    if (process.argv.includes('--only-etapa2')) {
+        checks += await require('./etapa2-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
+        assert.deepEqual(failures,[]);
+        console.log(`Etapa 2: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
+        return;
+    }
+    if (process.argv.includes('--only-etapa6b')) {
+        checks += await require('./etapa6b-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
+        assert.deepEqual(failures,[]);
+        console.log(`Etapa 6B: ${checks} comprobaciones Chrome sin excepciones.`);
+        return;
+    }
+    if (process.argv.includes('--only-etapa6')) {
+        checks += await require('./etapa6-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
+        assert.deepEqual(failures,[]);
+        console.log(`Etapa 6: ${checks} comprobaciones Chrome sin excepciones.`);
+        return;
+    }
     if (process.argv.includes('--only-dashboard')) { checks += await require('./dashboard-browser.js')({base,directory,call,evaluate,waitFor,navigate,pause}); if(process.argv.includes('--uiux')) checks += await require('./uiux-browser.js')({base,directory,call,evaluate,waitFor,navigate,pause}); assert.deepEqual(failures,[]); console.log(`Dashboard: ${checks} comprobaciones Chrome sin excepciones.`); return; }
     if (process.argv.includes('--only-pwa')) {
         checks += await require('./pwa-browser.js')({ base, directory, call, evaluate, waitFor, navigate, pause });
@@ -92,7 +138,15 @@ async function main() {
     await waitFor('document.getElementById("structure-person").options.length > 1'); checks++;
     assert.equal(await evaluate('document.querySelectorAll("#structure-participations input").length'),1); checks++;
     await navigate('/administration/');
-    await waitFor('document.querySelectorAll("#level-list button").length === 3 && document.querySelectorAll("#module-list > div").length + document.querySelectorAll("#module-essential > span").length === 16'); checks++;
+    await waitFor('document.querySelectorAll("#level-list button").length === 3 && document.querySelector("#module-list h6")'); checks++;
+    const catalogNames=await evaluate(`(async()=>{
+        const organization=document.getElementById('module-organization').value;
+        const response=await fetch('/api/organizations/'+organization+'/modules');
+        return (await response.json()).data.map(module=>module.nombre).sort();
+    })()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#module-list h6,#module-essential > span')]
+        .map(node=>node.textContent.replace(/ ✓$/,'')).sort()`), catalogNames);
+    checks++;
     await waitFor('document.getElementById("permission-form").elements.scope.options.length === 6'); checks++;
     assert.equal(await evaluate('document.getElementById("phase3-message").textContent'),''); checks++;
     const configuration=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}); fs.writeFileSync(path.join(directory,'phase3-administration.png'),Buffer.from(configuration.data,'base64'),{mode:0o600});

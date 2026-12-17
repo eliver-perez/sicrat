@@ -101,9 +101,34 @@ $cancelled=$approvals->create(1,1,'personas',$person4Id,1,[1],[]);
 phase4Api('/api/approvals/'.$cancelled.'/cancel','POST',['reason'=>'Ya no requerido']);
 verify($repository->one('SELECT estado FROM aprobaciones WHERE uuid=?',[Values::binary($cancelled)])['estado']==='cancelada','Cancelación explícita conserva historia.');
 $expiring=$approvals->create(1,1,'personas',$person4Id,1,[1],[],[],date('Y-m-d H:i:s',time()+60));
-$repository->execute('UPDATE aprobaciones SET vence_en=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE uuid=?',[Values::binary($expiring)]);
+$repository->execute('UPDATE aprobaciones SET vence_utc=? WHERE uuid=?',[gmdate('Y-m-d H:i:s',time()-60),Values::binary($expiring)]);
 phase4Api('/api/approvals/'.$expiring,'PUT',['approved'=>1,'reason'=>'Tarde'],'admin',409);
 verify($approvals->expire()===1,'Expiración controlada por mantenimiento.');
+$approvalDeadline = new DateTimeImmutable('now + 10 minutes',new DateTimeZone('UTC'));
+$approvalUtc = $approvalDeadline->format('Y-m-d H:i:s');
+$connection->exec("SET SESSION time_zone = '+09:00'");
+try {
+	$boundary = $approvals->create(1,1,'personas',$person4Id,1,[1],[],[],App\Services\Operations\OperationalTime::local($approvalUtc));
+	$boundaryRow = $repository->one('SELECT * FROM aprobaciones WHERE uuid=?',[Values::binary($boundary)]);
+	$boundaryDetail = phase4Api('/api/approvals/'.$boundary);
+	verify($boundaryRow['vence_utc']===$approvalUtc && $boundaryDetail['can_resolve'] &&
+		$boundaryDetail['vence_utc']===$approvalDeadline->format('Y-m-d\TH:i:s\Z') &&
+		$boundaryDetail['fecha']===App\Services\Operations\OperationalTime::local($boundaryRow['fecha_utc']),
+		'Vencimiento y detalle usan el instante canónico con la conexión en +09:00.');
+	verify($approvals->expire($approvalDeadline->modify('-1 second'))===0,'Un segundo antes del límite la aprobación sigue pendiente.');
+	verify($approvals->expire($approvalDeadline)===1,'En el segundo del límite la aprobación expira.');
+	verify($approvals->expire($approvalDeadline->modify('+1 second'))===0,'Un segundo después el mantenimiento es idempotente.');
+	verify(!$boundaryRow['resuelta_utc'] && phase4Api('/api/approvals/'.$boundary)['resuelta_utc']===$boundaryDetail['vence_utc'],
+		'La resolución por vencimiento conserva el instante en el historial.');
+	$legacyDeadline = gmdate('Y-m-d H:i:s',time()-90);
+	$legacy = $approvals->create(1,1,'personas',$person4Id,1,[1],[]);
+	$repository->execute("UPDATE aprobaciones SET fecha='2000-02-12 13:14:15',fecha_utc=NULL,vence_en=? WHERE uuid=?",
+		[App\Services\Common\ApprovalState::legacyClock($legacyDeadline),Values::binary($legacy)]);
+	verify(phase4Api('/api/approvals/'.$legacy)['fecha']==='2000-02-12 13:14:15' && $approvals->expire()===1,
+		'Preserva la fecha histórica y evalúa el vencimiento civil histórico sin usar la hora SQL.');
+} finally {
+	$connection->exec('SET SESSION time_zone = @@GLOBAL.time_zone');
+}
 phase4Api('/api/approvals/'.$approval,'GET',null,'other',403);
 verify((int) $connection->query('SELECT COUNT(*) FROM estructura_transferencias')->fetchColumn()>0,'Motor común coexiste sin migración destructiva de Fase 3.');
 
@@ -171,6 +196,9 @@ $notice=$notifications->internal($managerId,1,1,'operativa','Aviso Fase 4','Resu
 $notices=phase4Api('/api/notifications','GET',null,'phase4-manager'); verify(in_array($notice,array_column($notices['rows'],'uuid'),true),'Notificación visible sólo al destinatario.');
 verify(!in_array($notice,array_column(phase4Api('/api/notifications')['rows'],'uuid'),true),'Otra cuenta no ve la notificación.');
 phase4Api('/api/notifications/read','POST',['ids'=>[$notice]],'phase4-manager'); verify($repository->one('SELECT leida_en FROM notificaciones WHERE uuid=?',[Values::binary($notice)])['leida_en']!==null,'Lectura individual registrada.');
+$readNotice=$repository->one('SELECT fecha_utc,leida_utc FROM notificaciones WHERE uuid=?',[Values::binary($notice)]);
+verify($readNotice['fecha_utc']!==null && $readNotice['leida_utc']>=$readNotice['fecha_utc'],'Emisión y lectura registradas en UTC.');
+verify(phase4Api('/api/notifications/read','POST',['ids'=>[$notice]],'phase4-manager')['updated']===0,'Repetir lectura conserva el primer instante.');
 $secondNotice=$notifications->internal($managerId,1,1,'operativa','Otro aviso','Resumen');
 phase4Api('/api/notifications/read','POST',['all'=>1],'admin'); verify($repository->one('SELECT leida_en FROM notificaciones WHERE uuid=?',[Values::binary($secondNotice)])['leida_en']===null,'Marcar todas no cambia avisos ajenos.');
 phase4Api('/api/notifications/read','POST',['all'=>1],'phase4-manager');
@@ -184,10 +212,22 @@ $fakeProvider=new class implements NotificationProvider { public function assert
 $email=$notifications->outgoing($person4Id,1,1,'email',['title'=>'Operativo','summary'=>'Contenido'],'correo-1');
 verify($email===$notifications->outgoing($person4Id,1,1,'email',['title'=>'Operativo','summary'=>'Contenido'],'correo-1'),'Idempotencia de envío crea un solo registro.');
 $notifications->deliver($email,$fakeProvider); $notifications->deliver($email,$fakeProvider); verify($fakeProvider->calls===1,'Repetir entrega completada no duplica efecto.');
+$envelope=$repository->one('SELECT fecha_utc,enviado_utc FROM notificaciones_envios WHERE id=?',[$email]);
+$deliveryJob=$repository->one("SELECT fecha_utc FROM trabajos WHERE tipo='notificacion' AND idempotencia=?",[hash('sha256','envio:'.$email)]);
+verify($envelope['fecha_utc']!==null && $envelope['fecha_utc']===$deliveryJob['fecha_utc'] && $envelope['enviado_utc']>=$envelope['fecha_utc'],'Envío y cola comparten el instante de solicitud.');
 $whatsapp=$notifications->outgoing($person4Id,1,1,'whatsapp',['language'=>'es_MX','parameters'=>['Aviso operativo']],'wa-1','aviso_operativo'); $notifications->deliver($whatsapp,$fakeProvider); verify($fakeProvider->calls===2,'WhatsApp utiliza proveedor falso y opt-in.');
 phase4Reject(fn ()=>$notifications->outgoing($person4Id,1,1,'whatsapp',['language'=>'es_MX','parameters'=>[]],'wa-2','otra'),'Plantilla no autorizada');
-$repository->execute("INSERT INTO consentimientos (persona,tipo,otorgado,f_registro) SELECT ?,id,0,NOW() FROM consentimientos_tipos WHERE codigo='WHATSAPP'",[$person4Id]);
-phase4Reject(fn ()=>$notifications->outgoing($person4Id,1,1,'whatsapp',['language'=>'es_MX','parameters'=>[]],'wa-3','aviso_operativo'),'Revocación específica prevalece');
+$pendingWhatsapp=$notifications->outgoing($person4Id,1,1,'whatsapp',['language'=>'es_MX','parameters'=>[]],'wa-pendiente','aviso_operativo');
+$consentLog = "INSERT INTO consentimientos (persona,tipo,otorgado,f_registro) SELECT ?,id,?,? FROM consentimientos_tipos WHERE codigo='WHATSAPP'";
+$repository->execute($consentLog,[$person4Id,1,'2026-12-16 23:41:58']);
+$repository->execute($consentLog,[$person4Id,0,'2026-12-16 07:41:58']);
+phase4Reject(fn ()=>$notifications->outgoing($person4Id,1,1,'whatsapp',['language'=>'es_MX','parameters'=>[]],'wa-3','aviso_operativo'),
+    'La última revocación registrada prevalece aunque la marca civil sea anterior.');
+phase4Reject(fn ()=>$notifications->deliver($pendingWhatsapp,$fakeProvider),'Una revocación posterior también impide el envío que ya estaba en cola.');
+verify($fakeProvider->calls===2,'Ninguna entrega llega al proveedor después de revocar el consentimiento.');
+$repository->execute($consentLog,[$person4Id,1,'2026-12-16 07:41:58']);
+verify($notifications->outgoing($person4Id,1,1,'whatsapp',['language'=>'es_MX','parameters'=>[]],'wa-nuevo-consentimiento','aviso_operativo')!=='',
+    'Un consentimiento registrado tras la revocación restaura el canal aunque la marca civil coincida.');
 $uncertain=$notifications->outgoing($person4Id,1,1,'email',['title'=>'Operativo','summary'=>'Contenido'],'correo-incierto');
 $badProvider=new class implements NotificationProvider { public function assertReady(): void {} public function send(array $delivery): string { throw new RuntimeException('password=topsecret token=Bearer SECRET'); } };
 phase4Reject(fn ()=>$notifications->deliver($uncertain,$badProvider),'Proveedor incierto no reintenta ciegamente');
@@ -200,9 +240,9 @@ phase4Reject(fn ()=>$queue->enqueue('prueba',['password'=>'secreto']),'Cola rech
 $claimed=$queue->claim('worker-a','prueba'); verify($claimed['id']===$job && $claimed['intentos']===1,'Claim cambia estado y número de intento.');
 $connection2=new PDO('mysql:host='.env('DB_HOST').';port='.env('DB_PORT',3306).';dbname='.$databaseName.';charset=utf8mb4',env('DB_USERNAME'),env('DB_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
 $queue2=new QueueService(new CommonRepository($connection2)); verify($queue2->claim('worker-b','prueba')===null,'Segundo worker no reclama trabajo en ejecución.');
-$repository->execute('UPDATE trabajos SET bloqueo_hasta=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?',[$job]); verify($queue2->recover()===0,'Lease vencido de worker vivo no duplica efecto.');
-$queue->finish($claimed,new ServiceFailure('Fallo transitorio.')); $retry=$repository->one('SELECT * FROM trabajos WHERE id=?',[$job]); verify($retry['estado']==='reintento' && strtotime($retry['disponible_en'])>time(),'Reintento aplica backoff.');
-for ($attempt=2;$attempt<=3;$attempt++) { $repository->execute('UPDATE trabajos SET disponible_en=NOW() WHERE id=?',[$job]); $claim=$queue->claim('worker-a','prueba'); $queue->finish($claim,new RuntimeException('SQLSTATE password secret')); }
+$repository->execute('UPDATE trabajos SET bloqueo_utc=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE) WHERE id=?',[$job]); verify($queue2->recover()===0,'Lease vencido de worker vivo no duplica efecto.');
+$queue->finish($claimed,new ServiceFailure('Fallo transitorio.')); $retry=$repository->one('SELECT * FROM trabajos WHERE id=?',[$job]); verify($retry['estado']==='reintento' && $retry['disponible_utc']>\App\Services\Operations\OperationalTime::now(),'Reintento aplica backoff.');
+for ($attempt=2;$attempt<=3;$attempt++) { $repository->execute('UPDATE trabajos SET disponible_utc=UTC_TIMESTAMP() WHERE id=?',[$job]); $claim=$queue->claim('worker-a','prueba'); $queue->finish($claim,new RuntimeException('SQLSTATE password secret')); }
 $failed=$repository->one('SELECT * FROM trabajos WHERE id=?',[$job]); verify($failed['estado']==='fallido' && (int) $failed['intentos']===3 && !str_contains($failed['error'],'SQLSTATE'),'Máximo acotado y error seguro.');
 phase4Api('/api/jobs/'.$job.'/retry','POST',[]);
 verify($repository->one('SELECT estado,intentos FROM trabajos WHERE id=?',[$job])['estado']==='reintento','Reintento manual auditado y controlado.');
@@ -211,13 +251,17 @@ verify($repository->one('SELECT estado FROM trabajos WHERE id=?',[$job])['estado
 phase4Api('/api/jobs/'.$job.'/retry','POST',[],'admin',409);
 $success=$queue->enqueue('prueba_ok',[],1,1,1); $claim=$queue->claim('worker-ok','prueba_ok'); $queue->finish($claim); verify($repository->one('SELECT estado FROM trabajos WHERE id=?',[$success])['estado']==='completado','Finalización de trabajo.');
 $connection->exec('CREATE TABLE test_job_effects (job CHAR(36) PRIMARY KEY,valor INT NOT NULL) ENGINE=InnoDB');
-for ($index=0;$index<2;$index++) $queue->enqueue('prueba_concurrencia',['value'=>$index],1,1,1);
-$writers=[phase4WorkerProcesses($environment),phase4WorkerProcesses($environment)];
-foreach ($writers as [$writer,$pipes]) { $out=stream_get_contents($pipes[1]); $err=stream_get_contents($pipes[2]); fclose($pipes[1]); fclose($pipes[2]); verify(proc_close($writer)===0,'Worker concurrente termina: '.$out.$err); }
-verify((int) $connection->query('SELECT COUNT(*) FROM test_job_effects')->fetchColumn()===2,'Dos workers producen exactamente dos efectos únicos.');
-verify((int) $connection->query("SELECT COUNT(*) FROM trabajos WHERE tipo='prueba_concurrencia' AND estado='completado'")->fetchColumn()===2,'Dos workers completan sus trabajos distintos.');
+$rounds = in_array('--etapa7b-queue',$argv,true) ? 10 : 1;
+for ($round=1;$round<=$rounds;$round++) {
+	for ($index=0;$index<2;$index++) $queue->enqueue('prueba_concurrencia',['value'=>$index],1,1,1);
+	$writers=[phase4WorkerProcesses($environment),phase4WorkerProcesses($environment)];
+	foreach ($writers as [$writer,$pipes]) { $out=stream_get_contents($pipes[1]); $err=stream_get_contents($pipes[2]); fclose($pipes[1]); fclose($pipes[2]); verify(proc_close($writer)===0,'Worker concurrente termina: '.$out.$err); }
+	verify((int) $connection->query('SELECT COUNT(*) FROM test_job_effects')->fetchColumn()===2*$round,'Cada trabajo produce un solo efecto.');
+	verify((int) $connection->query("SELECT COUNT(*) FROM trabajos WHERE tipo='prueba_concurrencia' AND estado='completado'")->fetchColumn()===2*$round,'Los workers completan ambos trabajos en la ronda.');
+}
+if ($rounds>1) echo "Etapa 7B: $rounds rondas de concurrencia de cola sin reintentos de prueba.\n";
 $stuck=$queue->enqueue('prueba_concurrencia',['value'=>9],1,1,1); [$writer,$pipes]=phase4WorkerProcesses($environment,true); $out=stream_get_contents($pipes[1]); stream_get_contents($pipes[2]); fclose($pipes[1]); fclose($pipes[2]); verify(proc_close($writer)===0 && json_decode($out,true)['claimed']===$stuck,'Fixture de worker caído después del claim.');
-$repository->execute('UPDATE trabajos SET bloqueo_hasta=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?',[$stuck]); verify($queue->recover()===1,'Trabajo de worker caído es recuperable.');
+$repository->execute('UPDATE trabajos SET bloqueo_utc=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE) WHERE id=?',[$stuck]); verify($queue->recover()===1,'Trabajo de worker caído es recuperable.');
 $worker=new WorkerService($repository); $worker->register('prueba_concurrencia',fn ($payload,$job)=>$repository->execute('INSERT INTO test_job_effects VALUES (?,?)',[$job['id'],$payload['value']])); verify($worker->run(1,5,'prueba_concurrencia')===1,'Worker procesa trabajo recuperado.');
 phase4Api('/api/jobs','GET',null,'capture',403); phase4Api('/api/jobs','GET',null,'phase4-manager');
 
@@ -297,7 +341,12 @@ try {
 	verify((int) $connection->query('SELECT COUNT(*) FROM `'.$restoreDb.'`.personas')->fetchColumn()===(int) $connection->query('SELECT COUNT(*) FROM personas')->fetchColumn(),'Dump restaurado en BD desechable conserva personas.');
 	$full=$backups->request('completo'); $backups->perform($full); $backups->verify($full);
 	$preview=$restores->preview($full); $restore=$restores->request($full,$preview['confirmation'],$preview['review']); $restores->perform($restore);
-	verify($repository->one('SELECT estado FROM restauraciones WHERE id=?',[$restore])['estado']==='completada','Restauración conjunta completa en destinos desechables.');
+	$restoration=$repository->one('SELECT estado,fecha_utc,inicio_utc,fin_utc FROM restauraciones WHERE id=?',[$restore]);
+	verify($restoration['estado']==='completada','Restauración conjunta completa en destinos desechables.');
+	$restoreJob=$repository->one("SELECT fecha_utc FROM trabajos WHERE tipo='restauracion' AND idempotencia=?",[hash('sha256','restauracion:'.$restore)]);
+	verify($restoration['fecha_utc']!==null && $restoration['fecha_utc']===$restoreJob['fecha_utc']
+		&& $restoration['fecha_utc']<=$restoration['inicio_utc'] && $restoration['inicio_utc']<=$restoration['fin_utc'],'Restauración y cola comparten la solicitud UTC y registran sus transiciones.');
+	verify(preg_match('/Z$/',json_decode($bdRow['manifiesto'],true)['created'])===1 && $bdRow['fin_utc']>=$bdRow['inicio_utc'],'El respaldo registra cronología y manifiesto en UTC.');
 	$_ENV['RESTORE_DATABASE']=$databaseName; phase4Reject(fn ()=>$restores->preview($bd),'Web nunca sobrescribe la base activa'); $_ENV['RESTORE_DATABASE']=$restoreDb;
 	$corrupt=$destination->path($incrementRow['ruta']); $saved=file_get_contents($corrupt); file_put_contents($corrupt,'hash incorrecto'); phase4Reject(fn ()=>$backups->verify($increment),'Hash alterado rechazado'); file_put_contents($corrupt,$saved);
 	$basePath=$destination->path($firstRow['ruta']); rename($basePath,$basePath.'.missing'); phase4Reject(fn ()=>$backups->verify($increment),'Falta base requerida'); rename($basePath.'.missing',$basePath);
@@ -309,9 +358,11 @@ try {
 	$preview=$restores->preview($chainIncrement2); $chainRestore=$restores->request($chainIncrement2,$preview['confirmation'],$preview['review']); $restores->perform($chainRestore);
 	verify(file_get_contents($temporaryDirectory.'/restored-files/archivos/ficticio/tercero.txt')==='tercero','Reconstruye full y dos incrementales consecutivos');
 
-	$repository->execute('UPDATE respaldos SET fecha=DATE_SUB(NOW(),INTERVAL 30 DAY) WHERE id=?',[$first]); $backups->retention(1); verify(is_file($basePath),'Retención conserva base de incremental vigente.');
+	$repository->execute('UPDATE respaldos SET fecha_utc=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 30 DAY) WHERE id=?',[$first]); $backups->retention(1); verify(is_file($basePath),'Retención conserva base de incremental vigente.');
 	$isolated=$backups->request('bd'); $backups->perform($isolated); $isolatedRow=$repository->one('SELECT * FROM respaldos WHERE id=?',[$isolated]);
-	$repository->execute('UPDATE respaldos SET fecha=DATE_SUB(NOW(),INTERVAL 30 DAY) WHERE id=?',[$isolated]);
+	$repository->execute('UPDATE respaldos SET fecha=DATE_SUB(NOW(),INTERVAL 30 DAY),fecha_utc=NULL WHERE id=?',[$isolated]);
+	$backups->retention(1); verify(is_file($destination->path($isolatedRow['ruta'])),'Retención preserva una copia cuya antigüedad histórica es ambigua.');
+	$repository->execute('UPDATE respaldos SET fecha_utc=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 30 DAY) WHERE id=?',[$isolated]);
 	$backups->protect($isolated,true); $backups->retention(1); verify(is_file($destination->path($isolatedRow['ruta'])),'Retención conserva respaldo protegido.');
 	$backups->protect($isolated,false); $backups->retention(1); verify(!is_file($destination->path($isolatedRow['ruta'])),'Retención elimina respaldo vencido independiente.');
 	$noSpace=new class($destination) implements BackupDestination { public function __construct(private BackupDestination $original) {} public function path(string $path,bool $parent=false): string { return $this->original->path($path,$parent); } public function available(): ?float { return 0; } public function remove(string $path): void { $this->original->remove($path); } public function label(): string { return 'Espacio simulado'; } };

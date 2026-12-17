@@ -41,7 +41,7 @@ class LevelRoleService extends Service
         return $row ? $this->roleForLevel($row['nivel'] === null ? null : (int) $row['nivel'], $process) : null;
     }
 
-    public function synchronize(int $person, int $process, ?int $level): void
+    public function synchronize(int $person, int $process, ?int $level, string $instant): void
     {
         if (!$this->db->inTransaction()) throw new \LogicException('El cambio de nivel y rol requiere una transacción.');
         $query = $this->db->prepare('SELECT u.uuid,p.uuid proceso_uuid,up.activo,up.f_baja,up.tipo_usuario FROM usuarios u JOIN procesos_electorales p ON p.id=? AND p.organizacion=u.organizacion LEFT JOIN usuarios_procesos up ON up.usuario=u.id AND up.proceso=p.id WHERE u.persona=?');
@@ -54,6 +54,6 @@ class LevelRoleService extends Service
         (new UserAccessService(new UserAccessRepository($this->db)))->assign($this->uuidBinaryToString($account['uuid']), [
             'process'=>$this->uuidBinaryToString($account['proceso_uuid']), 'type'=>$role,
             'active'=>(int) ($account['activo'] ?? 0) === 1 && $account['f_baja'] === null ? 1 : 0,
-        ]);
+        ],$instant);
     }
 }

@@ -1,0 +1,108 @@
+{
+  "source": "INEGI",
+  "state": "19",
+  "version": "mg-eic-2025-edicion-2026",
+  "cutoff": "2025-11-14",
+  "downloaded": "2026-12-15",
+  "attribution": "INEGI, Marco Geoestadístico, Encuesta Intercensal 2025, edición 2026",
+  "reference": "https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=794551196649",
+  "originals": {
+    "19_nuevoleon.zip": {
+      "url": "https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/marcogeo/794551196649/19_nuevoleon.zip",
+      "file": "19_nuevoleon.zip",
+      "original_sha256": "e0543ec80cdf6fb9741ffc23c77e88a84e7a3b2ce258b4c717ce0a9666f71ee9",
+      "sha256": "e0543ec80cdf6fb9741ffc23c77e88a84e7a3b2ce258b4c717ce0a9666f71ee9",
+      "bytes": 93268146
+    }
+  },
+  "layers": {
+    "estado": {
+      "expected": 1,
+      "count": 1,
+      "original_crs": [
+        "PROJCS[\"Mexico ITRF2008 / LCC\",GEOGCS[\"Mexico ITRF2008\",DATUM[\"Mexico_ITRF2008\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY[\"EPSG\",\"1120\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6365\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",17.5],PARAMETER[\"standard_parallel_2\",29.5],PARAMETER[\"latitude_of_origin\",12],PARAMETER[\"central_meridian\",-102],PARAMETER[\"false_easting\",2500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AUTHORITY[\"EPSG\",\"6372\"]]"
+      ],
+      "catalogs": [
+        "19_nuevoleon.zip"
+      ],
+      "optimization": "simplificación conjunta de cobertura",
+      "vertices": 25725,
+      "view_vertices": 3081,
+      "points": 0
+    },
+    "municipio": {
+      "expected": 51,
+      "count": 51,
+      "original_crs": [
+        "PROJCS[\"Mexico ITRF2008 / LCC\",GEOGCS[\"Mexico ITRF2008\",DATUM[\"Mexico_ITRF2008\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY[\"EPSG\",\"1120\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6365\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",17.5],PARAMETER[\"standard_parallel_2\",29.5],PARAMETER[\"latitude_of_origin\",12],PARAMETER[\"central_meridian\",-102],PARAMETER[\"false_easting\",2500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AUTHORITY[\"EPSG\",\"6372\"]]"
+      ],
+      "catalogs": [
+        "19_nuevoleon.zip"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 82770,
+      "view_vertices": 82770,
+      "points": 0
+    },
+    "localidad": {
+      "expected": 10810,
+      "count": 10810,
+      "original_crs": [
+        "PROJCS[\"MEXICO_ITRF_2008_LCC\",GEOGCS[\"GCS_ITRF_2008\",DATUM[\"D_ITRF_2008\",SPHEROID[\"GRS_1980\",6378137.0,298.257222101]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]],PROJECTION[\"Lambert_Conformal_Conic\"],PARAMETER[\"False_Easting\",2500000.0],PARAMETER[\"False_Northing\",0.0],PARAMETER[\"Central_Meridian\",-102.0],PARAMETER[\"Standard_Parallel_1\",17.5],PARAMETER[\"Standard_Parallel_2\",29.5],PARAMETER[\"Latitude_Of_Origin\",12.0],UNIT[\"Meter\",1.0]]",
+        "PROJCS[\"Mexico ITRF2008 / LCC\",GEOGCS[\"Mexico ITRF2008\",DATUM[\"Mexico_ITRF2008\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY[\"EPSG\",\"1120\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6365\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",17.5],PARAMETER[\"standard_parallel_2\",29.5],PARAMETER[\"latitude_of_origin\",12],PARAMETER[\"central_meridian\",-102],PARAMETER[\"false_easting\",2500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AUTHORITY[\"EPSG\",\"6372\"]]"
+      ],
+      "catalogs": [
+        "19_nuevoleon.zip"
+      ],
+      "optimization": "original",
+      "vertices": 148709,
+      "view_vertices": 148709,
+      "points": 9701
+    }
+  },
+  "boundary_exceptions": {
+    "localidad": {
+      "file": "19_nuevoleon.zip",
+      "member": "catalogos/localidades_rurales_que_rebasan_su_municipio.csv",
+      "encoding": "utf-8-sig",
+      "skip": 0,
+      "key": [
+        [
+          "CVE_ENT",
+          2
+        ],
+        [
+          "CVE_MUN",
+          3
+        ],
+        [
+          "CVE_LOC",
+          4
+        ]
+      ]
+    }
+  },
+  "format": 2,
+  "entity_name": "Nuevo León",
+  "validation": {
+    "status": "verified",
+    "repairs": [],
+    "boundary_exceptions": [
+      {
+        "type": "localidad",
+        "code": "190370026",
+        "fraction_outside": 0.02264,
+        "catalog": "catalogos/localidades_rurales_que_rebasan_su_municipio.csv"
+      }
+    ],
+    "relations": 21671,
+    "pending": 0
+  },
+  "files": {
+    "19_nuevoleon.zip": "e0543ec80cdf6fb9741ffc23c77e88a84e7a3b2ce258b4c717ce0a9666f71ee9",
+    "estado.ndjson.gz": "0cd4e19408c9550209ba2e00a94024a1a4be6b57fbec6697e1e9ed6694bac2e9",
+    "localidad.ndjson.gz": "0c802afd732a74688cdd7c8d1ac5c6cddd1c43322c0304912717425070f09cb6",
+    "municipio.ndjson.gz": "2eb39894c55a5c2312ad99b1c2a5331d0f72409c43d821a193b790fa1789011f",
+    "relations.json.gz": "3491f1c6b468b8136a7c13a32698f488e6dcd8ba4c6f1f9a1ad9f28ca090fc3d"
+  }
+}

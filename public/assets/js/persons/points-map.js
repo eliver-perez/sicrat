@@ -1,8 +1,10 @@
 'use strict';
-window.SicratPointsMap = ({canvas, status: notice, filters, query, select, describe, actions}) => {
+window.SicratPointsMap = ({canvas, status: notice, filters, query, select, describe, actions, labels = {}, markerIcon, updated, moved}) => {
     let map, layer, request, timer, generation = 0, active = false, fittingPopup = false;
     let suspended, needsRefresh = false;
     const text = (tag,value,css) => SicratPhase3.text(tag,value,css);
+    const noun = labels.plural || 'personas';
+    const singular = labels.singular || 'persona';
     const status = value => { notice.textContent = value; };
     function button(label, action) {
         const result = text('button',label,'btn text-primary');
@@ -20,8 +22,8 @@ window.SicratPointsMap = ({canvas, status: notice, filters, query, select, descr
     }
     function render(point, version, filterValues) {
         const group = point.count>1;
-        const title = group ? point.count+' personas' : point.name;
-        const icon = group ? L.divIcon({className:'person-cluster',html:String(point.count),iconSize:[38,38]}) : SicratPersonMap.icon();
+        const title = group ? point.count+' '+noun : point.name;
+        const icon = group ? L.divIcon({className:'person-cluster',html:String(point.count),iconSize:[38,38]}) : (markerIcon?.(point) || SicratPersonMap.icon());
         const marker = L.marker([point.latitude,point.longitude],{icon,title}).addTo(layer);
         marker.recordKey = group ? Object.values(point.bounds).join(',') : point.id;
         marker.bindTooltip(group ? text('span',title) : personInfo(point));
@@ -56,10 +58,10 @@ window.SicratPointsMap = ({canvas, status: notice, filters, query, select, descr
                     if (offset) people.append(button('Anterior',()=>load(offset-25)));
                     if (response.data.has_more) people.append(button('Siguiente',()=>load(offset+25)));
                     marker.getPopup()?.update();
-                } catch { if (page===current) people.textContent = 'No fue posible cargar las personas.'; }
+                } catch { if (page===current) people.textContent = 'No fue posible cargar '+noun+'.'; }
             }
             marker.loadPeople = load;
-            popup.append(button('Ver personas',()=>load(0)),people);
+            popup.append(button(labels.group || 'Ver personas',()=>load(0)),people);
         } else if (actions) actions(popup,point,action=>perform(action,marker));
         else popup.append(button('Abrir ficha',()=>perform(()=>select(point.id),marker)));
         const maxWidth = Math.max(120,Math.min(240,canvas.clientWidth-52));
@@ -102,8 +104,9 @@ window.SicratPointsMap = ({canvas, status: notice, filters, query, select, descr
                     }
                 }
                 const total = data.points.reduce((sum, point) => sum + point.count, 0);
-                status(total ? `${total} ${total===1 ? 'persona con ubicación' : 'personas con ubicación'} en esta zona.`
+                status(total ? `${total} ${total===1 ? singular : noun} con ubicación en esta zona.`
                     : 'Sin ubicaciones en esta zona para los filtros elegidos.');
+                updated?.(data,total);
             } catch (error) {
                 if (version===generation) {
                     if (suspended) { needsRefresh = true; return; }
@@ -129,7 +132,7 @@ window.SicratPointsMap = ({canvas, status: notice, filters, query, select, descr
             layer = L.layerGroup().addTo(map);
             // Leaflet puede desplazar el mapa para acomodar el popup en pantallas pequeñas.
             map.on('autopanstart',()=>{fittingPopup=true;});
-            map.on('moveend',()=>{if (!fittingPopup) refresh();});
+            map.on('moveend',()=>{moved?.(map.getCenter(),map.getZoom());if (!fittingPopup) refresh();});
             map.on('popupclose',()=>{
                 if (fittingPopup) {fittingPopup=false;refresh();}
             });

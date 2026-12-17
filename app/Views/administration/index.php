@@ -4,7 +4,14 @@
 ?>
 <p id="phase3-message" role="status" class="mb-4 text-primary"></p>
 <nav id="administration-tabs" class="ux-tabs" role="tablist" aria-label="Configuración electoral">
-    <?php foreach (['modules'=>'Módulos','levels'=>'Niveles y reglas','permissions'=>'Roles y permisos'] as $key=>$label): ?>
+    <?php
+    $tabs = ['modules'=>'Módulos','levels'=>'Niveles y reglas','permissions'=>'Roles y permisos'];
+    if (\App\Core\Auth::isSuperAdmin()) {
+        $tabs['geocoding'] = 'Geocodificación';
+        $tabs['territory'] = 'Cartografía territorial';
+    }
+    foreach ($tabs as $key=>$label):
+    ?>
     <button type="button" id="administration-tab-<?= $key ?>" role="tab" aria-selected="false" aria-controls="administration-<?= $key ?>" data-hs-tab="#administration-<?= $key ?>"><?= $label ?></button>
     <?php endforeach; ?>
 </nav>
@@ -63,6 +70,7 @@
         </form>
     </div>
 </section>
+<?php if (\App\Core\Auth::isSuperAdmin()) { require __DIR__.'/geocoding.php'; require __DIR__.'/territory.php'; } ?>
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/administration/index.js')); ?>"></script>
 <script>var currentLink = <?= json_script(base_url('administration')); ?>;</script>

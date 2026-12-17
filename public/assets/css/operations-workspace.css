@@ -1,0 +1,75 @@
+.work-workspace { margin-top: .75rem }
+.work-workspace [hidden] { display: none !important }
+.work-workspace .events-master { container-type: normal }
+.work-workspace .ux-selection-table { width: 100% }
+.work-workspace .ux-selection-actions, .work-workspace td:last-child:has(button) { text-align: end }
+.work-workspace .op-table-scroll th { white-space: normal }
+.work-workspace .op-table-scroll td { min-width: 0; overflow-wrap: anywhere }
+.work-workspace header h5 { margin-bottom: .25rem }
+.work-workspace .ux-tabs { margin-block: .7rem }
+.work-detail-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .45rem; margin-block: .6rem }
+.work-progress { display: grid; gap: .2rem; margin: .75rem 0 }
+.work-progress progress { width: 100%; accent-color: var(--sicrat-primary) }
+.work-progress[data-tone="success"] progress { accent-color: #18724c }
+.work-progress[data-tone="warning"] progress { accent-color: #a46510 }
+.work-progress[data-tone="danger"] progress { accent-color: #861d32 }
+.work-positive { color: white; background: #18724c }
+.work-warning { color: #2d1f0a; background: #f4bf61 }
+.work-chart { min-width: 0; min-height: 12rem; margin-block: .6rem }
+.work-results h6 { overflow-wrap: anywhere }
+.work-answer-list { display: grid; gap: .65rem; padding: 0; list-style: none }
+.work-answer-list li { border-bottom: 1px solid var(--color-default-200); padding: .45rem 0; overflow-wrap: anywhere; white-space: pre-wrap }
+#operation-create-dialog.operation-record-form .ux-modal-footer { background: var(--color-card); align-self: end }
+#operations-root :is(#operation-create-dialog,#operation-settings-dialog) .ux-modal-footer { flex-wrap: wrap; justify-content: flex-end }
+#operations-root .op-question > .op-form-fields { padding: .6rem 0 }
+@media (max-width:1179px) {
+    #work-choices { display: none; margin-block: .75rem }
+    #work-workspace[data-list-open="true"] #work-choices { display: block }
+}
+@media (max-width:600px) {
+    #operations-root:has(.work-workspace) > .operation-card { padding: .75rem }
+    .work-workspace .op-table-scroll td { white-space: normal }
+    .work-workspace .operation-filters { grid-template-columns: repeat(2,minmax(0,1fr)) }
+    .work-workspace .operation-filters label:has([name=search]) { grid-column: 1 / -1 }
+}
+#operation-create-dialog.operation-record-form[open] {
+    display:grid;
+    grid-template-rows:auto minmax(0,1fr);
+    overflow:hidden;
+}
+#operation-create-dialog.operation-record-form #operation-create-form {
+    min-height:0;
+    display:grid;
+    grid-template-rows:minmax(0,1fr) auto;
+    grid-template-columns:minmax(0,1fr);
+    gap:.2rem;
+    max-height:calc(100dvh - 7rem);
+}
+#operation-create-fields {
+    min-height:0;
+    overflow-y:auto;
+    padding:.15rem .35rem .5rem .1rem;
+    overscroll-behavior:contain;
+}
+.work-workspace #work-toggle-list { display:none }
+@media (max-width:1179px) {
+    .work-workspace #work-toggle-list { display:inline-flex }
+}
+.work-workspace #operation-filter {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.work-workspace #operation-filter > :is(:first-child,.operation-filter-actions) { grid-column:1 / -1 }
+.work-workspace #operation-filter > label:has(select[name=state]):not(:has(~ label [name=mode])) { grid-column:1 / -1 }
+.work-workspace .work-detail-actions > .btn.events-danger,
+.swal2-actions > .btn.events-danger { background-color:#861d32; border-color:#861d32; color:#fff }
+.work-workspace .work-detail-actions > .btn.work-positive,
+.swal2-actions > .btn.work-positive { background-color:#18724c; border-color:#18724c; color:#fff }
+.work-workspace .work-detail-actions > .btn.work-warning,
+.swal2-actions > .btn.work-warning { background-color:#f4bf61; border-color:#f4bf61; color:#2d1f0a }
+.work-progress progress { height:.65rem; border:0; border-radius:1rem; overflow:hidden }
+.work-progress progress::-webkit-progress-bar { background:var(--color-default-100) }
+.work-progress progress::-webkit-progress-value { background:var(--sicrat-primary) }
+.work-progress[data-tone="success"] progress::-webkit-progress-value { background:#18724c }
+.work-progress[data-tone="warning"] progress::-webkit-progress-value { background:#a46510 }
+.work-progress[data-tone="danger"] progress::-webkit-progress-value { background:#861d32 }

@@ -51,7 +51,12 @@ window.SicratMessaging={
             button.append(avatar,body,metadata);target.append(button);
         });this.select(app,app.selected);
     },
-    date(value) {return String(value || '').slice(0,10)===(new Date()).toLocaleDateString('en-CA') ? String(value).slice(11,16) : String(value || '').slice(0,10);},
+    date(value) {
+        const stamp = String(value || '');
+        const timeZone = document.documentElement.dataset.appTimezone || 'America/Mexico_City';
+        const today = new Intl.DateTimeFormat('en-CA', {timeZone, year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
+        return stamp.slice(0,10) === today ? stamp.slice(11,16) : stamp.slice(0,10);
+    },
     attachments(app,bubble,files) {
         window.SicratChatMedia.attachments(app,bubble,files);
     },
@@ -96,6 +101,13 @@ window.SicratMessaging={
         return {changed,more:!!result.pagination.has_more || result.changes_has_more};
     },
     refresh(app) {return app.chatPoller?.refresh() || Promise.resolve();},
+    sessionChanged(app) {
+        app.chatSessionChanged = true;
+        this.stop(app);
+        const message = 'La sesión de esta pestaña cambió. Recarga la página antes de continuar en Mensajería.';
+        if (app.node('operation-panel-summary')?.querySelector('.ux-chat-title')) this.status(app,message);
+        app.notice(message,'error');
+    },
     start(app) {
         this.stop(app);const seed=app.chatSnapshot;const session={uuid:app.selected,after:Number(seed?.latest_id || 0),files:Number(seed?.latest_file_id || 0),changes:Number(seed?.latest_change_id || 0),unread:new Map(),sidebarAt:Date.now(),search:app.messagePager?.search || ''};app.chatSession=session;
         app.chatPoller=new window.SicratChatPoller(()=>this.pull(app,session),{alive:()=>app.chatRoom.isConnected && app.node('operation-detail-dialog').open,onError:error=>{

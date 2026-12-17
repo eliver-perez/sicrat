@@ -13,7 +13,14 @@ window.SicratDashboard = (() => {
     const make = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
     const dark = () => document.documentElement.dataset.theme === 'dark';
     const chartTheme = () => ({theme:{mode:dark()?'dark':'light'},chart:{background:'transparent',foreColor:dark()?'#b8c5d5':'#64748b'},grid:{borderColor:dark()?'#334155':'#e2e8f0'},tooltip:{theme:dark()?'dark':'light'}});
-    const date = value => value ? new Date(value.replace(' ', 'T')).toLocaleString('es-MX', {dateStyle: 'medium', timeStyle: 'short'}) : '';
+    const timeZone = document.documentElement.dataset.appTimezone || 'America/Mexico_City';
+    const date = window.SicratUI.instantFormatter(timeZone);
+    const calendar = new Intl.DateTimeFormat('es-MX', {dateStyle:'medium',timeZone:'UTC'});
+    const civilStamp = new Intl.DateTimeFormat('es-MX', {dateStyle:'medium',timeStyle:'short',timeZone:'UTC'});
+    const civilDetail = new Intl.DateTimeFormat('es-MX', {dateStyle:'full',timeStyle:'medium',timeZone:'UTC'});
+    const civilInput = window.SicratUI.civilInputFormatter(timeZone);
+    const reminderValue = instant => instant ? civilInput(new Date(instant)) : '';
+    const colors = ['#0f766e','#4f46e5','#b45309','#0369a1','#7c3aed','#be185d','#25695b','#475569'];
     let started = false, base, charts = [], chartLibrary, editing = null, deleting = null, offset = 0, notes = [], summaryLocal = false, notesLocal = false, busy = false, generation = 0;
     const status = (id, text) => { const target = node(id); if (target) { target.textContent = text; target.hidden = !text; } };
     const writeState = () => { document.querySelectorAll('#dashboard [data-note-write]').forEach(el => { el.disabled = !navigator.onLine || notesLocal || busy; }); };
@@ -25,43 +32,80 @@ window.SicratDashboard = (() => {
         return {data: result.data, local: response.headers.get('X-Sicrat-Local') === '1', updated: Number(response.headers.get('X-Sicrat-Updated'))};
     }
     const empty = (target, text) => target.append(make('p', text, 'db-empty'));
-    function icon(name) {
-        const paths = {'users':'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M16 3a4 4 0 0 1 0 8 M22 21v-2a4 4 0 0 0-3-3.87 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0','network':'M9 3h6v6H9z M2 15h6v6H2z M16 15h6v6h-6z M12 9v3 M5 15v-3h14v3','vote':'m9 12 2 2 4-4 M4 5h16v15H4z','clipboard-check':'M9 4H5v17h14V4h-4 M9 2h6v4H9z m-1 11 3 3 5-5','map-pin':'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0','inbox':'M4 4h16v16H4z M4 14h5l2 3h2l2-3h5','building':'M5 21V3h14v18 M9 7h1 m4 0h1 M9 11h1 m4 0h1 M10 21v-5h4v5'};
-        const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-        svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('fill','none'); svg.setAttribute('stroke','currentColor'); svg.setAttribute('stroke-width','1.7'); svg.setAttribute('stroke-linecap','round'); svg.setAttribute('stroke-linejoin','round'); svg.setAttribute('aria-hidden','true');
-        const path = document.createElementNS(svg.namespaceURI,'path'); path.setAttribute('d',paths[name] || paths.inbox); svg.append(path); return svg;
-    }
     async function renderSummary(data, nonce) {
-        node('db-context').textContent = data.election || 'Tu espacio de trabajo';
+        node('db-greeting').textContent = data.first_name ? 'Bienvenido, ' + data.first_name : 'Bienvenido';
+        const period = data.election && data.from && data.to
+            ? [data.from,data.to].map(day=>calendar.format(new Date(day+'T00:00:00Z'))).join(' – ') : null;
+        node('db-context').textContent = [data.organization,data.election || 'Tu espacio de trabajo',period].filter(Boolean).join(' · ');
         status('db-message', data.message);
-        const kpis = node('db-kpis'); kpis.replaceChildren(); kpis.style.setProperty('--db-count', data.kpis.length || 1); kpis.style.setProperty('--db-tablet-count', Math.min(data.kpis.length || 1, 3)); kpis.style.setProperty('--db-mobile-count', Math.min(data.kpis.length || 1, 2));
-        const colors = ['#0f766e','#4f46e5','#b45309','#0369a1','#7c3aed','#be185d'];
+        const quick = node('db-quick');
+        quick.replaceChildren();
+        node('db-quick-panel').hidden = !data.quick_actions?.length;
+        for (const item of data.quick_actions || []) {
+            const action = make('a',undefined,'db-quick-action');
+            action.href = base + item.url;
+            action.append(window.SicratUI.icon(item.icon),make('span',item.label));
+            quick.append(action);
+        }
+        const kpis = node('db-kpis');
+        kpis.replaceChildren();
+        kpis.style.setProperty('--db-count', Math.min(data.kpis.length || 1, 4));
+        kpis.style.setProperty('--db-tablet-count', Math.min(data.kpis.length || 1, 3));
+        kpis.style.setProperty('--db-mobile-count', Math.min(data.kpis.length || 1, 2));
         data.kpis.forEach((item, i) => {
-            const card = make('article', undefined, 'db-kpi'); card.dataset.key = item.key; card.style.setProperty('--kpi-color', colors[i]);
-            const top = make('div', undefined, 'db-kpi-top'), badge = make('span', undefined, 'db-kpi-icon'); badge.append(icon(item.icon));
+            const card = make(item.url ? 'a' : 'article', undefined, 'db-kpi');
+            if (item.url) card.href = base + item.url;
+            card.dataset.key = item.key;
+            card.style.setProperty('--kpi-color', colors[i]);
+            const top = make('div', undefined, 'db-kpi-top'), badge = make('span', undefined, 'db-kpi-icon');
+            badge.append(window.SicratUI.icon(item.icon));
             top.append(make('h3', item.label, 'db-kpi-label'), badge);
             card.append(top, make('div', new Intl.NumberFormat('es-MX').format(item.value), 'db-kpi-value'), make('p', item.detail, 'db-kpi-detail')); kpis.append(card);
         });
         node('db-pending-panel').hidden = !data.pending_available;
         node('db-activity-panel').hidden = !data.activity_available;
-        node('db-pending-count').textContent = data.pending.length === 12 ? '12 recientes' : String(data.pending.length);
+        node('db-pending-count').textContent = data.pending.length === 12 ? '12 mostrados' : String(data.pending.length);
         const pending = node('db-pending'); pending.replaceChildren();
         if (!data.pending.length) empty(pending, 'No hay pendientes que requieran tu atención en este momento.');
         data.pending.forEach(item => {
             const row = make('article', undefined, 'db-list-item'); const link = make('a', item.title, 'db-item-title'); link.href = base + item.url;
-            row.append(make('p', item.module + (item.urgent ? ' · Prioritario' : ''), 'db-item-meta' + (item.urgent ? ' db-item-urgent' : '')), link);
-            if (item.deadline) row.append(make('p', 'Fecha límite: ' + date(item.deadline), 'db-item-meta')); pending.append(row);
+            row.append(make('p', [item.module,item.status || (item.urgent ? 'Prioritario' : '')].filter(Boolean).join(' · '),
+                'db-item-meta' + (item.urgent ? ' db-item-urgent' : '')), link);
+            if (item.deadline) {
+                const deadline = item.deadline_local ? civilStamp.format(new Date(item.deadline_local.replace(' ','T')+'Z')) : date(item.deadline);
+                row.append(make('p', 'Fecha límite: ' + deadline, 'db-item-meta'));
+            }
+            pending.append(row);
         });
+        const upcoming = node('db-upcoming');
+        node('db-upcoming-panel').hidden = !data.upcoming;
+        if (data.upcoming) node('db-upcoming-all').href = base + 'operations/?module=eventos&state=upcoming';
+        else node('db-upcoming-all').removeAttribute('href');
+        upcoming.replaceChildren();
+        if (data.upcoming) {
+            if (!data.upcoming.rows.length) empty(upcoming, 'No hay eventos próximos en tu ámbito.');
+            data.upcoming.rows.forEach(item => {
+                const row = make('article',undefined,'db-list-item');
+                const link = make('a',item.title,'db-item-title');
+                link.href = base + 'operations/?module=eventos&record=' + encodeURIComponent(item.uuid);
+                const day = calendar.format(new Date(item.date.slice(0,10)+'T00:00:00Z'));
+                const when = make('time',day + ' · ' + item.date.slice(11,16),'db-item-meta');
+                when.dateTime = item.date.replace(' ','T');
+                row.append(when,link,make('p',item.type + ' · ' + (item.state === 'en_curso' ? 'En curso' : 'Programado'),'db-item-meta'));
+                upcoming.append(row);
+            });
+        }
         const activity = node('db-activity'); activity.replaceChildren();
         if (!data.activity.length) empty(activity, 'Aún no hay movimientos recientes en tu ámbito.');
         data.activity.forEach((item,index) => {
             const row = make('article', undefined, 'db-list-item db-timeline-item'), content = make('div');
             content.append(make('p', item.actor + ' · ' + item.action, 'db-item-title'));
             if(item.subject)content.append(make('p',item.subject,'db-activity-subject'));
-            content.append(make('p', item.module + ' · ' + date(item.date), 'db-item-meta'));row.append(make('span',undefined,'db-dot'),content);
+            const civil = new Date(item.date.replace(' ','T')+'Z');
+            content.append(make('p', item.module + ' · ' + civilStamp.format(civil), 'db-item-meta'));row.append(make('span',undefined,'db-dot'),content);
             const detail = make('div',undefined,'db-activity-detail');
             detail.id = 'db-movement-'+index; detail.hidden = true;
-            const when = new Date(item.date.replace(' ','T')).toLocaleString('es-MX',{dateStyle:'full',timeStyle:'medium'});
+            const when = civilDetail.format(civil) + (item.date_utc === null ? ' · registro histórico' : '');
             const fields = make('dl');
             for (const [label,value] of [['Usuario',item.actor],['Acción',item.action],['Módulo',item.module],['Elemento',item.subject],['Fecha y hora',when]]) {
                 if (value) fields.append(make('dt',label),make('dd',value));
@@ -76,26 +120,59 @@ window.SicratDashboard = (() => {
             activity.append(row);
         });
         charts.forEach(chart => chart.destroy()); charts = []; const container = node('db-charts'); container.replaceChildren();
-        node('dashboard').dataset.chartCount = data.charts.length;
-        const slots = data.charts.map((item, index) => {
-            const panel = make('section', undefined, 'db-panel'); panel.dataset.chart = item.key; panel.style.gridRow = index + 1; panel.style.order = index * 2;
-            const plot = make('div', undefined, 'db-chart'); plot.setAttribute('aria-hidden','true');
-            const details = make('details', undefined, 'db-chart-data'), values = make('ul');
-            item.rows.forEach(row => { const li = make('li'); li.append(make('span', row.label), make('strong', row.value)); values.append(li); });
-            details.append(make('summary', 'Consultar cifras de la gráfica'), values);
-            panel.append(make('h3', item.title), make('p', item.type === 'area' ? 'Últimos ' + data.days + ' días · tu ámbito autorizado' : 'Estado actual · tu ámbito autorizado', 'db-muted'), plot, details); container.append(panel);
-            return {item, plot};
+        container.hidden = !data.charts.length;
+        const slots = data.charts.map(item => {
+            const panel = make('section', undefined, 'db-panel'); panel.dataset.chart = item.key;
+            const plot = make('div', undefined, 'db-chart');
+            plot.setAttribute('role','group');
+            plot.setAttribute('aria-label',item.title);
+            const details = make('details', undefined, 'db-chart-data');
+            details.append(make('summary', 'Consultar cifras de la gráfica'));
+            const series = item.series || [{label:'Registros',rows:item.rows}];
+            series.forEach(metric=>{
+                const values = make('ul');
+                if (item.series) details.append(make('h4',metric.label));
+                metric.rows.forEach(row=>{const li=make('li');li.append(make('span',row.label),make('strong',row.value));values.append(li);});
+                details.append(values);
+            });
+            panel.append(make('h3', item.title), make('p', item.type === 'bar' ? 'Estado actual' : 'Últimos ' + data.days + ' días', 'db-muted'), plot, details);
+            container.append(panel);
+            return {item,plot,series};
         });
         if (!slots.length) return;
         try {
             chartLibrary ||= import(node('dashboard').dataset.charts);
             const {u: ApexCharts} = await chartLibrary;
             if (nonce !== generation) return;
-            for (const {item, plot} of slots) {
-                const chart = new ApexCharts(plot, {theme:{mode:dark()?'dark':'light'},chart: {background:'transparent',type: item.type, height: 235, width: '100%', toolbar: {show: false}, animations: {enabled: false}, fontFamily: 'inherit', foreColor: dark()?'#b8c5d5':'#64748b', parentHeightOffset: 0}, series: [{name: 'Registros', data: item.rows.map(row => row.value)}], colors: ['#0d9488'], xaxis: {categories: item.rows.map(row => row.label), tickAmount: 5, labels: {trim: true, rotate: -35, hideOverlappingLabels: true, formatter: value => /^\d{4}-/.test(value) ? value.slice(5).split('-').reverse().join('/') : value}}, yaxis: {min: 0, forceNiceScale: true, labels: {formatter: value => Number.isInteger(value) ? String(value) : ''}}, plotOptions: {bar: {borderRadius: 4, columnWidth: '45%'}}, stroke: {width: item.type === 'area' ? 2 : 0, curve: 'straight'}, dataLabels: {enabled: false}, grid: {borderColor: dark()?'#334155':'#e2e8f0', strokeDashArray: 4}, fill: {opacity: item.type === 'area' ? .15 : 1}, tooltip: {theme:dark()?'dark':'light',x: {show: true}}, noData: {text: 'Sin datos en este periodo'}});
-                charts.push(chart); await chart.render();
+            for (const {item,plot,series} of slots) {
+                if (nonce !== generation) return;
+                const theme = chartTheme();
+                const options = {
+                    ...theme,
+                    chart:{...theme.chart,type:item.type,height:item.series ? 285 : 235,width:'100%',
+                        toolbar:{show:false},animations:{enabled:false},fontFamily:'inherit',parentHeightOffset:0},
+                    series:series.map(metric=>({name:metric.label,data:metric.rows.map(row=>row.value)})),
+                    colors:['#0d9488','#6366f1','#c56b16','#0284c7','#b83978'],
+                    xaxis:{categories:item.rows.map(row=>row.label),tickAmount:5,labels:{hideOverlappingLabels:true,
+                        formatter:value=>/^\d{4}-/.test(value) ? value.slice(5).split('-').reverse().join('/') : value}},
+                    yaxis:{min:0,forceNiceScale:true,labels:{formatter:value=>Number.isInteger(value) ? String(value) : ''}},
+                    legend:{show:series.length>1,position:'bottom'},
+                    plotOptions:{bar:{borderRadius:4,columnWidth:'45%'}},
+                    stroke:{width:item.type==='bar' ? 0 : 2,curve:'straight'},
+                    grid:{...theme.grid,strokeDashArray:4},dataLabels:{enabled:false},
+                    fill:{opacity:item.type==='area' ? .15 : 1}
+                };
+                const chart = new ApexCharts(plot,options);
+                charts.push(chart);
+                await chart.render();
+                if (nonce !== generation) return;
+                series.slice(3).forEach(metric=>chart.hideSeries(metric.label));
             }
-        } catch { container.querySelectorAll('.db-chart').forEach(el => { el.hidden = true; }); container.querySelectorAll('details').forEach(el => { el.open = true; }); }
+        } catch {
+            if (nonce !== generation) return;
+            container.querySelectorAll('.db-chart').forEach(el=>{el.hidden=true;});
+            container.querySelectorAll('details').forEach(el=>{el.open=true;});
+        }
     }
     async function summary() {
         const nonce = ++generation;
@@ -104,16 +181,18 @@ window.SicratDashboard = (() => {
             if (nonce !== generation) return;
             summaryLocal = response.local;
             status('db-status', summaryLocal ? 'Información guardada · ' + date(new Date(response.updated).toISOString()) + '. Conéctate para actualizarla.' : '');
-            await renderSummary(response.data, nonce); node('dashboard').dataset.loaded = 'true';
-        } catch (error) { status('db-status', error.message); }
+            await renderSummary(response.data, nonce);
+            if (nonce === generation) node('dashboard').dataset.loaded = 'true';
+        } catch (error) {
+            if (nonce === generation) status('db-status', error.message);
+        }
     }
     function noteButton(label, action) { const button = make('button', label); button.type = 'button'; button.dataset.noteWrite = ''; button.addEventListener('click', action); return button; }
     function edit(note = null) {
         editing = note;
         node('db-note-title').textContent = note ? 'Editar nota personal' : 'Nueva nota personal';
         node('db-note-text').value = note?.texto || ''; node('db-note-pin').checked = !!note?.fijada;
-        const reminder = note?.recordatorio ? new Date(note.recordatorio) : null;
-        node('db-note-reminder').value = reminder ? new Date(reminder.getTime() - reminder.getTimezoneOffset() * 60000).toISOString().slice(0,16) : '';
+        node('db-note-reminder').value = reminderValue(note?.recordatorio);
         status('db-note-error',''); node('db-note-dialog').showModal(); node('db-note-text').focus();
     }
     async function loadNotes() {
@@ -155,14 +234,26 @@ window.SicratDashboard = (() => {
         node('db-delete-confirm').addEventListener('click', () => mutate(() => request('dashboard/notes/' + deleting.uuid, 'DELETE'), 'db-delete-error', 'db-delete-dialog'));
         node('db-note-form').addEventListener('submit', event => {
             event.preventDefault(); const reminder = node('db-note-reminder').value;
-            const data = {texto: node('db-note-text').value, recordatorio: reminder ? new Date(reminder).toISOString().replace('.000Z','Z') : null, fijada: Number(node('db-note-pin').checked), realizada: Number(editing?.realizada || false)};
+            const schedule = editing && reminder === reminderValue(editing.recordatorio)
+                ? {recordatorio: editing.recordatorio} : {recordatorio_local: reminder};
+            const data = {texto: node('db-note-text').value, ...schedule, fijada: Number(node('db-note-pin').checked), realizada: Number(editing?.realizada || false)};
             mutate(() => request('dashboard/notes' + (editing ? '/' + editing.uuid : ''), editing ? 'PUT' : 'POST', data), 'db-note-error', 'db-note-dialog');
         });
         node('db-notes-prev').addEventListener('click', () => { offset = Math.max(0,offset - 50); loadNotes(); });
         node('db-notes-next').addEventListener('click', () => { offset += 50; loadNotes(); });
         window.addEventListener('sicrat:pwa-locked', () => { generation++; editing = deleting = null; notes = []; });
-        window.addEventListener('offline', writeState); window.addEventListener('online', () => { summary(); loadNotes(); });
-        summary(); loadNotes(); writeState();
+        window.addEventListener('offline',writeState);
+        window.addEventListener('online',async ()=>{
+            await window.SicratPwa?.refresh(true);
+            summary();
+            loadNotes();
+        });
+        writeState();
+        const initialRead = ()=>{summary();loadNotes();};
+        if (navigator.serviceWorker?.controller && window.SicratPwa) {
+            // El Dashboard deja que la pestaña autorice su caché antes de las primeras lecturas.
+            Promise.resolve(window.SicratPwa.prepare()).then(initialRead,initialRead);
+        } else initialRead();
     }
     return {start};
 })();

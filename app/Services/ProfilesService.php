@@ -7,10 +7,13 @@ namespace App\Services;
 use App\Core\Service;
 use App\Core\HttpError;
 use App\Core\Security\PasswordPolicy;
+use App\Repositories\CommonRepository;
 use App\Repositories\ProfilesRepository;
 use App\Repositories\UsersRepository;
 use App\Repositories\OrganizationsRepository;
 use App\Repositories\ElectoralProcessRepository;
+use App\Services\Common\AuditService;
+use App\Services\Operations\OperationalTime;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -89,10 +92,17 @@ class ProfilesService extends Service
                 ];
             }
 
-            $this->usersRepository->updatePassword([
-                'password'                  => $password_hash,
-                'uuid'                      => $this->uuidStringToBinary($uuid)
-            ]);
+            $repository=new CommonRepository($this->usersRepository->getConnection());
+            $repository->transaction(function () use ($repository,$password_hash,$uuid,$uid) {
+                $instant=OperationalTime::now();
+                $this->usersRepository->updatePassword([
+                    'password'              => $password_hash,
+                    'uuid'                  => $this->uuidStringToBinary($uuid)
+                ],$instant);
+                $user=$repository->one('SELECT organizacion FROM usuarios WHERE id=?',[$uid]);
+                (new AuditService($repository))->record($user['organizacion']===null ? null : (int) $user['organizacion'],
+                    null,'cambiar_contrasena','usuarios',$uid,actor:$uid,instant:$instant);
+            });
 
             return [
                 'changed'                   => true,

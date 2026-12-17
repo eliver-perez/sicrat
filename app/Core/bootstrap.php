@@ -52,7 +52,10 @@ if (PHP_SAPI !== 'cli' && \App\Services\Common\Maintenance::active()) {
     header('Cache-Control: no-store');
     exit('SICRAT se encuentra en mantenimiento.');
 }
-date_default_timezone_set('America/Mexico_City');
+date_default_timezone_set(\App\Services\Operations\OperationalTime::zone()->getName());
 $config = require __DIR__ . '/config.php';
 $encryptionService = new EncryptionService(env('APP_ENCRYPTION_KEY', ''));
-Session::start();
+// El sondeo de red es público y puede coincidir con la regeneración de la sesión del login.
+$reachabilityProbe=($_SERVER['REQUEST_METHOD'] ?? '')==='GET'
+    && parse_url($_SERVER['REQUEST_URI'] ?? '',PHP_URL_PATH)===parse_url(base_url('/api/pwa/ping'),PHP_URL_PATH);
+if (!$reachabilityProbe) Session::start();

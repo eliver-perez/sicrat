@@ -1,4 +1,4 @@
-const personLabels = {name: 'Nombre', last_name: 'Apellido paterno', last_name_2: 'Apellido materno', birth_date: 'Fecha de nacimiento', gender: 'Género', phone: 'Teléfono', alternate_phone: 'Teléfono alternativo', email: 'Correo', curp: 'CURP', elector_key: 'Clave de elector', ocr: 'OCR', section: 'Sección', street: 'Calle', exterior_number: 'Número exterior', interior_number: 'Número interior', postal_code: 'Código postal', references: 'Referencias', neighborhood: 'Colonia', latitude: 'Latitud', longitude: 'Longitud'};
+const personLabels = {name: 'Nombre', last_name: 'Apellido paterno', last_name_2: 'Apellido materno', birth_date: 'Fecha de nacimiento', gender: 'Género', phone: 'Teléfono', alternate_phone: 'Teléfono alternativo', email: 'Correo', curp: 'CURP', elector_key: 'Clave de elector', ocr: 'OCR', section: 'Sección', street: 'Calle', exterior_number: 'Número exterior', interior_number: 'Número interior', postal_code: 'Código postal', references: 'Referencias', locality: 'Localidad', neighborhood: 'Colonia', latitude: 'Latitud', longitude: 'Longitud'};
 let selectedPerson = null;
 let detailOrganization = null;
 let personEditable = false;
@@ -21,6 +21,7 @@ let personRecord = null;
 let personRequestVersion = 0;
 let personRequestFromOpenDialog = false;
 let detailMapCleanup = null;
+let detailPhoto = null;
 let personEditOnly = false;
 let personEditOrigin = null;
 // Cada módulo monta el mismo diálogo e inicializa su base de aplicación.
@@ -66,6 +67,7 @@ function openPerson(uuid, {edit = false, origin = null} = {}) {
 
 function personMode(editing) {
     detailMapCleanup?.(); detailMapCleanup = null;
+    detailPhoto?.destroy(); detailPhoto = null;
     $('#person-edit-form').prop('hidden',!editing);
     $('#person-consult, #person-context').prop('hidden',editing);
     $('#person-edit').prop('hidden',editing || !personEditable);
@@ -75,6 +77,11 @@ function personMode(editing) {
 function showPersonConsult() {
     personMode(false);
     const person = personRecord, box = $('#person-consult');
+    if (window.SicratPersonPhoto) {
+        const photo = $('<div>',{class:'ux-full'});
+        box.append(photo);
+        detailPhoto = window.SicratPersonPhoto.mount(photo[0],{photo:person.photo,editable:false});
+    }
     const values = {...person,section:person.section_name,gender:person.gender_name,
         neighborhood:person.location?.neighborhood, locality:person.location?.localidad,
         municipality:person.location?.municipio,state:person.location?.estado};
@@ -99,6 +106,8 @@ function showPersonConsult() {
     if (point) {
         const section = $('<section>',{class:'ux-full'}).append($('<h6>').text('Ubicación'));
         box.append(section);
+        if (person.coordinates_need_review) section.append($('<p>',{class:'ux-help'}).text('El domicilio cambió. La ubicación guardada requiere revisión.'));
+        if (person.coordinates_origin) section.append($('<p>',{class:'ux-help'}).text(({gps:'Captura GPS',manual:'Selección manual',importacion:'Importación',historica:'Ubicación histórica'})[person.coordinates_origin] || 'Ubicación registrada'));
         detailMapCleanup = SicratPersonMap.mount(section[0],{point,id:'person-location-map'});
     }
 }
@@ -115,6 +124,8 @@ function editPerson() {
     const person = personRecord;
     personMode(true);
     const fields = $('#person-edit-fields').empty();
+    const photo = $('<div>',{class:'ux-section'}).appendTo(fields);
+    detailPhoto = window.SicratPersonPhoto?.mount(photo[0],{photo:person.photo,person:person.id});
     const groups = {};
     const categories = {personal:'Datos personales',contact:'Contacto',address:'Domicilio'};
     Object.entries(categories).forEach(function ([key, title]) {
@@ -122,6 +133,7 @@ function editPerson() {
         groups[key] = $('<div>', {class:'ux-form-grid'}); section.append(groups[key]); fields.append(section);
     });
     Object.entries(personLabels).forEach(function ([key, label]) {
+        if (key === 'locality') return;
         const group = ['phone','alternate_phone','email'].includes(key) ? groups.contact : ['section','street','exterior_number','interior_number','postal_code','references','neighborhood','latitude','longitude'].includes(key) ? groups.address : groups.personal;
         const control = key === 'references' ? $('<textarea>', {rows:3}) : ['section', 'neighborhood', 'gender'].includes(key) ? $('<select>') : $('<input>', {type: key === 'birth_date' ? 'date' : key === 'email' ? 'email' : ['phone','alternate_phone'].includes(key) ? 'tel' : 'text'});
         control.attr({name: key, class: 'form-input'}).val(person[key] ?? '').prop('disabled',!personEditable);
@@ -155,21 +167,14 @@ function editPerson() {
             });
         }
         if (key === 'neighborhood') {
-            control.append($('<option>', {value: '', text: 'Sin colonia'}));
-            if (person.neighborhood) control.append($('<option>', {value: person.neighborhood, text: person.location?.neighborhood || 'Colonia registrada', selected: true}));
-            control.prop('hidden', true);
-            const location = $('<span>', {class:'block'}).text(person.location ? `${person.location.neighborhood} · ${person.location.municipio}, ${person.location.estado}` : 'Sin colonia');
-            const choose = $('<button>', {type: 'button', class: 'btn text-primary'}).text(person.neighborhood ? 'Cambiar colonia' : 'Seleccionar colonia');
-            choose.on('click', function () { choosePersonNeighborhood(control, location, person.location); });
-            const field = $('<div>').append($('<span>', {class:'block'}).text('Colonia'),control,location);
-            if (personEditable) field.append(choose);
-            group.append(field);
+            mountPersonTerritory(group[0],person);
             return;
         }
         group.append($('<label>').text(label).append(control));
     });
+    const source = $('<input>',{type:'hidden',name:'coordinate_source'}).appendTo(groups.address)[0];
     detailMapCleanup = SicratPersonMap.mount(groups.address[0],{organization:person.organization,id:'person-location-map',
-        fields:['latitude','longitude'].map(key=>document.querySelector('#person-edit-fields [name='+key+']'))});
+        fields:['latitude','longitude'].map(key=>document.querySelector('#person-edit-fields [name='+key+']')),onSource:value=>source.value=value});
 }
 
 function renderPersonParticipations(person) {
@@ -223,27 +228,56 @@ function showPersonStructure(person) {
     if(!active.length&&context.can_form&&context.assignment_structures?.length){const assign=$('<button>',{id:'person-assign-structure',type:'button',class:'btn bg-primary text-white mt-3'}).append(SicratUI.icon('users'),document.createTextNode(context.own_structure ? 'Agregar a mi estructura' : 'Asignar a estructura'));assign.on('click',()=>SicratFeedback.execute(assign[0],()=>AssignPersonStructure(person)).catch(identityError));actions.append(assign);}
 }
 
-function choosePersonNeighborhood(target, summary, current) {
-    const dialog = $('<dialog>', {id:'person-neighborhood-dialog',class:'card p-5 w-full max-w-xl', 'aria-label':'Seleccionar colonia'});
+function mountPersonTerritory(parent, person = {}) {
+    const target = $('<input>',{type:'hidden',name:'neighborhood',value:person.neighborhood || ''});
+    const locality = $('<input>',{type:'hidden',name:'locality',value:person.locality || ''});
+    const summary = $('<span>',{class:'block'}).text(person.location
+        ? [person.location.neighborhood,person.location.localidad,person.location.municipio,person.location.estado].filter(Boolean).join(' · ')
+        : 'Sin localidad');
+    const choose = $('<button>',{type:'button',class:'btn btn-sm text-primary'}).append(SicratUI.icon('map-pin'),document.createTextNode('Seleccionar localidad'));
+    choose.on('click',()=>choosePersonNeighborhood(target,summary,person.location,locality,$(parent).closest('form').find('[name=postal_code]')));
+    const field = $('<div>').append($('<span>',{class:'block'}).text('Localidad y colonia'),target,locality,summary,choose);
+    parent.append(field[0]);
+    return field[0];
+}
+
+function choosePersonNeighborhood(target, summary, current, localityTarget, postal) {
+    const dialog = $('<dialog>', {id:'person-neighborhood-dialog',class:'card p-5 w-full max-w-xl', 'aria-label':'Seleccionar localidad y colonia'});
     const form = $('<form>', {class:'ux-form-grid'});
-    dialog.append($('<h6>', {class:'card-title mb-4'}).text('Seleccionar colonia'),form);
+    dialog.append($('<h6>', {class:'card-title mb-4'}).text('Seleccionar localidad y colonia'),form);
     const fields = ['Estado','Municipio','Localidad','Colonia'].map(label => {
-        const select = $('<select>', {class:'form-input', 'aria-label':label,required:true,disabled:true});
+        const select = $('<select>', {class:'form-input', 'aria-label':label,required:label!=='Colonia',disabled:true});
         form.append($('<label>').text(label).append(select)); return select;
     });
     const [state, municipality, locality, neighborhood] = fields;
-    const confirm = $('<button>', {type:'submit',class:'btn bg-primary text-white',disabled:true}).text('Usar esta colonia');
+    const confirm = $('<button>', {type:'submit',class:'btn bg-primary text-white',disabled:true}).text('Usar esta ubicación');
     const cancel = $('<button>', {type:'button',class:'btn'}).text('Cancelar').on('click',()=>dialog[0].close());
     const status = $('<p>', {class:'ux-full ux-help',role:'status'});
-    form.append(status,$('<div>', {class:'ux-actions ux-full'}).append(confirm,cancel));
-    $('body').append(dialog); dialog[0].showModal();
+    const clear = $('<button>',{type:'button',class:'btn'}).text('Quitar selección').on('click',()=>{
+        target.val('').removeData('location'); localityTarget.val(''); summary.text('Sin localidad'); dialog[0].close();
+    });
+    const postalChoices = $('<select>',{class:'form-input','aria-label':'Códigos postales del catálogo'});
+    const usePostal = $('<button>',{type:'button',class:'btn btn-sm'}).text('Usar código postal').on('click',()=>{
+        if (postal.length && !postal.val() && postalChoices.val()) postal.val(postalChoices.val());
+        updateChoice();
+    });
+    const postalOptions = $('<div>',{class:'ux-actions ux-full',hidden:true}).append(postalChoices,usePostal);
+    form.append(status,postalOptions,$('<div>', {class:'ux-actions ux-modal-footer ux-full'}).append(clear,cancel,confirm));
+    $('body').append(dialog);
+    dialog[0].showModal();
     const requests = new Map(); let changed = false;
+    function updateChoice() {
+        confirm.prop('disabled',!locality.val());
+        postalOptions.prop('hidden',!postal.length || !!postal.val() || postalChoices[0].options.length<2);
+        usePostal.prop('disabled',!postalChoices.val());
+    }
     function clearFrom(index) {
+        postalChoices.empty().append($('<option>',{value:'',text:'Código postal del catálogo'}));
         for (let i=index;i<fields.length;i++) {
             requests.get(i)?.abort(); requests.delete(i);
-            fields[i].empty().append($('<option>', {value:'',text:'Selecciona'})).prop('disabled',true);
+            fields[i].empty().append($('<option>', {value:'',text:i===3?'Sin colonia':'Selecciona'})).prop('disabled',true);
         }
-        confirm.prop('disabled',true);
+        updateChoice();
     }
     function options(index,path,key,label,selected) {
         clearFrom(index); status.text('Cargando opciones…');
@@ -251,21 +285,30 @@ function choosePersonNeighborhood(target, summary, current) {
         return request.then(response => {
             if (!dialog[0].open || requests.get(index)!==request) return false;
             const rows = response.data[key];
-            rows.forEach(item => fields[index].append($('<option>', {value:item.id,text:item[label] + (item.codigo_postal ? ` · CP ${item.codigo_postal}` : '')})));
+            rows.forEach(item => fields[index].append($('<option>', {value:item.id,text:item[label] + (index===3 && item.codigo_postal ? ` · CP ${item.codigo_postal}` : ''),'data-postal':index===3 ? item.codigo_postal : null})));
             fields[index].prop('disabled',!rows.length);
             if (selected) fields[index].val(String(selected));
-            status.text(rows.length ? '' : 'No hay opciones registradas para esta selección.');
-            confirm.prop('disabled',!neighborhood.val()); return true;
+            if (index===3) {
+                for (const code of response.data.postal_codes || []) postalChoices.append($('<option>',{value:code,text:code}));
+            }
+            status.text(rows.length ? '' : (index===3 ? 'Puedes usar la localidad sin seleccionar una colonia.' : 'No hay opciones registradas para esta selección.'));
+            updateChoice(); return true;
         },xhr => { if (xhr.statusText!=='abort' && dialog[0].open) { status.text('No fue posible cargar las opciones. Vuelve a seleccionar o abre el selector de nuevo.'); identityError(xhr); } return false; });
     }
     state.on('change',()=>{changed=true;clearFrom(1);if(state.val())options(1,`states/${state.val()}/municipalities`,'municipalities','municipio');});
     municipality.on('change',()=>{changed=true;clearFrom(2);if(municipality.val())options(2,`municipalities/${municipality.val()}/localities`,'localities','localidad');});
     locality.on('change',()=>{changed=true;clearFrom(3);if(locality.val())options(3,`localities/${locality.val()}/neighborhoods`,'neighborhoods','colonia');});
-    neighborhood.on('change',()=>confirm.prop('disabled',!neighborhood.val()));
+    neighborhood.on('change',()=>{
+        const suggestion = neighborhood.find(':selected').attr('data-postal');
+        if (suggestion) postalChoices.val(suggestion);
+        updateChoice();
+    });
+    postalChoices.on('change',updateChoice);
     form.on('submit',event=>{
-        event.preventDefault(); if (!neighborhood.val() || confirm.prop('disabled')) return;
-        target.empty().append($('<option>', {value:neighborhood.val(),text:neighborhood.find(':selected').text(),selected:true}));
-        summary.text(`${neighborhood.find(':selected').text()} · ${municipality.find(':selected').text()}, ${state.find(':selected').text()}`);
+        event.preventDefault(); if (!locality.val() || confirm.prop('disabled')) return;
+        target.val(neighborhood.val() || '');
+        localityTarget.val(locality.val());
+        summary.text([neighborhood.val() && neighborhood.find(':selected').text(),locality.find(':selected').text(),municipality.find(':selected').text(),state.find(':selected').text()].filter(Boolean).join(' · '));
         current = {state:state.val(),municipality:municipality.val(),locality:locality.val()};
         target.data('location',current); dialog[0].close();
     });
@@ -290,6 +333,7 @@ function InitializePersonIdentity(onSaved = () => {}) {
         if (personRequestFromOpenDialog) personRequestVersion++;
         detailMapCleanup?.();
         detailMapCleanup = null;
+        detailPhoto?.destroy(); detailPhoto = null;
         selectedPerson = personRecord = null;
         personEditable = personEditOnly = false;
         if (personEditOrigin?.isConnected) personEditOrigin.focus({preventScroll:true});

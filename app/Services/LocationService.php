@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Repositories\LocationRepository;
 use InvalidArgumentException;
-use RuntimeException;
 
 class LocationService
 {
@@ -66,6 +65,11 @@ class LocationService
         return $this->repository->findNeighborhoods($localityId, $search);
     }
 
+    public function getPostalCodes(int $locality): array
+    {
+        return $this->repository->postalCodes($locality);
+    }
+
     public function createState(array $data): int
     {
         $name = $this->normalizeRequiredText($data['nombre'] ?? null, 'El nombre del estado es obligatorio.');
@@ -101,7 +105,7 @@ class LocationService
     {
         $municipalityId = isset($data['municipality_id']) ? (int) $data['municipality_id'] : 0;
         $code = $this->normalizeOptionalText($data['codigo'] ?? null);
-        $name = $this->normalizeRequiredText($data['nombre'] ?? null, 'El nombre de la colonia es obligatorio.');
+        $name = $this->normalizeRequiredText($data['nombre'] ?? null, 'El nombre de la localidad es obligatorio.');
 
         $this->validatePositiveId($municipalityId, 'El municipio es obligatorio.');
 
@@ -110,7 +114,7 @@ class LocationService
         }
 
         if ($this->repository->localityExistsByName($municipalityId, $name)) {
-            throw new InvalidArgumentException('Ya existe una colonia con ese nombre para el municipio indicado.');
+            throw new InvalidArgumentException('Ya existe una localidad con ese nombre para el municipio indicado.');
         }
 
         return $this->repository->insertLocality([

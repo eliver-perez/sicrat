@@ -235,4 +235,17 @@ class LocationRepository
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
+    public function postalCodes(int $locality): array
+    {
+        $statement = $this->db->prepare("SELECT codigo_postal FROM (
+            SELECT codigo_postal FROM codigos_postales WHERE localidad=?
+            UNION SELECT codigo_postal FROM localidades WHERE id=?
+            UNION SELECT codigo_postal FROM colonias WHERE localidad=?
+        ) cp WHERE codigo_postal IS NOT NULL ORDER BY codigo_postal LIMIT 50");
+        $statement->execute([$locality,$locality,$locality]);
+        return array_values(array_filter(
+            $statement->fetchAll(PDO::FETCH_COLUMN),
+            static fn ($code) => preg_match('/^[0-9]{5}$/D',$code)
+        ));
+    }
 }

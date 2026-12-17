@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -55,7 +56,7 @@ class ExpenseService extends BaseService
 		if($beneficiary===null && $supplier==='') throw new \InvalidArgumentException('Indica proveedor o beneficiario.');
 		$kind=$data['tipo'] ?? 'ordinario';
 		if(!in_array($kind,['ordinario','compra','apoyo','viatico','reembolso'],true)) throw new \InvalidArgumentException('Tipo de gasto inválido.');
-		$fields=['categoria'=>$category,'concepto'=>Values::text($data['concepto'] ?? null,180),'descripcion'=>Values::text($data['descripcion'] ?? '',4000,true),'beneficiario'=>$beneficiary,'proveedor'=>$supplier,'monto'=>Amount::format($amount),'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d')),'presupuesto'=>$this->reference('presupuestos',$data['presupuesto'] ?? null,$ctx['organizacion']),'tipo'=>$kind,'distribucion'=>$data['distribucion'] ?? 'montos','referencia'=>Values::text($data['referencia'] ?? '',120,true),...$this->context->related($data,$ctx['proceso'],$ctx['organizacion'])];
+		$fields=['categoria'=>$category,'concepto'=>Values::text($data['concepto'] ?? null,180),'descripcion'=>Values::text($data['descripcion'] ?? '',4000,true),'beneficiario'=>$beneficiary,'proveedor'=>$supplier,'monto'=>Amount::format($amount),'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? OperationalTime::today()),'presupuesto'=>$this->reference('presupuestos',$data['presupuesto'] ?? null,$ctx['organizacion']),'tipo'=>$kind,'distribucion'=>$data['distribucion'] ?? 'montos','referencia'=>Values::text($data['referencia'] ?? '',120,true),...$this->context->related($data,$ctx['proceso'],$ctx['organizacion'])];
 		$elections=Allocation::resolve($this->context,$data,$amount,$ctx['organizacion'],$ctx['proceso'],$permission);
 		if($beneficiary!==null) foreach($elections as $election) $this->context->person($beneficiary,$permission,(int) $election['proceso'],$ctx['organizacion']);
 		return [$fields,$elections];
@@ -214,10 +215,12 @@ class ExpenseService extends BaseService
 			if(!in_array($row['estado'],['aprobado','parcial'],true) || $row['autorizacion']===null) throw new HttpError('El gasto necesita autorización vigente antes de pagarse.',409);
 			if($amount>Amount::signed($this->balance((int) $row['id'])['saldo'])) throw new HttpError('El pago excede el saldo pendiente.',409);
 			if($advance!==null) (new AdvanceService($this->repository))->assertJustification($advance,$row,$amount);
-			$payment=$this->repository->create('pagos',[...$this->document(['organizacion'=>$row['organizacion'],'proceso'=>$row['proceso'],'creado_por'=>$this->context->actor()],'aplicado'),'gasto'=>$row['id'],'cuenta'=>$account,'metodo'=>$method,'anticipo'=>$advance,'monto'=>Amount::format($amount),'idempotencia'=>$key,'referencia'=>Values::text($data['referencia'] ?? '',120,true),'motivo'=>Values::text($data['motivo'] ?? ($advance===null ? 'Pago de gasto autorizado' : 'Comprobación de anticipo'),500),'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d'))]);
+			$payment=$this->repository->create('pagos',[...$this->document(['organizacion'=>$row['organizacion'],'proceso'=>$row['proceso'],'creado_por'=>$this->context->actor()],'aplicado'),'gasto'=>$row['id'],'cuenta'=>$account,'metodo'=>$method,'anticipo'=>$advance,'monto'=>Amount::format($amount),'idempotencia'=>$key,'referencia'=>Values::text($data['referencia'] ?? '',120,true),'motivo'=>Values::text($data['motivo'] ?? ($advance===null ? 'Pago de gasto autorizado' : 'Comprobación de anticipo'),500),'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? OperationalTime::today())]);
 			if($advance===null) (new TreasuryService($this->repository))->cash($payment,'pago',(int) $payment['id'],$account,-1,$amount,$payment['fecha_operacion']);
 			$this->refresh((int) $row['id']);
-			$this->context->history('pagos',$payment,'pagar',$payment['motivo'],null,['monto'=>$payment['monto'],'gasto'=>$row['folio'],'anticipo'=>$advance]);
+			$this->context->history('pagos',$payment,'pagar',$payment['motivo'],null,
+				['monto'=>$payment['monto'],'gasto'=>$row['folio'],'anticipo'=>$advance,'fecha_operacion'=>$payment['fecha_operacion']],
+				instant:$payment['fecha_utc']);
 			return Context::present($payment);
 		});
 	}
@@ -233,10 +236,12 @@ class ExpenseService extends BaseService
 				$advance=$this->context->record('anticipos',(int) $payment['anticipo'],'finanzas.anticipos.comprobar',true);
 				if((new AdvanceService($this->repository))->returned((int) $advance['id'])>0) throw new HttpError('El anticipo tiene devoluciones; registra una corrección separada.',409);
 			}
-			$reverse=$this->repository->create('pagos',[...$this->document(['organizacion'=>$payment['organizacion'],'proceso'=>$payment['proceso'],'creado_por'=>$this->context->actor()],'aplicado'),'gasto'=>$row['id'],'cuenta'=>$payment['cuenta'],'metodo'=>$payment['metodo'],'anticipo'=>$payment['anticipo'],'monto'=>$payment['monto'],'signo'=>-1,'reversa_de'=>$payment['id'],'idempotencia'=>'reversa:'.$uuid,'motivo'=>$reason,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d'))]);
+			$reverse=$this->repository->create('pagos',[...$this->document(['organizacion'=>$payment['organizacion'],'proceso'=>$payment['proceso'],'creado_por'=>$this->context->actor()],'aplicado'),'gasto'=>$row['id'],'cuenta'=>$payment['cuenta'],'metodo'=>$payment['metodo'],'anticipo'=>$payment['anticipo'],'monto'=>$payment['monto'],'signo'=>-1,'reversa_de'=>$payment['id'],'idempotencia'=>'reversa:'.$uuid,'motivo'=>$reason,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? OperationalTime::today())]);
 			if($payment['cuenta']!==null) (new TreasuryService($this->repository))->cash($reverse,'pago_reversa',(int) $reverse['id'],(int) $payment['cuenta'],1,Amount::parse($payment['monto']),$reverse['fecha_operacion']);
 			$this->refresh((int) $row['id']);
-			$this->context->history('pagos',$reverse,'revertir',$reason,null,['monto'=>$reverse['monto'],'pago'=>$payment['folio']]);
+			$this->context->history('pagos',$reverse,'revertir',$reason,null,
+				['monto'=>$reverse['monto'],'pago'=>$payment['folio'],'fecha_operacion'=>$reverse['fecha_operacion']],
+				instant:$reverse['fecha_utc']);
 			return Context::present($reverse);
 		});
 	}

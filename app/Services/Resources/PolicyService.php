@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -129,18 +131,22 @@ class PolicyService extends BaseService
 		$snapshot=['politica'=>$policy ? Values::uuidText($policy['uuid']) : null,'version_politica'=>$policy['version'] ?? null,'configuracion'=>$config,'importe'=>Amount::format($amount),'revision'=>(int) $row['version']+1,'solicitante'=>(int) $row['creado_por']];
 		if($config['modo']!=='sin_aprobacion') $snapshot=[...$snapshot,...$this->approvers($config,$entity,$row,$amount)];
 		$state=$config['modo']==='sin_aprobacion' ? 'aprobado' : 'validacion';
+		$instant=OperationalTime::now();
 		$fields=['estado'=>$state,'autorizacion'=>Values::json($snapshot),'aprobacion'=>null];
-		if($entity==='gastos') $fields['autorizado_en']=$state==='aprobado' ? date('Y-m-d H:i:s') : null;
+		if($entity==='gastos') {
+			$fields['autorizado_utc']=$state==='aprobado' ? $instant : null;
+			$fields['autorizado_en']=OperationalTime::local($fields['autorizado_utc']);
+		}
 		$this->repository->update($entity,(int) $row['id'],$fields);
 		$row=$this->repository->raw($entity,(int) $row['id']);
 		if($state==='validacion') {
-			$uuid=(new ApprovalService($this->repository))->create((int) $row['organizacion'],$process,Catalog::entity($entity)['table'],(int) $row['id'],(int) $row['creado_por'],$snapshot['aprobadores'],$snapshot,['operacion'=>'Autorización financiera','folio'=>$row['folio']]);
+			$uuid=(new ApprovalService($this->repository))->create((int) $row['organizacion'],$process,Catalog::entity($entity)['table'],(int) $row['id'],(int) $row['creado_por'],$snapshot['aprobadores'],$snapshot,['operacion'=>'Autorización financiera','folio'=>$row['folio']],instant:$instant);
 			$id=$this->repository->one('SELECT id FROM aprobaciones WHERE uuid=?',[Values::binary($uuid)])['id'];
 			$table=Catalog::entity($entity)['table'];
 			$this->repository->execute("UPDATE $table SET aprobacion=? WHERE id=?",[$id,$row['id']]);
 			foreach(array_unique($snapshot['aprobadores']) as $recipient) (new Alerts($this->repository))->notify($recipient,$row,'Autorización financiera pendiente','Revisa la solicitud asignada en Servicios y notificaciones.','aprobacion:'.$uuid.':'.$recipient);
 		}
-		$this->context->history($entity,$row,$state==='aprobado' ? 'autorizar_sin_revision' : 'solicitar_autorizacion','',null,$snapshot);
+		$this->context->history($entity,$row,$state==='aprobado' ? 'autorizar_sin_revision' : 'solicitar_autorizacion','',null,$snapshot,instant:$instant);
 		return $this->repository->raw($entity,(int) $row['id']);
 	}
 
@@ -157,9 +163,13 @@ class PolicyService extends BaseService
 			$this->context->record($entity,(int) $row['id'],self::approverPermission($entity,$row),true,$actor);
 		}
 		$fields=['estado'=>$state==='aprobada' ? 'aprobado' : 'correccion'];
-		if($entity==='gastos') $fields['autorizado_en']=$state==='aprobada' ? date('Y-m-d H:i:s') : null;
+		$instant=$approval['resuelta_utc'] ?? OperationalTime::now();
+		if($entity==='gastos') {
+			$fields['autorizado_utc']=$state==='aprobada' ? $instant : null;
+			$fields['autorizado_en']=OperationalTime::local($fields['autorizado_utc']);
+		}
 		$this->repository->update($entity,(int) $row['id'],$fields);
-		$this->context->history($entity,$row,'resolver_autorizacion','',null,['estado'=>$fields['estado']],$actor);
+		$this->context->history($entity,$row,'resolver_autorizacion','',null,['estado'=>$fields['estado']],$actor,$instant);
 		(new Alerts($this->repository))->notify((int) $row['creado_por'],$row,'Autorización financiera resuelta','Consulta el resultado de la autorización.','resultado:'.$approval['id']);
 		if($entity==='gastos') (new ExpenseService($this->repository))->refresh((int) $row['id']);
 	}

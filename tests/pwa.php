@@ -78,4 +78,4 @@ file_put_contents($temporaryDirectory . '/pwa.json', json_encode([
 ], JSON_THROW_ON_ERROR));
 echo 'PWA HTTP: ' . ($checks - $pwaStart) . " comprobaciones.\n";
 
-require __DIR__ . '/mobile-context.php';
+if (!$releaseUpgrade) require __DIR__ . '/mobile-context.php';

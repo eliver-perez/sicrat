@@ -25,7 +25,12 @@
     window.fetch=async function(input,init){
         const response=await originalFetch.call(this,input,init);
         const url=new URL(typeof input==='string'||input instanceof URL?input:input.url,location.href);
-        if(url.origin===location.origin && url.pathname.startsWith('/api/') && url.pathname!=='/api/auth/login' && response.status===401)expired();
+        if(url.origin===location.origin && url.pathname.startsWith('/api/') && url.pathname!=='/api/auth/login') {
+            if(response.status===401)expired();
+            if(response.status===403 && response.headers.get('X-Sicrat-CSRF')==='invalid') {
+                window.dispatchEvent(new Event('sicrat:csrf-invalid'));
+            }
+        }
         return response;
     };
 })();

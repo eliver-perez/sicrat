@@ -10,6 +10,7 @@ use App\Auth\Authorization;
 use App\Repositories\OrganizationsRepository;
 use App\Repositories\SettingsRepository;
 use App\Services\SettingsService;
+use App\Services\Operations\OperationalTime;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -40,7 +41,9 @@ class OrganizationsService extends Service
                         'email'                     => $d['email'] ?? '',
                         'active'                    => $d['activo'],
                         'registered_by'             => $d['registro'],
-                        'registered_date'           => $d['f_registro'],
+                        'registered_date'           => OperationalTime::local($d['registro_utc'],$d['f_registro'],'d/m/Y h:i:s A'),
+                        'registered_at_utc'         => OperationalTime::iso($d['registro_utc']),
+                        'updated_at_utc'            => OperationalTime::iso($d['actualizacion_utc']),
                     ));
                 }
             }
@@ -66,6 +69,7 @@ class OrganizationsService extends Service
         $conn = $this->organizationsRepository->getConnection();
         $conn->beginTransaction();
         try {
+            $instant = OperationalTime::now();
             $organizationUuid = $this->generateUuidBinary();
             $organizationId = $this->organizationsRepository->insertOrganization([
                     'uuid'                          => $organizationUuid,
@@ -75,9 +79,9 @@ class OrganizationsService extends Service
                     'email'                         => $email,
                     'active'                        => $active,
                     'uid'                           => $uid
-                ]);
+                ], $instant);
 
-            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($conn)))->record($organizationId,null,'alta','organizaciones',$organizationId,null,['nombre'=>$organization,'activo'=>$active]);
+            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($conn)))->record($organizationId,null,'alta','organizaciones',$organizationId,null,['nombre'=>$organization,'activo'=>$active],instant:$instant);
             $conn->commit();
 
             return [
@@ -120,7 +124,9 @@ class OrganizationsService extends Service
                     'end_date'                  => $d['f_fin'] ?? '',
                     'status'                    => $d['estatus'] ?? '',
                     'registered_by'             => $d['registro'],
-                    'registered_date'           => $d['f_registro'],
+                    'registered_date'           => OperationalTime::local($d['registro_utc'],$d['f_registro'],'d/m/Y h:i:s A'),
+                    'registered_at_utc'         => OperationalTime::iso($d['registro_utc']),
+                    'updated_at_utc'            => OperationalTime::iso($d['actualizacion_utc']),
                 ));
             }
 
@@ -132,7 +138,9 @@ class OrganizationsService extends Service
                 'email'                     => $organizationData['email'] ?? '',
                 'active'                    => $organizationData['activo'] ?? '',
                 'registered_by'             => $organizationData['registro'],
-                'registered_date'           => $organizationData['f_registro'],
+                'registered_date'           => OperationalTime::local($organizationData['registro_utc'],$organizationData['f_registro'],'d/m/Y h:i:s A'),
+                'registered_at_utc'         => OperationalTime::iso($organizationData['registro_utc']),
+                'updated_at_utc'            => OperationalTime::iso($organizationData['actualizacion_utc']),
                 'processes'                 => array_slice($processes, 0, 25),
                 'processes_pagination'       => Pagination::response($processes, 25, 0)
             ];
@@ -166,7 +174,9 @@ class OrganizationsService extends Service
                     'end_date'                  => $d['f_fin'] ?? '',
                     'status'                    => $d['estatus'] ?? '',
                     'registered_by'             => $d['registro'],
-                    'registered_date'           => $d['f_registro'],
+                    'registered_date'           => OperationalTime::local($d['registro_utc'],$d['f_registro'],'d/m/Y h:i:s A'),
+                    'registered_at_utc'         => OperationalTime::iso($d['registro_utc']),
+                    'updated_at_utc'            => OperationalTime::iso($d['actualizacion_utc']),
                 ));
             }
 

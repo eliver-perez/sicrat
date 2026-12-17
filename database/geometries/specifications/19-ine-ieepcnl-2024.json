@@ -1,0 +1,175 @@
+{
+  "source": "INE",
+  "state": "19",
+  "version": "ieepcnl-pe-2023-2024",
+  "cutoff": null,
+  "catalog_cutoff": "2023-11-30",
+  "downloaded": "2026-12-15",
+  "historical_only": true,
+  "process": "Proceso Electoral 2023-2024",
+  "process_evidence": "https://www.ieepcnl.mx/info/geografia/",
+  "attribution": "Cartografía Electoral 2024 publicada por IEEPCNL",
+  "reference": "https://www.ieepcnl.mx/info/geografia/",
+  "originals": {
+    "ieepcnl-2024.zip": "https://www.ieepcnl.mx/data/info/geografia/2024/CE_FORMATO_SHAPEFILE_2024.zip",
+    "ieepcnl-secciones-2024.xlsx": "https://www.ieepcnl.mx/data/info/geografia/2024/LISTADO%20DE%20SECCIONES%202024.xlsx",
+    "ieepcnl-municipios-2024.xlsx": "https://www.ieepcnl.mx/data/info/geografia/2024/LISTADO%20DE%20MUNICIPIOS%202024.xlsx"
+  },
+  "layers": {
+    "estado": {
+      "inputs": [
+        {
+          "file": "ieepcnl-2024.zip",
+          "member": "ENTIDAD.shp",
+          "key": "ENTIDAD",
+          "width": 2,
+          "encoding": "cp1252",
+          "state_field": "ENTIDAD",
+          "allow_repair": true,
+          "name": "NOMBRE"
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "ieepcnl-2024.zip",
+          "member": "ENTIDAD.DBF",
+          "key": "ENTIDAD",
+          "width": 2,
+          "encoding": "cp1252",
+          "state_field": "ENTIDAD",
+          "name": "NOMBRE"
+        }
+      ],
+      "tolerance": 0.00025
+    },
+    "municipio_electoral": {
+      "inputs": [
+        {
+          "file": "ieepcnl-2024.zip",
+          "member": "MUNICIPIO.shp",
+          "key": "MUNICIPIO",
+          "width": 3,
+          "encoding": "cp1252",
+          "state_field": "ENTIDAD",
+          "allow_repair": true,
+          "name": "NOMBRE"
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "ieepcnl-municipios-2024.xlsx",
+          "sheet": "MUNICIPIO",
+          "key": "MUNICIPIO",
+          "width": 3,
+          "header": 7,
+          "name": "NOMBRE"
+        }
+      ]
+    },
+    "distrito_federal": {
+      "inputs": [
+        {
+          "file": "ieepcnl-2024.zip",
+          "member": "DISTRITO_FEDERAL.shp",
+          "key": "DISTRITO",
+          "width": 2,
+          "encoding": "cp1252",
+          "state_field": "ENTIDAD",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "ieepcnl-2024.zip",
+          "member": "DISTRITO_FEDERAL.DBF",
+          "key": "DISTRITO",
+          "width": 2,
+          "encoding": "cp1252",
+          "state_field": "ENTIDAD"
+        }
+      ]
+    },
+    "distrito_local": {
+      "inputs": [
+        {
+          "file": "ieepcnl-2024.zip",
+          "member": "DISTRITO_LOCAL.shp",
+          "key": "DISTRITO_L",
+          "width": 2,
+          "encoding": "cp1252",
+          "state_field": "ENTIDAD",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "ieepcnl-secciones-2024.xlsx",
+          "sheet": "pdln19_edmslm_dtoloc_30112023",
+          "key": "DISTRITO LOCAL",
+          "width": 2,
+          "header": 7,
+          "distinct": true,
+          "state_field": "ENTIDAD"
+        }
+      ]
+    },
+    "seccion": {
+      "inputs": [
+        {
+          "file": "ieepcnl-2024.zip",
+          "member": "SECCION.shp",
+          "key": "SECCION",
+          "width": 4,
+          "encoding": "cp1252",
+          "state_field": "ENTIDAD",
+          "allow_repair": true,
+          "relations": {
+            "municipio_electoral": [
+              [
+                "MUNICIPIO",
+                3
+              ]
+            ],
+            "distrito_local": [
+              [
+                "DISTRITO_L",
+                2
+              ]
+            ],
+            "distrito_federal": [
+              [
+                "DISTRITO",
+                2
+              ]
+            ]
+          }
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "ieepcnl-secciones-2024.xlsx",
+          "sheet": "pdln19_edmslm_dtoloc_30112023",
+          "key": "SECCIÓN",
+          "width": 4,
+          "header": 7,
+          "state_field": "ENTIDAD",
+          "relations": {
+            "distrito_local": [
+              [
+                "DISTRITO LOCAL",
+                2
+              ]
+            ],
+            "municipio_electoral": [
+              [
+                "MUNICIPIO",
+                3
+              ]
+            ]
+          }
+        }
+      ],
+      "tolerance": 5e-05
+    }
+  }
+}

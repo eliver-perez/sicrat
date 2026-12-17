@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Auth\Authorization;
 use App\Core\Auth;
 use App\Core\HttpError;
@@ -25,7 +27,7 @@ class PersonIdentityService extends Service
     ];
     public const ADDRESS_FIELDS = ['street' => ['calle',150], 'exterior_number' => ['numero_exterior',20],
         'interior_number' => ['numero_interior',20], 'postal_code' => ['codigo_postal',10], 'references' => ['referencias',255],
-        'neighborhood' => ['colonia',10], 'latitude' => ['latitud',12], 'longitude' => ['longitud',12]];
+        'locality' => ['localidad',10], 'neighborhood' => ['colonia',10], 'latitude' => ['latitud',12], 'longitude' => ['longitud',12]];
 
     public function __construct(private PersonIdentityRepository $repository, private PersonCode $codes = new PersonCode()) {}
 
@@ -63,7 +65,7 @@ class PersonIdentityService extends Service
         return $fields;
     }
 
-    private function addressFields(array $data): array
+    public function addressFields(array $data): array
     {
         $fields = [];
         foreach (self::ADDRESS_FIELDS as $key => [$column,$length]) {
@@ -73,9 +75,8 @@ class PersonIdentityService extends Service
             $value = $value === null ? null : trim((string) $value);
             if ($value !== null && (!mb_check_encoding($value, 'UTF-8') || str_contains($value, "\0") || mb_strlen($value) > $length)) throw new InvalidArgumentException('El domicilio supera la longitud permitida.');
             $value = $value === '' ? null : $value;
-            if ($key === 'neighborhood' && $value !== null) {
-                $value = $this->normalizeRequiredInt($value, 'Selecciona una colonia válida.');
-                if (!$this->repository->neighborhoodExists($value)) throw new InvalidArgumentException('La colonia no existe.');
+            if (in_array($key, ['locality','neighborhood'], true) && $value !== null) {
+                $value = $this->normalizeRequiredInt($value, 'Selecciona una localidad o colonia válida.');
             }
             if (in_array($key, ['latitude', 'longitude'], true) && $value !== null) {
                 $bound = $key === 'latitude' ? 90 : 180;
@@ -83,6 +84,49 @@ class PersonIdentityService extends Service
                 $value = number_format((float) $value, 7, '.', '');
             }
             $fields[$column] = $value;
+        }
+        return $fields;
+    }
+
+    public function addressChanges(array $fields, ?array $previous = null, mixed $source = null,?string $instant=null): array
+    {
+        $oldNeighborhood = $previous['colonia'] ?? null;
+        $oldLocality = $previous['localidad'] ?? ($oldNeighborhood ? $this->repository->neighborhoodLocality((int) $oldNeighborhood) : null);
+        $locality = array_key_exists('localidad', $fields) ? $fields['localidad'] : $oldLocality;
+        $neighborhood = array_key_exists('colonia', $fields) ? $fields['colonia'] : $oldNeighborhood;
+        if (isset($fields['colonia']) || ($neighborhood && array_key_exists('localidad', $fields))) {
+            $parent = $this->repository->neighborhoodLocality((int) $neighborhood);
+            if ($parent === null || (array_key_exists('localidad', $fields) && (int) $locality !== $parent)) {
+                throw new InvalidArgumentException('La colonia no pertenece a la localidad seleccionada.');
+            }
+            // Los clientes anteriores enviaban únicamente la colonia.
+            $locality = $fields['localidad'] = $parent;
+        }
+        if (isset($fields['localidad']) && !$this->repository->territory((int) $locality, null)) {
+            throw new InvalidArgumentException('La localidad seleccionada no existe.');
+        }
+
+        $current = [...($previous ?? []), ...$fields];
+        $changed = static fn ($key) => array_key_exists($key, $fields)
+            && (string) ($fields[$key] ?? '') !== (string) (($key === 'localidad' ? $oldLocality : ($previous[$key] ?? null)) ?? '');
+        if ($changed('codigo_postal') && isset($fields['codigo_postal']) && !preg_match('/^[0-9]{5}$/D',$fields['codigo_postal'])) {
+            throw new InvalidArgumentException('El código postal debe contener cinco dígitos.');
+        }
+        $latitude = $current['latitud'] ?? null;
+        $longitude = $current['longitud'] ?? null;
+        if ($changed('latitud') || $changed('longitud')) {
+            if (($latitude === null) !== ($longitude === null)) {
+                throw new InvalidArgumentException('Captura la latitud y longitud juntas.');
+            }
+            $fields['origen_coordenadas'] = $latitude === null ? null : ($source === 'gps' ? 'gps' : ($source === 'importacion' ? 'importacion' : 'manual'));
+            $obtained = $latitude === null ? null : ($instant ?? OperationalTime::now());
+            $fields['coordenadas_obtenidas_utc'] = $obtained;
+            $fields['coordenadas_obtenidas_en'] = OperationalTime::local($obtained);
+            $fields['coordenadas_revision'] = 0;
+        } elseif ($latitude !== null && $longitude !== null && array_filter(
+            ['calle','numero_exterior','colonia','localidad','codigo_postal'], $changed
+        )) {
+            $fields['coordenadas_revision'] = 1;
         }
         return $fields;
     }
@@ -120,19 +164,20 @@ class PersonIdentityService extends Service
                 return ['created' => false, 'requires_confirmation' => !$inspection['blocked'], ...$inspection];
             }
             $uuid = $this->generateUuidBinary();
+            $instant = OperationalTime::now();
             for ($attempt = 0; $attempt < 20; $attempt++) {
                 $code = $this->codes->generate();
                 try {
                     $id = $this->repository->insert([...$fields, 'uuid' => $uuid, 'codigo_persona' => $code,
-                        'organizacion' => $organization, 'registrado_por' => Auth::id()]);
+                        'organizacion' => $organization, 'registrado_por' => Auth::id()],$instant);
                     break;
                 } catch (PDOException $exception) {
                     if (($exception->errorInfo[1] ?? null) !== 1062 || !str_contains($exception->getMessage(), 'uq_personas_codigo') || $attempt === 19) throw $exception;
                 }
             }
-            if ($address !== [] && array_filter($address) !== []) $this->repository->saveAddress($id, $address);
+            if ($address !== [] && array_filter($address) !== []) $this->repository->saveAddress($id, $this->addressChanges($address, null, $data['coordinate_source'] ?? null,$instant),null,$instant);
             if ($ownsTransaction) $db->commit();
-            return ['created' => true, 'uuid' => $this->uuidBinaryToString($uuid), 'code' => $code];
+            return ['created' => true, 'uuid' => $this->uuidBinaryToString($uuid), 'code' => $code, 'record' => $id, 'organization' => $organization];
         } catch (\Throwable $exception) {
             if ($ownsTransaction && $db->inTransaction()) $db->rollBack();
             throw $exception;
@@ -145,18 +190,27 @@ class PersonIdentityService extends Service
         $person = $this->repository->person($this->uuidStringToBinary($uuid));
         (new \App\Repositories\ScopeRepository($this->repository->connection()))->assertPerson((int) $person['id'], 'personas.ver', Auth::processId());
         $data = ['id' => $uuid, 'code' => $person['codigo_persona'], 'organization' => $this->uuidBinaryToString($person['organizacion_uuid'])];
+        $data['registro_utc']=OperationalTime::iso($person['registro_utc']);
+        $data['actualizacion_utc']=OperationalTime::iso($person['actualizacion_utc']);
         foreach (self::FIELDS as $key => [$column]) $data[$key] = $key === 'section' ? ($person['seccion_uuid'] ? $this->uuidBinaryToString($person['seccion_uuid']) : null) : $person[$column];
         $address = $this->repository->address((int) $person['id']);
         foreach (self::ADDRESS_FIELDS as $key => [$column]) $data[$key] = $address[$column] ?? null;
-        if ($data['neighborhood']) {
-            $statement = $this->repository->connection()->prepare('SELECT c.colonia neighborhood,l.id locality,l.localidad,m.id municipality,m.municipio,e.id state,e.estado FROM colonias c JOIN localidades l ON l.id=c.localidad JOIN municipios m ON m.id=l.municipio JOIN estados e ON e.id=m.estado WHERE c.id=?');
-            $statement->execute([$data['neighborhood']]); $data['location'] = $statement->fetch(\PDO::FETCH_ASSOC) ?: null;
-        }
+        $data['locality'] ??= $data['neighborhood'] ? $this->repository->neighborhoodLocality((int) $data['neighborhood']) : null;
+        $data['location'] = $data['locality'] ? $this->repository->territory((int) $data['locality'], $data['neighborhood'] === null ? null : (int) $data['neighborhood']) : null;
+        $data['coordinates_origin'] = $data['latitude'] !== null && $data['longitude'] !== null ? ($address['origen_coordenadas'] ?? 'historica') : null;
+        $coordinatesUtc = $address['coordenadas_obtenidas_utc'] ?? null;
+        $data['coordinates_obtained_at'] = OperationalTime::local($coordinatesUtc,$address['coordenadas_obtenidas_en'] ?? null);
+        $data['coordinates_obtained_at_utc'] = OperationalTime::iso($coordinatesUtc);
+        $data['address_updated_at_utc'] = OperationalTime::iso($address['actualizacion_utc'] ?? null);
+        $data['coordinates_need_review'] = (bool) ($address['coordenadas_revision'] ?? false);
+        $data['photo'] = (new PersonPhotoService(new \App\Repositories\CommonRepository($this->repository->connection())))->reference((int) $person['id']);
         $data['section_name'] = $person['seccion_numero'] === null ? null : str_pad((string)$person['seccion_numero'],4,'0',STR_PAD_LEFT);
         $data['gender_name'] = $person['genero_nombre'];
         $data['structure'] = (new StructureService(new \App\Repositories\StructureRepository($this->repository->connection())))->personContext((int)$person['id']);
         $data['editable']=$this->personAction((int)$person['id'],'personas.editar',Auth::processId());
-        $data['participations'] = array_map(fn ($row) => ['id' => $this->uuidBinaryToString($row['uuid']), 'process' => $row['proceso'], 'active' => (int) $row['activo'], 'process_active' => (int) $row['estatus'], 'can_participate'=>$this->personAction((int)$person['id'],'personas.participar',(int)$row['id'])], $this->repository->participations((int) $person['id']));
+        $data['participations'] = array_map(fn ($row) => ['id' => $this->uuidBinaryToString($row['uuid']), 'process' => $row['proceso'], 'active' => (int) $row['activo'], 'process_active' => (int) $row['estatus'],
+            'registro_utc'=>OperationalTime::iso($row['registro_utc']),'actualizacion_utc'=>OperationalTime::iso($row['actualizacion_utc']),
+            'can_participate'=>$this->personAction((int)$person['id'],'personas.participar',(int)$row['id'])], $this->repository->participations((int) $person['id']));
         $data['participation_choices']=[];
         $context=new ElectoralContextRepository($this->repository->connection());
         for($offset=0;;$offset+=100){$choices=$context->available(100,$offset);foreach($choices as $row)if((int)$row['organizacion']===(int)$person['organizacion'] && $this->personAction((int)$person['id'],'personas.participar',(int)$row['id']))$data['participation_choices'][]=['id'=>$this->uuidBinaryToString($row['uuid']),'process'=>$row['proceso']];if(count($choices)<100)break;}
@@ -183,9 +237,9 @@ class PersonIdentityService extends Service
             $this->repository->policy((int) $person['organizacion'], true);
             // Relee después del bloqueo: completar nunca pisa cambios de otro escritor concurrente.
             $person = $this->repository->person($this->uuidStringToBinary($uuid), true);
+            $previousAddress = $address === [] ? null : $this->repository->address((int) $person['id'], true);
             if ($missingOnly) {
                 $fields = array_filter($fields, fn ($value, $column) => ($person[$column] === null || $person[$column] === '') && $value !== null, ARRAY_FILTER_USE_BOTH);
-                $previousAddress = $this->repository->address((int) $person['id'], true);
                 $address = array_filter($address, fn ($value, $column) => (!isset($previousAddress[$column]) || $previousAddress[$column] === '') && $value !== null, ARRAY_FILTER_USE_BOTH);
             }
             // Identificadores históricos repetidos pueden conservarse; cada cambio se valida por separado.
@@ -198,8 +252,9 @@ class PersonIdentityService extends Service
                 }
             }
             $inspection = $this->inspect((int) $person['organizacion'], [...$person, ...$fields], false, (int) $person['id']);
-            $this->repository->update((int) $person['id'], $fields);
-            if ($address !== []) $this->repository->saveAddress((int) $person['id'], $address);
+            $instant = OperationalTime::now();
+            $this->repository->update((int) $person['id'], $fields,$instant);
+            if ($address !== []) $this->repository->saveAddress((int) $person['id'], $this->addressChanges($address, $previousAddress, $data['coordinate_source'] ?? null,$instant),$previousAddress,$instant);
             if ($ownsTransaction) $db->commit();
             return ['id' => $uuid, 'changed' => $fields !== [] || $address !== [], 'identity_warnings' => $inspection['matches']];
         } catch (\Throwable $exception) {

@@ -9,6 +9,7 @@ function InitializeValues(url) {
 	const visual = window.SicratUI;
 	const loaded = new Set();
 	let context = {};
+	let approvalRequest = 0;
 	const node = id => document.getElementById(id);
 	const text = (tag, value) => { const element = document.createElement(tag); element.textContent = value == null ? '' : String(value); return element; };
 	const notice = value => shared.message(value,/exportación|en cola|programad|puesta en cola/i.test(value) ? 'info' : 'success');
@@ -132,11 +133,44 @@ function InitializeValues(url) {
 				detail.append(summary,content); cell.append(detail);
 			}
 			if (name === 'files') cell.append(linkAction(applicationBase+'/media/'+row.uuid,'Abrir archivo','eye'));
-			if (name === 'approvals') cell.append(action('Consultar', async () => { const detail = await api.request('/api/approvals/' + row.uuid); visual.details(node('approval-detail'), {estado:visual.label(detail.estado),tipo:visual.label(detail.entidad),solicitante:row.solicitante_nombre,fecha:detail.fecha,pasos:detail.steps.map(step => ({paso:step.orden,estado:visual.label(step.estado),motivo:step.motivo,fecha:step.fecha}))}); const pending = detail.steps.find(step => step.estado === 'pendiente'); Array.from(node('approval-form').querySelectorAll('button[name=decision]')).forEach(button => button.disabled = detail.estado !== 'pendiente' || !(context.is_superadmin || (context.rights.includes('aprobaciones.resolver') && Number(pending?.aprobador) === Number(context.id)))); node('approval-form').elements.uuid.value = row.uuid; node('approval-dialog').showModal(); },'eye'));
+			if (name === 'approvals') cell.append(action('Consultar', async () => {
+				const ticket = ++approvalRequest;
+				const detail = await api.request('/api/approvals/'+row.uuid);
+				if (ticket !== approvalRequest || !cell.isConnected) return;
+				const target = node('approval-detail');
+				visual.details(target, {
+					estado: detail.estado === 'pendiente' && !detail.can_resolve ? 'Plazo vencido' : visual.label(detail.estado),
+					tipo: visual.label(detail.entidad), solicitante: row.solicitante_nombre,
+					solicitada: detail.fecha,
+					'fecha límite': detail.vence_en,
+					resuelta: detail.resuelta_en
+				});
+				const steps = document.createElement('details');
+				visual.accordion(steps,'Pasos de aprobación','list-checks');
+				for (const step of detail.steps) {
+					const item = document.createElement('div');
+					visual.details(item,{paso:step.orden,estado:visual.label(step.estado),motivo:step.motivo,fecha:step.fecha});
+					steps.append(item);
+				}
+				target.append(steps);
+				const pending = detail.steps.find(step => step.estado === 'pendiente');
+				const form = node('approval-form');
+				form.reset();
+				form.elements.uuid.value = row.uuid;
+				const canDecide = detail.can_resolve && (context.is_superadmin ||
+					(context.rights.includes('aprobaciones.resolver') && Number(pending?.aprobador) === Number(context.id)));
+				form.hidden = !canDecide;
+				form.classList.toggle('grid',canDecide);
+				form.querySelectorAll('button[name=decision]').forEach(button => { button.disabled = !canDecide; });
+				node('approval-dialog').showModal();
+			},'eye'));
 			if (name === 'exports' && row.archivo_nombre && (context.is_superadmin || context.rights.includes('exportaciones.descargar'))) {
 				cell.append(linkAction(applicationBase+'/api/exports/'+row.uuid+'/download','Descargar','download'));
 			}
-			if (name === 'jobs' && (context.is_superadmin || (Number(row.own_job) && context.rights.includes('trabajos.administrar')))) {
+			if (name === 'jobs' && row.tipo === 'geocodificacion' && context.is_superadmin) {
+				cell.append(linkAction(applicationBase+'/administration/?tab=geocoding','Abrir Geocodificación','map-pin'));
+			}
+			if (name === 'jobs' && row.tipo !== 'geocodificacion' && (context.is_superadmin || (Number(row.own_job) && context.rights.includes('trabajos.administrar')))) {
 				if (['pendiente', 'reintento'].includes(row.estado)) cell.append(action('Cancelar', async () => { if (!await window.SicratFeedback.confirm('¿Cancelar este trabajo pendiente?',{confirm:'Cancelar trabajo'})) return; await api.request('/api/jobs/' + row.id + '/cancel', 'POST', {}); await refresh(name); notice('Trabajo cancelado.'); },'circle-x'));
 				if (row.estado === 'fallido' && row.tipo !== 'restauracion') cell.append(action('Reintentar', async () => { await api.request('/api/jobs/' + row.id + '/retry', 'POST', {}); await refresh(name); },'rotate-ccw'));
 			}
@@ -301,6 +335,7 @@ function InitializeValues(url) {
 			button.scrollIntoView?.({block:'nearest',inline:'nearest'});
 			return guarded(() => load(button.dataset.service))();
 		});
-		await activate(node('services-tab-notifications'));
+        const tab = new URLSearchParams(location.search).get('tab');
+        await activate(node('services-tab-' + (Object.hasOwn(permitted,tab) && permitted[tab] ? tab : 'notifications')));
 	})().catch(error => { node('services-message').textContent = error.message; if (window.SicratFeedback) window.SicratFeedback.error(error); });
 }

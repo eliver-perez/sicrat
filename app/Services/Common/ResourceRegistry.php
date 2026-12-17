@@ -26,6 +26,10 @@ class ResourceRegistry
 			[$ownerScope,$ownerParameters]=(new ScopeRepository($this->repository->connection()))->predicate('personas.ver',$process,'p',$actor);
 			return ["EXISTS (SELECT 1 FROM personas p WHERE p.id=a.entidad_id AND ($scope) AND ($ownerScope))",[...$parameters,...$ownerParameters]];
 		});
+		$this->register('personas_fotografias', function (int $record,int $organization,?int $process,string $operation,int $actor): void {
+			if ($operation!=='read') throw new HttpError('La fotografía se administra desde la ficha de la persona.',403);
+			$this->authorize('personas',$record,$organization,$process,'read',$actor,'personas.ver');
+		});
 		$this->register('exportaciones',function (int $record,int $organization,?int $process,string $operation,int $actor): void {
 			if ($operation!=='read') throw new HttpError('El resultado de exportación es administrado por su servicio.',403);
 			(new ExportService($this->repository))->authorizeResult($record,$actor);

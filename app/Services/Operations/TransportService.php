@@ -85,12 +85,15 @@ class TransportService extends BaseService
 		[$edit,$editParams]=$this->actionScope($context,'transporte.editar');
 		$result=$this->repository->page(
 			'SELECT pp.id,p.uuid,p.codigo_persona,'.self::NAME.' titulo,pp.necesidad_transporte estado,
-				t.version,t.fecha,t.confirmado_en,'.self::COORDINATOR.' coordinador,'.self::PROVIDER.' proveedor,
+				t.version,t.fecha,t.fecha_utc,t.confirmado_en,t.confirmado_utc,'.self::COORDINATOR.' coordinador,'.self::PROVIDER.' proveedor,
 				COALESCE(pp.seccion,p.seccion) seccion,s.seccion section_number,'.self::COORDINATION." coordination,
 				($edit) can_coordinate ".self::SOURCE.self::PEOPLE.self::SECTION." WHERE $where ORDER BY pp.id DESC",
 			[...$editParams,...$parameters],$filters
 		);
-		foreach ($result['rows'] as &$row) $row['uuid']=Values::uuidText($row['uuid']);
+		foreach ($result['rows'] as &$row) {
+			$row['uuid']=Values::uuidText($row['uuid']);
+			$row=OperationalTime::present($row,['fecha'=>'fecha_utc','confirmado_en'=>'confirmado_utc']);
+		}
 		return $result;
 	}
 
@@ -150,7 +153,10 @@ class TransportService extends BaseService
 		$process=$this->context->process(); $context=$this->context->require('transporte',$process,'transporte.ver'); $person=$this->context->person($uuid,'transporte.ver',$process);
 		$participation=$this->repository->one('SELECT necesidad_transporte FROM personas_procesos WHERE id=?',[$person['participation']]);
 		$row=$this->repository->one('SELECT * FROM transporte WHERE persona_proceso=?',[$person['participation']]) ?? [];
-		if (isset($row['uuid'])) $row['logistics_uuid']=Values::uuidText($row['uuid']);
+		if (isset($row['uuid'])) {
+			$row['logistics_uuid']=Values::uuidText($row['uuid']);
+			$row=OperationalTime::present($row,['fecha'=>'fecha_utc','confirmado_en'=>'confirmado_utc']);
+		}
 		foreach (['coordinador','proveedor'] as $field) if (($row[$field] ?? null)!==null) {
 			$related=$this->repository->one("SELECT uuid,CONCAT_WS(' ',nombre,paterno,materno) nombre FROM personas WHERE id=?",[$row[$field]]);
 			$row[$field.'_uuid']=Values::uuidText($related['uuid']); $row[$field.'_nombre']=$related['nombre'];
@@ -173,12 +179,14 @@ class TransportService extends BaseService
 			$need=Catalog::choice($data['need'] ?? $participation['necesidad_transporte'],['no_definido','requiere','propio']);
 			$coordinator=array_key_exists('coordinator',$data) ? $this->personReference($data['coordinator'],'transporte.editar',$process) : null;
 			$provider=array_key_exists('provider',$data) ? $this->personReference($data['provider'],'transporte.editar',$process,false) : null;
-			$changes=['coordinador'=>array_key_exists('coordinator',$data) ? ($coordinator['id'] ?? null) : ($row['coordinador'] ?? null),'proveedor'=>array_key_exists('provider',$data) ? ($provider['id'] ?? null) : ($row['proveedor'] ?? null),'proveedor_externo'=>Values::text($data['external_provider'] ?? $row['proveedor_externo'] ?? '',180,true),'observaciones_logisticas'=>Values::text($data['notes'] ?? $row['observaciones_logisticas'] ?? '',4000,true),'editado_por'=>$context['actor'],'fecha'=>date('Y-m-d H:i:s')];
+			$instant=OperationalTime::now();
+			$local=OperationalTime::local($instant);
+			$changes=['coordinador'=>array_key_exists('coordinator',$data) ? ($coordinator['id'] ?? null) : ($row['coordinador'] ?? null),'proveedor'=>array_key_exists('provider',$data) ? ($provider['id'] ?? null) : ($row['proveedor'] ?? null),'proveedor_externo'=>Values::text($data['external_provider'] ?? $row['proveedor_externo'] ?? '',180,true),'observaciones_logisticas'=>Values::text($data['notes'] ?? $row['observaciones_logisticas'] ?? '',4000,true),'editado_por'=>$context['actor'],'fecha'=>$local,'fecha_utc'=>$instant];
 			if ($changes['proveedor']!==null && $changes['proveedor_externo']!=='') throw new \InvalidArgumentException('Selecciona proveedor registrado o describe uno externo.');
-			$this->repository->execute('UPDATE personas_procesos SET necesidad_transporte=?,requiere_transporte=?,f_actualizacion=NOW() WHERE id=?',[$need,$need==='requiere' ? 1 : 0,$participation['id']]);
+			$this->repository->execute('UPDATE personas_procesos SET necesidad_transporte=?,requiere_transporte=?,f_actualizacion=?,actualizacion_utc=? WHERE id=?',[$need,$need==='requiere' ? 1 : 0,$local,$instant,$participation['id']]);
 			if ($row===null) $row=$this->repository->insertRecord('transporte',['organizacion'=>$context['organization'],'proceso'=>$process,'persona'=>$person['id'],'persona_proceso'=>$participation['id'],...$changes]);
 			else $this->repository->updateRecord('transporte',(int) $row['id'],$changes);
-			$this->context->history('transporte',[...$row,'organizacion'=>$context['organization'],'proceso'=>$process],'actualizar_logistica','',['necesidad'=>$participation['necesidad_transporte']],['necesidad'=>$need,'coordinador'=>$changes['coordinador']]);
+			$this->context->history('transporte',[...$row,'organizacion'=>$context['organization'],'proceso'=>$process],'actualizar_logistica','',['necesidad'=>$participation['necesidad_transporte']],['necesidad'=>$need,'coordinador'=>$changes['coordinador']],$instant);
 			return ['uuid'=>$uuid,'need'=>$need];
 		});
 	}
@@ -189,10 +197,12 @@ class TransportService extends BaseService
 		$this->repository->transaction(function() use($uuid,$process,$data) {
 			$person=$this->context->person($uuid,'transporte.confirmar',$process);
 			$row=$this->repository->one('SELECT * FROM transporte WHERE persona_proceso=? FOR UPDATE',[$person['participation']]) ?? throw new HttpError('Registra primero la necesidad y coordinación logística.',422);
-			$this->context->version($row,$data); $date=Catalog::dateTime($data['date'] ?? date('Y-m-d H:i:s'));
-			if ($date>date('Y-m-d H:i:s')) throw new \InvalidArgumentException('La confirmación no puede estar en el futuro.');
-			$this->repository->updateRecord('transporte',(int) $row['id'],['confirmado_por'=>$this->context->actor(),'confirmado_en'=>$date,'observacion_confirmacion'=>Values::text($data['notes'] ?? '',500,true)]);
-			$this->context->history('transporte',$row,'confirmar_traslado','',null,['fecha'=>$date,'voluntaria'=>true]);
+			$this->context->version($row,$data);
+			$instant=OperationalTime::now();
+			$effective=isset($data['date']) ? OperationalTime::utc(Catalog::dateTime($data['date'])) : $instant;
+			if ($effective>$instant) throw new \InvalidArgumentException('La confirmación no puede estar en el futuro.');
+			$this->repository->updateRecord('transporte',(int) $row['id'],['confirmado_por'=>$this->context->actor(),'confirmado_en'=>OperationalTime::local($effective),'confirmado_utc'=>$effective,'observacion_confirmacion'=>Values::text($data['notes'] ?? '',500,true)]);
+			$this->context->history('transporte',$row,'confirmar_traslado','',null,['fecha'=>OperationalTime::local($effective),'confirmado_utc'=>OperationalTime::iso($effective),'voluntaria'=>true],$instant);
 		});
 	}
 }

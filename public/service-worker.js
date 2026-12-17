@@ -22,6 +22,11 @@ self.addEventListener('fetch', event => {
         return;
     }
     if (request.method !== 'GET') return;
+    // Una navegación a un activo público debe seguir sirviendo ese activo durante el relevo.
+    if (SicratPwaStatic.accepts(url) && url.pathname !== '/offline.html') {
+        event.respondWith(SicratPwaStatic.read(request));
+        return;
+    }
     if (request.mode === 'navigate') {
         event.respondWith((async () => {
             try {
@@ -42,7 +47,7 @@ self.addEventListener('fetch', event => {
                     vault.lock();
                     if(!url.pathname.startsWith('/autenticacion')) await network.authenticationLost();
                 }
-                if (vault.active && !loginPage) {
+                if (vault.active && !loginPage && response.headers.get('Content-Type')?.includes('text/html')) {
                     try {
                         await network.validate(true);
                         if (vault.active) vault.authorize(event.resultingClientId);
@@ -60,7 +65,7 @@ self.addEventListener('fetch', event => {
         })());
         return;
     }
-    if (SicratPwaStatic.accepts(url)) {
+    if (url.pathname === '/offline.html') {
         event.respondWith(SicratPwaStatic.read(request));
         return;
     }
@@ -75,18 +80,18 @@ self.addEventListener('fetch', event => {
 });
 
 async function status(client) {
-    if (vault.active && !vault.valid() && !network.validating) {
-        vault.lock();
-        await network.broadcast('expired');
-    }
-    const active = vault.authorized(client) ? vault.active : null;
-    const rows = active ? await storage.records(active.profile.id) : [];
+    const profile = vault.authorized(client) ? vault.active : null;
+    const [rows, profiles] = await Promise.all([
+        profile ? storage.records(profile.profile.id) : [],
+        storage.profiles()
+    ]);
+    const active = profile === vault.active && vault.authorized(client) ? profile : null;
     return {
         online: network.online, unlocked: Boolean(active), validating: network.validating,
         profile: active?.profile.id, context: active?.grant.context,
         remainingMs: active ? vault.remaining() : 0, persistent: Boolean(active?.persistent),
-        profiles: (await storage.profiles()).map(row => ({ id: row.id, user: row.user, organization: row.organization, election: row.election })),
-        count: rows.length, bytes: rows.reduce((sum, row) => sum + row.bytes, 0)
+        profiles: profiles.map(row => ({ id: row.id, user: row.user, organization: row.organization, election: row.election })),
+        count: active ? rows.length : 0, bytes: active ? rows.reduce((sum, row) => sum + row.bytes, 0) : 0
     };
 }
 
@@ -99,55 +104,56 @@ self.addEventListener('message', event => {
             let result;
             switch (data.type) {
                 case 'STATUS':
+                    await preparingClients.get(client.id);
                     result = await status(client.id);
                     break;
                 case 'PROBE':
+                    await preparingClients.get(client.id);
                     await network.probe();
                     if (vault.authorized(client.id)) await vault.checkpoint();
                     result = await status(client.id);
                     break;
-                case 'CONNECT': {
-                    // El perfil de recuperación solo se elige mediante un contexto real del servidor.
-                    const before = vault.epoch;
-                    const context = await network.context();
-                    if (before !== vault.epoch) throw new Error('El contexto cambió. Abre nuevamente la pantalla.');
-                    const version = await network.invalidate('La sesión se abrió en otra pantalla.', client.id);
-                    for (const profile of await storage.profiles()) {
-                        if (profile.user !== context.user || profile.schema !== 2) await storage.clear(profile.id, true);
-                    }
-                    if (version !== vault.epoch) throw new Error('El contexto cambió. Abre nuevamente la pantalla.');
-                    const existing = await storage.get('profiles', context.profile);
-                    if (existing) {
-                        try { await vault.restore(context.profile, client.id); }
-                        catch (error) {
-                            if (vault.epoch !== version + 1) throw error;
-                            await storage.clear(context.profile, true);
+                case 'CONNECT':
+                    result = await network.connect(async () => {
+                        // El perfil de recuperación solo se elige mediante un contexto real del servidor.
+                        const before = vault.epoch;
+                        const context = await network.context();
+                        if (before !== vault.epoch) throw new Error('El contexto cambió. Abre nuevamente la pantalla.');
+                        const version = await network.invalidate('La sesión se abrió en otra pantalla.', client.id);
+                        for (const profile of await storage.profiles()) {
+                            if (profile.user !== context.user || profile.schema !== 2) await storage.clear(profile.id, true);
                         }
-                    }
-                    if (!vault.active) await vault.create(context, client.id);
-                    if (vault.active.profile.id !== context.profile) throw new Error('El contexto cambió.');
-                    vault.active.grant.context.session = context.session;
-                    await network.validate(true);
-                    vault.assert(client.id);
-                    await vault.remember();
-                    result = await status(client.id);
+                        if (version !== vault.epoch) throw new Error('El contexto cambió. Abre nuevamente la pantalla.');
+                        const existing = await storage.get('profiles', context.profile);
+                        if (existing) {
+                            try { await vault.restore(context.profile, client.id); }
+                            catch (error) {
+                                if (vault.epoch !== version + 1) throw error;
+                                await storage.clear(context.profile, true);
+                            }
+                        }
+                        if (!vault.active) await vault.create(context, client.id);
+                        if (vault.active.profile.id !== context.profile) throw new Error('El contexto cambió.');
+                        vault.active.grant.context.session = context.session;
+                        await network.validate(true, true);
+                        vault.assert(client.id);
+                        await vault.remember();
+                        return status(client.id);
+                    });
                     break;
-                }
                 case 'RECOVER': {
                     // No acepta una cuenta/elección indicada por la página ni enumera perfiles recuperables.
                     if (data.profile !== undefined || data.phrase !== undefined) throw new Error('No se permite elegir otro perfil offline.');
-                    const windows = await self.clients.matchAll({ type: 'window' });
-                    if (windows.some(window => window.id !== client.id && vault.authorized(window.id))) {
-                        throw new Error('La información ya está abierta en otra pantalla.');
+                    if (!vault.authorized(client.id)) {
+                        const before = vault.epoch;
+                        const windows = await self.clients.matchAll({ type: 'window' });
+                        if (windows.some(window => window.id !== client.id && vault.authorized(window.id))) {
+                            throw new Error('La información ya está abierta en otra pantalla.');
+                        }
+                        const recovery = await storage.get('recovery', 'active');
+                        if (!recovery || before !== vault.epoch) throw new Error('Se requiere conexión para verificar el acceso en este dispositivo.');
+                        await vault.restore(recovery.profile, client.id);
                     }
-                    const before = vault.epoch;
-                    const recovery = await storage.get('recovery', 'active');
-                    if (!recovery || before !== vault.epoch) throw new Error('Se requiere conexión para verificar el acceso en este dispositivo.');
-                    vault.lock();
-                    const version = vault.epoch;
-                    await network.broadcast('locked', { reason: 'La información se abrió en otra pantalla.' }, client.id);
-                    if (version !== vault.epoch) throw new Error('El contexto cambió.');
-                    await vault.restore(recovery.profile, client.id);
                     if (await network.reachable()) {
                         // También puede renovar un perfil vencido, pero únicamente tras validar con el servidor.
                         await network.validate(true);
@@ -163,7 +169,9 @@ self.addEventListener('message', event => {
                     result = await vault.list(data.module, client.id);
                     break;
                 case 'LOCK':
-                    await network.invalidate('El perfil offline se bloqueó.', data.quiet ? client.id : null);
+                    if (vault.authorized(client.id)) {
+                        await network.invalidate('El perfil offline se bloqueó.', data.quiet ? client.id : null);
+                    }
                     result = true;
                     break;
                 case 'DELETE': {

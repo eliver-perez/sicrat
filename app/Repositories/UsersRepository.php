@@ -6,6 +6,7 @@ namespace App\Repositories;
 
 use PDO;
 use App\Auth\Authorization;
+use App\Services\Operations\OperationalTime;
 
 class UsersRepository
 {
@@ -33,7 +34,8 @@ class UsersRepository
                         ut.tipo,
                         u.activo,
                         COALESCE(DATE_FORMAT(u.f_registro, '%d/%m/%Y %r'), '') f_registro,
-                        COALESCE(DATE_FORMAT(u.f_ultima_conexion, '%d/%m/%Y %r'), '') f_ultima_conexion
+                        COALESCE(DATE_FORMAT(u.f_ultima_conexion, '%d/%m/%Y %r'), '') f_ultima_conexion,
+                        u.ultima_conexion_utc,u.registro_utc
                     FROM usuarios u
                         LEFT JOIN usuarios_tipos ut
                             ON ut.id = u.tipo_usuario
@@ -66,7 +68,7 @@ class UsersRepository
         $stmt->bindValue(':offset', $data['offset'], PDO::PARAM_INT);
         $stmt->execute();
 
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return array_map(self::presentLastConnection(...),$stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     public function getUserData(array $data): ?array
@@ -93,7 +95,8 @@ class UsersRepository
                         ) registro,
                         u.activo,
                         COALESCE(DATE_FORMAT(u.f_registro, '%d/%m/%Y %r'), '') f_registro,
-                        COALESCE(DATE_FORMAT(u.f_ultima_conexion, '%d/%m/%Y %r'), '') f_ultima_conexion
+                        COALESCE(DATE_FORMAT(u.f_ultima_conexion, '%d/%m/%Y %r'), '') f_ultima_conexion,
+                        u.ultima_conexion_utc,u.registro_utc
                     FROM usuarios u
                         INNER JOIN usuarios_tipos ut
                             ON ut.id = u.tipo_usuario
@@ -105,9 +108,22 @@ class UsersRepository
         $stmt->bindParam(':uuid', $data['uuid'], PDO::PARAM_LOB);
         $stmt->execute();
 
-        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ? self::presentLastConnection($row) : null;
     }
 
+    private static function presentLastConnection(array $row): array
+    {
+        foreach (['registro_utc'=>'f_registro','ultima_conexion_utc'=>'f_ultima_conexion'] as $utc=>$display) {
+            if ($row[$utc] !== null) {
+                $row[$display]=OperationalTime::fromUtc($row[$utc])->setTimezone(OperationalTime::zone())->format('d/m/Y h:i:s A');
+            }
+        }
+        $row['registro_utc']=OperationalTime::iso($row['registro_utc']);
+        $row['ultima_conexion_iso']=OperationalTime::iso($row['ultima_conexion_utc']);
+        unset($row['ultima_conexion_utc']);
+        return $row;
+    }
 
     public function getUserIdByUuid($uuid): ?int {
         $stmt = $this->db->prepare("
@@ -174,7 +190,7 @@ class UsersRepository
         return (bool) $stmt->fetchColumn();
     }
 
-    public function insertUser(array $data): int {
+    public function insertUser(array $data, string $instant): int {
         $stmt = $this->db->prepare("
             INSERT INTO usuarios (
                 uuid,
@@ -188,7 +204,8 @@ class UsersRepository
                 tipo_usuario,
                 activo,
                 registro,
-                f_registro
+                f_registro,
+                registro_utc
             ) VALUES (
                 :uuid,
                 :organizacion,
@@ -201,7 +218,8 @@ class UsersRepository
                 :tipo_usuario,
                 :activo,
                 :registro,
-                NOW()
+                :fecha,
+                :instante
             )
         ");
 
@@ -216,42 +234,50 @@ class UsersRepository
         $stmt->bindParam('tipo_usuario', $data['user_type'], PDO::PARAM_INT);
         $stmt->bindParam('registro', $data['uid'], PDO::PARAM_INT);
         $stmt->bindValue('activo', $data['status'], PDO::PARAM_INT);
+        $stmt->bindValue('fecha',OperationalTime::local($instant));
+        $stmt->bindValue('instante',$instant);
 
         $stmt->execute();
 
         return (int) $this->db->lastInsertId();
     }
     
-    public function insertUserProcess(array $data): int {
+    public function insertUserProcess(array $data, string $instant): int {
         $stmt = $this->db->prepare("
             INSERT INTO usuarios_procesos (
                 usuario,
                 proceso,
                 tipo_usuario,
                 activo,
-                f_registro
+                f_registro,
+                registro_utc
             ) VALUES (
                 :usuario,
                 :proceso,
                 :tipo_usuario,
                 :activo,
-                NOW()
+                :fecha,
+                :instante
             )
         ");
         $stmt->bindParam('usuario', $data['user'], PDO::PARAM_INT);
         $stmt->bindParam('proceso', $data['process'], PDO::PARAM_INT);
         $stmt->bindParam('tipo_usuario', $data['user_type'], PDO::PARAM_INT);
         $stmt->bindValue('activo', 1, PDO::PARAM_INT);
+        $stmt->bindValue('fecha',OperationalTime::local($instant));
+        $stmt->bindValue('instante',$instant);
         $stmt->execute();
         return (int) $this->db->lastInsertId();
     }
     
-    public function updatePassword(array $data) {
+    public function updatePassword(array $data, string $instant): void {
         $stmt = $this->db->prepare("
-            UPDATE usuarios SET password_hash = :password WHERE uuid = :uuid
+            UPDATE usuarios SET password_hash = :password,f_actualizacion=:fecha,actualizacion_utc=:instante WHERE uuid = :uuid
         ");
         $stmt->bindParam('password', $data['password'], PDO::PARAM_STR);
         $stmt->bindParam('uuid', $data['uuid'], PDO::PARAM_LOB);
+        $stmt->bindValue('fecha',OperationalTime::local($instant));
+        $stmt->bindValue('instante',$instant);
         $stmt->execute();
     }
     public function userTypeExists(int $type): bool {

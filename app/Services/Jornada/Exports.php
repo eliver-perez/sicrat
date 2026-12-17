@@ -10,6 +10,7 @@ use App\Services\Common\ExportRegistry;
 use App\Services\Common\ExportWriter;
 use App\Services\Common\PdfService;
 use App\Services\Common\Values;
+use App\Services\Operations\OperationalTime;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 
@@ -127,7 +128,7 @@ final class Exports
         $query=self::authorize($repository,$context,$type);$ctx=$query->context;
         $election=$repository->one('SELECT proceso FROM procesos_electorales WHERE id=?',[$ctx->process])['proceso'];
         $config=$repository->one('SELECT estado,zona FROM jornada_config WHERE proceso=?',[$ctx->process]);
-        $metadata=['Elección'=>$election,'Estado de Jornada'=>$config['estado'] ?? 'Sin configurar','Modo'=>$context['filters']['modo'],'Zona'=>$config['zona'] ?? 'UTC','Generado UTC'=>gmdate('Y-m-d H:i:s'),'Generador'=>$context['generator'],'Nota'=>'Resultados internos de SICRAT; cada casilla contribuye únicamente con su versión vigente. No constituyen resultados oficiales.'];
+        $metadata=['Elección'=>$election,'Estado de Jornada'=>$config['estado'] ?? 'Sin configurar','Modo'=>$context['filters']['modo'],'Zona'=>$config['zona'] ?? 'UTC','Generado UTC'=>OperationalTime::iso($context['generated_at'] ?? OperationalTime::now()),'Generador'=>$context['generator'],'Nota'=>'Resultados internos de SICRAT; cada casilla contribuye únicamente con su versión vigente. No constituyen resultados oficiales.'];
         unset($descriptor['writer']);
         if($format==='csv') {
             $mode=$context['filters']['modo']==='preliminar' ? 'Preliminar interno' : 'Validado interno';

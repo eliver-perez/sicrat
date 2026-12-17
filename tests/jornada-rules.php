@@ -60,6 +60,15 @@ rulesApi('jornada/assignments', 'PUT', ['usuarios' => $rulesUsers, 'casillas' =>
 $rulesConfig = rulesApi('jornada/configuration');
 rulesApi('jornada/state/abrir', 'POST', ['version' => $rulesConfig['configuration']['version'], 'motivo' => 'Inicio de pruebas de reglas']);
 $rulesProcess = (int) $connection->query("SELECT id FROM procesos_electorales WHERE proceso='Reglas de Jornada'")->fetchColumn();
+$boothClock=$connection->prepare("SELECT c.registro_utc fisica,j.registro_utc jornada,cp.fecha_utc asociacion,a.fecha_utc auditoria
+    FROM jornada_casillas j JOIN casillas c ON c.id=j.casilla
+    JOIN casillas_procesos cp ON cp.casilla=c.id AND cp.proceso=j.proceso
+    JOIN auditoria a ON a.entidad_id=j.id AND a.entidad='jornada_casillas' AND a.accion='asociar'
+    WHERE j.uuid=?");
+$boothClock->execute([Values::binary($rulesBooths[0])]);
+$boothTimes=$boothClock->fetch(PDO::FETCH_ASSOC);
+verify($boothTimes && $boothTimes['fisica']!==null && count(array_unique($boothTimes))===1,
+    'El alta física, la asociación electoral, Jornada y la auditoría comparten el instante.');
 function rulesCapture(string $booth, string $client = 'rules-0'): array {
     global $rulesOption;
     $key = Values::uuid();
@@ -80,6 +89,14 @@ $firstData = rulesCapture($rulesBooths[0]);
 $first = rulesApi('jornada/captures', 'POST', $firstData, 'rules-0');
 $firstView = rulesApi('jornada/versions/' . $first['uuid']);
 verify($firstView['origen'] === 'captura' && $first['numero'] === 1, 'La primera versión siempre es captura');
+$jornadaClock=$connection->prepare("SELECT v.fecha,a.fecha_utc FROM jornada_versiones v JOIN auditoria a ON a.entidad='jornada_versiones' AND a.entidad_id=v.id AND a.accion='capturar' WHERE v.uuid=?");
+$jornadaClock->execute([Values::binary($first['uuid'])]);
+$jornadaTime=$jornadaClock->fetch(PDO::FETCH_ASSOC);
+verify($jornadaTime && $jornadaTime['fecha']===$jornadaTime['fecha_utc']
+    && $firstView['fecha_utc']===\App\Services\Operations\OperationalTime::iso($jornadaTime['fecha']),'Captura, historial y auditoría comparten el instante UTC.');
+$noticeTime=$connection->prepare("SELECT DISTINCT fecha_utc FROM notificaciones WHERE tipo='jornada.captura' AND referencia=?");
+$noticeTime->execute([$rulesBooths[0]]);
+verify($noticeTime->fetchAll(PDO::FETCH_COLUMN)===[$jornadaTime['fecha']],'Los avisos internos comparten el instante de la captura.');
 verify(!rulesApi('jornada/booths/' . $rulesBooths[0])['puede_capturar'], 'Con historial no se ofrece otra captura inicial');
 verify(rulesApi('jornada/captures', 'POST', $firstData, 'rules-0')['uuid'] === $first['uuid'], 'El reintento idéntico sigue siendo idempotente');
 rulesApi('jornada/versions/' . $first['uuid'], 'PUT', ['aprobar' => 1, 'actual_esperada' => null]);
@@ -208,12 +225,31 @@ $connection->prepare("INSERT INTO canales_contacto(persona,tipo,valor,principal,
 rulesApi('notification-config', 'PUT', ['email'=>1, 'whatsapp'=>0]);
 rulesApi('jornada/notifications', 'PUT', ['usuario'=>$recipientUser, 'canal'=>'email', 'modo'=>'validado', 'frecuencia'=>30, 'activo'=>1]);
 $noticeId = (int) $connection->query("SELECT id FROM jornada_avisos WHERE proceso=$rulesProcess ORDER BY id DESC LIMIT 1")->fetchColumn();
+$summaryService = new App\Services\Jornada\Notifications($repository);
+$firstFold=new \DateTimeImmutable('2028-11-05T08:30:00Z');
+$secondFold=$firstFold->modify('+1 hour');
+$summaryService->schedule($firstFold);
+$summaryService->schedule($firstFold);
+$summaryService->schedule($secondFold);
+$scheduled=$repository->rows("SELECT fecha_utc,disponible_utc FROM trabajos WHERE tipo='jornada_resumen' AND proceso=? ORDER BY fecha_utc",[$rulesProcess]);
+verify($scheduled===[
+    ['fecha_utc'=>'2028-11-05 08:30:00','disponible_utc'=>'2028-11-05 08:30:00'],
+    ['fecha_utc'=>'2028-11-05 09:30:00','disponible_utc'=>'2028-11-05 09:30:00'],
+], 'Dos ocurrencias de la misma hora civil tienen intervalos absolutos e idempotentes.');
 (new App\Services\Common\ActorContext($repository))->run(1, $rulesProcess, function () use ($repository, $noticeId) {
     (new App\Services\Jornada\Notifications($repository))->prepare($noticeId, 1);
 });
 $summaryContent = $connection->query("SELECT contenido FROM notificaciones_envios WHERE proceso=$rulesProcess ORDER BY fecha DESC LIMIT 1")->fetchColumn();
 $summaryMessage = json_decode($summaryContent, true, 512, JSON_THROW_ON_ERROR);
 verify(str_contains($summaryMessage['summary'], '9/12'), 'Resumen administrativo incluye nueve capturadas de doce esperadas');
+$preparedTime=$repository->one('SELECT j.generado_utc,e.fecha_utc,e.id FROM jornada_envios j
+    JOIN notificaciones_envios e ON e.id=j.envio WHERE j.aviso=?',[$noticeId]);
+$noticeJob=$repository->one("SELECT fecha_utc FROM trabajos WHERE tipo='notificacion' AND idempotencia=?",
+    [hash('sha256','envio:'.$preparedTime['id'])]);
+verify($preparedTime['generado_utc']!==null && $preparedTime['generado_utc']===$preparedTime['fecha_utc']
+    && $preparedTime['fecha_utc']===($noticeJob['fecha_utc'] ?? null)
+    && str_contains($summaryMessage['summary'],\App\Services\Operations\OperationalTime::iso($preparedTime['generado_utc'])),
+    'El corte del resumen y el instante de encolado coinciden en el contenido, el aviso y la cola.');
 $uiPending = rulesApi('jornada/corrections', 'POST', rulesCorrect($rulesBooths[0]));
 file_put_contents($temporaryDirectory . '/jornada-rules.json', json_encode([
     'election'=>$rulesElection, 'booths'=>$rulesBooths, 'added'=>$added, 'option'=>$rulesOption,

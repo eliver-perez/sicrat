@@ -8,6 +8,8 @@ use App\Core\Controller;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
+use App\Repositories\CommonRepository;
+use App\Services\PersonPhotoService;
 use App\Repositories\PersonIdentityRepository;
 use App\Services\PersonIdentityService;
 
@@ -17,12 +19,24 @@ class PersonIdentityController extends Controller
 
     public function store(Request $request, Response $response): void
     {
-        $person = $this->service()->create($request->input());
+        $db = (new Database())->getConnection();
+        $identity = new PersonIdentityService(new PersonIdentityRepository($db));
+        $file = $request->file('photo');
+        $person = $file === null || ($file['error'] ?? null) === UPLOAD_ERR_NO_FILE
+            ? $identity->create($request->input())
+            : (new PersonPhotoService(new CommonRepository($db)))->create($file,$request->input(),$identity);
         if (!$person['created']) {
             $response->json(['success' => false, 'message' => $person['blocked'] ? 'Ya existe una persona con ese identificador.' : 'Hay posibles coincidencias. Revisa antes de continuar.', 'data' => $person], 409);
             return;
         }
         $response->success(['id' => $person['uuid'], 'code' => $person['code']], 'Persona registrada.', 201);
+    }
+
+    public function photo(Request $request, Response $response): void
+    {
+        $file = $request->method()==='DELETE' ? null : ($request->file('photo') ?? []);
+        $photo = (new PersonPhotoService(new CommonRepository((new Database())->getConnection())))->change($request->route('id'),$file,$request->input());
+        $response->success(['photo'=>$photo],$file===null ? 'Fotografía retirada.' : 'Fotografía guardada.');
     }
 
     public function show(Request $request, Response $response): void { if (!is_uuid($request->route('id'))) throw new \App\Core\HttpError('La persona no está disponible.',404); $response->success($this->service()->detail($request->route('id'))); }

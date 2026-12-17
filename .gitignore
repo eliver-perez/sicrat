@@ -1,7 +1,9 @@
 /app/Core/config.php
 /vendor/
 /.env
+/.env.geocoding-test
 /storage/logs/*.log
 /storage/cache/*
 !.gitkeep
 /storage/private/
+/docs

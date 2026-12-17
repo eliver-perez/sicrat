@@ -164,6 +164,20 @@ verify(phase3Ok('/api/structures/' . $shared . '/members/' . $membership['D'])['
 phase3Status(409,'/api/structures/' . $shared . '/transfers/' . $transfer['id'],'PUT',['approved'=>1,'reason'=>'Ya resuelta']);
 $transfer=phase3Ok('/api/structures/' . $shared . '/members/' . $membership['D'] . '/transfers','POST',['mode'=>'equipo','destination'=>$membership['C'],'reason'=>'Mover equipo autorizado']);
 phase3Ok('/api/structures/' . $shared . '/transfers/' . $transfer['id'],'PUT',['approved'=>1,'reason'=>'Coordinación aprobada']);
+$transferClock=$connection->prepare("SELECT t.resolucion_utc,h.fecha_utc,a.fecha_utc auditoria_utc
+    FROM estructura_transferencias t
+    JOIN estructura_historial h ON h.integrante=t.integrante AND h.accion='aprobacion_transferencia'
+    JOIN auditoria a ON a.entidad='estructura' AND a.entidad_id=t.integrante AND a.accion='aprobacion_transferencia'
+    WHERE t.uuid=UNHEX(REPLACE(?, '-', '')) ORDER BY h.id DESC,a.id DESC LIMIT 1");
+$transferClock->execute([$transfer['id']]);
+$transferTimes=$transferClock->fetch(PDO::FETCH_ASSOC);
+verify($transferTimes && $transferTimes['resolucion_utc']!==null && $transferTimes['resolucion_utc']===$transferTimes['fecha_utc']
+    && $transferTimes['fecha_utc']===$transferTimes['auditoria_utc'],'Transferencia, historial y auditoría comparten el instante de resolución.');
+$transferApi = array_column(phase3Ok('/api/structures/'.$shared.'/transfers'),null,'id')[$transfer['id']];
+$structureHistory = array_column(phase3Ok('/api/structures/'.$shared.'/history'),'fecha_utc','accion');
+verify($transferApi['resolucion_utc']===App\Services\Operations\OperationalTime::iso($transferTimes['resolucion_utc'])
+    && $structureHistory['aprobacion_transferencia']===$transferApi['resolucion_utc'],
+    'Las listas de transferencias e historial estructural presentan el mismo instante ISO de resolución.');
 verify(phase3Ok('/api/structures/' . $shared . '/members/' . $membership['E'])['responsible']===$membership['D'],'Aprobación preserva las relaciones internas.');
 phase3Status(409,'/api/structures/' . $shared . '/members/' . $membership['C'] . '/state','PUT',['active'=>0,'replacement'=>$membership['B']]);
 $stale=phase3Ok('/api/structures/' . $shared . '/members/' . $membership['D'] . '/transfers','POST',['mode'=>'equipo','destination'=>$membership['B'],'reason'=>'Solicitud que quedará obsoleta']);

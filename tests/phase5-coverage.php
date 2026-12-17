@@ -61,11 +61,18 @@ $approvalSurvey=phase5Api('encuestas','POST',['title'=>'Publicación con aprobac
 $publishRequest=phase5Api('encuestas/'.$approvalSurvey.'/publish','POST',[],'phase5-1');verify($publishRequest['state']==='validacion','Capturista sin publicar solicita aprobación común.');
 phase5Api('encuestas/'.$approvalSurvey,'PUT',['title'=>'Cambiar solicitud pendiente'],'phase5-1',409);
 phase5Api('/api/approvals/'.$publishRequest['approval'],'PUT',['approved'=>1,'reason'=>'Definición revisada']);
+$approvedSurvey = phase5Api('encuestas/'.$approvalSurvey);
+$publishedApproval = phase5Api('/api/approvals/'.$publishRequest['approval']);
+$publicationHistory = array_column(phase5Api('encuestas/'.$approvalSurvey.'/history')['rows'],'fecha_utc','accion');
+verify($approvedSurvey['publicada_utc']!==null && $approvedSurvey['publicada_utc']===$publishedApproval['resuelta_utc']
+    && $approvedSurvey['publicada_utc']===$publishedApproval['steps'][0]['fecha_utc']
+    && $approvedSurvey['publicada_utc']===$publicationHistory['validacion'],
+    'Publicación aprobada, paso y validación de Encuestas comparten el instante UTC.');
 phase5Api('encuestas/'.$approvalSurvey.'/answer','POST',['person'=>$phase5People[2],'mode'=>'autocaptura','answers'=>['detalle'=>'Otra persona']],'phase5-1',403);
 $draft=phase5Api('encuestas/'.$approvalSurvey.'/answer','POST',['person'=>$phase5People[2],'mode'=>'observacion','draft'=>1,'answers'=>[]],'phase5-1')['uuid'];
 verify(phase5Api('encuestas/'.$approvalSurvey.'/results')['responses']===0,'Borradores no se contabilizan como respuestas enviadas.');
 phase5Api('encuestas/'.$approvalSurvey.'/answer','POST',['person'=>$phase5People[2],'response'=>$draft,'mode'=>'observacion','answers'=>['detalle'=>'Observación administrativa']],'phase5-1');
-verify(phase5Api('encuestas/'.$approvalSurvey.'/results')['modalities']['observacion']===1,'Modalidad del capturista permanece distinguida.');
+verify(phase5Api('encuestas/'.$approvalSurvey.'/applications')['rows'][0]['modalidad']==='observacion','Modalidad del capturista permanece distinguida en la consulta autorizada.');
 phase5Api('encuestas/'.$approvalSurvey.'/answer','POST',['person'=>$phase5People[2],'response'=>$draft,'mode'=>'observacion','answers'=>['detalle'=>'Reescribir enviada']],'phase5-1',403);
 phase5Api('encuestas/'.$phase5Survey.'/answer','POST',['person'=>$phase5People[2],'answers'=>[...$answers,'opcion'=>'capacitacion']],'admin',422);
 phase5Api('encuestas/'.$phase5Survey.'/answer','POST',['person'=>$phase5People[2],'answers'=>[...$answers,'numero'=>200]],'admin',422);
@@ -75,7 +82,9 @@ phase5Api('encuestas/'.$newVersion.'/answer','POST',['person'=>$phase5People[0],
 $repeat=phase5Api('encuestas','POST',['title'=>'Aplicaciones espaciadas','frequency'=>'multiple','interval'=>1,'unit'=>'horas','questions'=>[['key'=>'detalle','title'=>'Detalle','type'=>'TEXTO','required'=>1]]])['uuid'];phase5Api('encuestas/'.$repeat.'/publish','POST',[]);
 $repeatAnswer=phase5Api('encuestas/'.$repeat.'/answer','POST',['person'=>$phase5People[0],'answers'=>['detalle'=>'Primera']])['uuid'];
 phase5Api('encuestas/'.$repeat.'/answer','POST',['person'=>$phase5People[0],'answers'=>['detalle'=>'Pronto']],'admin',409);
-$phase5Repository->execute('UPDATE encuestas_aplicaciones SET enviada_en=DATE_SUB(NOW(),INTERVAL 2 HOUR) WHERE uuid=?',[Values::binary($repeatAnswer)]);
+$phase5Repository->execute('UPDATE encuestas_aplicaciones SET enviada_en=?,envio_utc=? WHERE uuid=?',[
+    date('Y-m-d H:i:s',time()-7200),gmdate('Y-m-d H:i:s',time()-7200),Values::binary($repeatAnswer)
+]);
 phase5Api('encuestas/'.$repeat.'/answer','POST',['person'=>$phase5People[0],'answers'=>['detalle'=>'Luego del intervalo']]);
 phase5Api('encuestas/'.$repeat.'/administer','POST',['state'=>'archivada']);phase5Api('encuestas/'.$repeat.'/answer','POST',['person'=>$phase5People[1],'answers'=>['detalle'=>'Archivada']],'admin',409);
 $raceSurvey=phase5Api('encuestas','POST',['title'=>'Carrera de capturistas','questions'=>[['key'=>'detalle','title'=>'Detalle','type'=>'TEXTO']]])['uuid'];phase5Api('encuestas/'.$raceSurvey.'/publish','POST',[]);
@@ -161,7 +170,7 @@ $surveyRow=$phase5Repository->one('SELECT id FROM encuestas WHERE uuid=?',[Value
 $personNumber=(int) $phase5Repository->one('SELECT id FROM personas WHERE uuid=?',[Values::binary($phase5People[0])])['id'];$ppNumber=(int) $phase5Repository->one('SELECT id FROM personas_procesos WHERE persona=? AND proceso=?',[$personNumber,$phase5Process])['id'];$legacyResponse=Values::uuid();
 $appNumber=$phase5Repository->insert("INSERT INTO encuestas_aplicaciones (uuid,encuesta,persona_proceso,aplicado_por,persona_encuestada,capturado_por,modalidad,estado,f_aplicacion,enviada_en) VALUES (?,?,?,?,?,1,'historica','enviada',NOW(),NOW())",[Values::binary($legacyResponse),$surveyRow['id'],$ppNumber,1,$personNumber]);
 foreach ($oldOptions as $option) $phase5Repository->execute('INSERT INTO encuestas_respuestas (aplicacion,pregunta,opcion) VALUES (?,?,?)',[$appNumber,$questionRow['id'],$option['id']]);$oldAnswers=array_map(fn($option)=>(string) $option['id'],$oldOptions);
-verify(phase5Api('encuestas/'.$legacySurvey.'/responses/'.$legacyResponse)['answers']['legacy_multi']===$oldAnswers,'Adaptador conserva las dos selecciones históricas originales.');verify(count(phase5Api('encuestas/'.$legacySurvey.'/results')['questions'][0]['values'])===2,'Agregado interpreta opciones históricas sin valor moderno.');
+verify(phase5Api('encuestas/'.$legacySurvey.'/responses/'.$legacyResponse)['answers']['legacy_multi']===$oldAnswers,'Adaptador conserva las dos selecciones históricas originales.');verify(phase5Api('encuestas/'.$legacySurvey.'/results')['periods']===[],'Los agregados reservan las opciones históricas de una sola captura.');
 phase5Api('encuestas/'.$legacySurvey.'/responses/'.$legacyResponse,'PUT',['answers'=>['legacy_multi'=>[$oldAnswers[0]]],'reason'=>'Corrección de historia']);$correction=$phase5Repository->one('SELECT antes FROM encuestas_correcciones WHERE aplicacion=?',[$appNumber]);verify(json_decode($correction['antes'],true)['legacy_multi']===$oldAnswers,'Antes de corregir queda la selección histórica completa en el historial privado.');
 for ($n=0;$n<26;$n++) phase5Api('interacciones','POST',['person'=>$phase5People[0],'type'=>'VISITA','result'=>'Actividad cronológica '.$n]);$timeline=phase5Api('/api/persons/'.$phase5People[0].'/activity?limit=25');verify(count($timeline['rows'])===25 && $timeline['pagination']['has_more'],'Ficha cronológica aplica límite y sentinel con actividad mayor a una página.');$timelineNext=phase5Api('/api/persons/'.$phase5People[0].'/activity?limit=25&offset=25');verify(!array_intersect(array_column($timeline['rows'],'referencia'),array_column($timelineNext['rows'],'referencia')),'Páginas cronológicas no duplican referencias.');
 $legacyAccount=phase5Api('/api/users','POST',['organization'=>$organizationIds[0],'username'=>'fase5-historico','password'=>'Histórico seguro','type'=>2,'name'=>'Asignado sin persona'])['id'];phase5Api('/api/users/'.$legacyAccount.'/accesses','POST',['process'=>$phase5ElectionUuid,'type'=>2]);foreach(['tareas.ver','tareas.completar'] as $permission)phase3Grant($legacyAccount,$permission,$phase5ElectionUuid,'propio');$phase3Tokens['phase5-historico']=login('phase5-historico','fase5-historico','Histórico seguro');

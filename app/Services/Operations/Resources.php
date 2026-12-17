@@ -25,7 +25,7 @@ final class Resources
 					if (!$context->allowed($permission,(int) $process,$actor)) continue;
 					try { $row=$context->record($entity,$id,$permission,$actor,false,$process); break; } catch(HttpError) {}
 				}
-				if (!$row || (int) $row['organizacion']!==$organization || ($entity!=='interacciones' && (int) $row['proceso']!==$process)) throw new HttpError('Recurso operativo no disponible.',404);
+				if (!$row || ($entity==='encuestas' && $row['privacidad']!=='identificada' && str_starts_with($additional ?? '', 'archivos.')) || (int) $row['organizacion']!==$organization || ($entity!=='interacciones' && (int) $row['proceso']!==$process)) throw new HttpError('Recurso operativo no disponible.',404);
 				if ($additional!==null) $context->record($entity,$id,$additional,$actor,false,$process);
 			};
 			$registry->register($entity,$authorize,static function(?int $process,int $actor,string $permission) use($entity,$context): array {
@@ -34,7 +34,8 @@ final class Resources
 					$business=$permission==='aprobaciones.resolver' ? ($entity==='encuestas' ? 'encuestas.aprobar' : Catalog::entity($entity)['permission'].'.validar') : Catalog::entity($entity)['permission'].'.ver';
 					[$where,$params]=$context->predicate($entity,$process,$business,$actor);
 					[$extra,$extraParams]=$context->predicate($entity,$process,$permission,$actor);
-					return ["EXISTS (SELECT 1 FROM $entity r WHERE r.id=a.entidad_id AND ($where) AND ($extra))",[...$params,...$extraParams]];
+					$privacy=$entity==='encuestas' && str_starts_with($permission,'archivos.') ? " AND r.privacidad='identificada'" : '';
+                    return ["EXISTS (SELECT 1 FROM $entity r WHERE r.id=a.entidad_id AND ($where) AND ($extra)$privacy)",[...$params,...$extraParams]];
 				} catch(HttpError) { return ['0=1',[]]; }
 			});
 			$registry->filePolicy($entity,static function(int $id,string $mime) use($entity,$operations): void {
@@ -43,6 +44,17 @@ final class Resources
 			});
 			if (in_array($entity,['encuestas','peticiones','incidencias'],true)) $registry->onDecision($entity,static fn($approval,$state,$actor)=>ApprovalTransitions::apply($operations,$approval,$state,$actor));
 		}
+        $registry->register('encuestas_aplicaciones',static function(int $id,int $organization,?int $process,string $operation,int $actor,?string $permission = null) use ($operations): void {
+            (new SurveyService($operations))->authorizeEvidence($id,$organization,$process,$actor,$permission,$operation === 'write');
+        });
+        $registry->onLock('encuestas_aplicaciones',static function(int $id) use ($operations): void {
+            $application = $operations->one('SELECT encuesta FROM encuestas_aplicaciones WHERE id=?',[$id]) ?? throw new HttpError('Captura no disponible.',404);
+            $operations->raw('encuestas',(int) $application['encuesta'],true);
+            $operations->one('SELECT id FROM encuestas_aplicaciones WHERE id=? FOR UPDATE',[$id]);
+        });
+        $registry->filePolicy('encuestas_aplicaciones',static function(int $id,string $mime): void {
+            if (!str_starts_with($mime,'image/')) throw new HttpError('La captura sólo admite evidencias de imagen.',422);
+        });
 		foreach (['tareas_asignaciones','tareas_subtareas'] as $entity) {
 			$registry->onLock($entity,static function(int $id) use($operations,$entity): void {
 				$item=$operations->one("SELECT tarea FROM $entity WHERE id=?",[$id]) ?? throw new HttpError('Asignación no disponible.',404);

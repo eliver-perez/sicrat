@@ -134,18 +134,29 @@ verify(
     $manualResult['status'] === 403 && str_contains($manualResult['body'], 'permisos globales superiores'),
     'Selección manual conserva comparación de privilegios globales'
 );
+$manualData['username'] = 'cuenta-manual-alcance';
+$manualData['type'] = $lrRoles['zona'];
+$manualResult = phase3Api('/api/users', 'POST', $manualData, 'account-operator');
+verify(
+    $manualResult['status'] === 403 && str_contains($manualResult['body'], 'mayor alcance'),
+    'Selección manual conserva comparación de alcance electoral'
+);
+
+phase3Grant($accountOperator, 'personas.ver', $lrElection, 'eleccion');
 $manualData['username'] = 'cuenta-manual-electoral';
 $manualData['type'] = $lrRoles['general'];
 $manualResult = phase3Api('/api/users', 'POST', $manualData, 'account-operator');
 verify(
     $manualResult['status'] === 403 && str_contains($manualResult['body'], 'permisos superiores'),
-    'Selección manual conserva comparación de privilegios electorales'
+    'Selección manual conserva comparación de privilegios electorales (HTTP '.$manualResult['status'].'): '
+        .(json_decode($manualResult['body'],true)['message'] ?? 'sin mensaje')
 );
 phase3Grant($accountOperator, 'usuarios.administrar', $lrElection, 'descendientes');
+phase3Grant($accountOperator, 'personas.ver', $lrElection, 'descendientes');
 verify(
     (int) $connection->query("SELECT COUNT(*) FROM usuarios WHERE usuario IN (
         'cuenta-fuera-de-alcance', 'cuenta-sin-rol-configurado', 'cuenta-sin-permiso',
-        'cuenta-manual-global', 'cuenta-manual-electoral'
+        'cuenta-manual-global', 'cuenta-manual-alcance', 'cuenta-manual-electoral'
     )")->fetchColumn() === 0,
     'Operaciones rechazadas no dejan cuentas parciales'
 );

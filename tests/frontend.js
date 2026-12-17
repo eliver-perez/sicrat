@@ -13,6 +13,7 @@ function verify(condition, description) {
 function context() {
 	const rendered = {};
 	const controls = [];
+	const tableActions = [];
 	const element = () => ({
 		children: [], events: {}, disabled: false,
 		append(...children) { this.children.push(...children); },
@@ -31,15 +32,25 @@ function context() {
 		window: { addEventListener() {}, location: { href: 'http://localhost/', origin: 'http://localhost' } },
 		document: {
 			createElement: element,
+			querySelectorAll(selector) {
+				const attribute = selector.match(/^\[(data-[\w-]+)\]$/)?.[1];
+				if (!attribute) return [];
+				return Object.values(rendered).flatMap(html =>
+					[...html.matchAll(new RegExp('<button\\b[^>]* ' + attribute + '(?=[\\s=>])', 'g'))]
+						.map(() => element()));
+			},
 			querySelector(selector) {
 				if (selector === 'meta[name="csrf-token"]') return { content: 'valid-token' };
 				return { closest() { return this; }, insertAdjacentElement(position, control) { assert.equal(position, 'afterend'); controls.push(control); } };
 			}
 		}
 	};
+	scope.window.SicratUI = scope.SicratUI = {
+		action(button, label, icon) { tableActions.push({ button, label, icon }); }
+	};
 	vm.createContext(scope);
 	vm.runInContext(fs.readFileSync(path.join(root, 'public/assets/js/global.js'), 'utf8'), scope);
-	return { scope, rendered, controls };
+	return { scope, rendered, controls, tableActions };
 }
 
 const payload = '<img src=x onerror=alert(1)>"\'&';
@@ -50,7 +61,7 @@ for (const [module, method, key, table] of [
 	['electoral-process', 'GetElectoralProcess', 'processes', 'electoral-process'],
 	['sections', 'GetSections', 'sections', 'sections'],
 ]) {
-	const { scope, rendered } = context();
+	const { scope, rendered, tableActions } = context();
 	const row = {};
 	for (const field of ['id', 'name', 'username', 'email', 'type', 'section', 'organization', 'contact', 'state', 'municipality', 'process', 'character', 'registered_date', 'last_active_date']) row[field] = payload;
 	row.active = row.status = 1;
@@ -62,6 +73,10 @@ for (const [module, method, key, table] of [
 	verify(typeof html === 'string', `Se presenta el listado ${module}.`);
 	verify(!html.includes('<img src=x'), `El listado ${module} no inserta HTML del dato.`);
 	verify(html.includes('&lt;img'), `El listado ${module} conserva el texto escapado.`);
+	if (module === 'users') {
+		verify(tableActions.length === 1 && tableActions[0].label === 'Administrar accesos' && tableActions[0].icon === 'key-round',
+			'Usuarios identifica la acción de accesos para el botón que acaba de renderizar.');
+	}
 }
 
 {

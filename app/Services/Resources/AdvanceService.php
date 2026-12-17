@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -13,15 +15,16 @@ use App\Services\Common\Values;
 class AdvanceService extends BaseService
 {
 	// El estado de comprobación se deriva del saldo, sin sobrescribir la autorización histórica.
-	public function statePredicate(string $state): string
+	public function statePredicate(string $state,?\DateTimeInterface $reference=null): array
 	{
 		$applied="COALESCE((SELECT SUM(p.monto*p.signo) FROM finanzas_pagos p WHERE p.anticipo=r.id),0)+COALESCE((SELECT SUM(d.monto) FROM finanzas_devoluciones d WHERE d.anticipo=r.id),0)";
 		$active="r.entregado_en IS NOT NULL AND r.estado<>'cancelado'";
+		$today=OperationalTime::instant($reference)->setTimezone(OperationalTime::zone())->format('Y-m-d');
 		return match($state) {
-			'comprobado'=>"$active AND ($applied)=r.monto",
-			'vencido'=>"$active AND ($applied)<r.monto AND r.vence<CURRENT_DATE()",
-			'parcial'=>"$active AND ($applied)>0 AND ($applied)<r.monto AND r.vence>=CURRENT_DATE()",
-			'pendiente'=>"$active AND ($applied)=0 AND r.vence>=CURRENT_DATE()",
+			'comprobado'=>["$active AND ($applied)=r.monto",[]],
+			'vencido'=>["$active AND ($applied)<r.monto AND r.vence<?",[$today]],
+			'parcial'=>["$active AND ($applied)>0 AND ($applied)<r.monto AND r.vence>=?",[$today]],
+			'pendiente'=>["$active AND ($applied)=0 AND r.vence>=?",[$today]],
 		};
 	}
 
@@ -33,14 +36,15 @@ class AdvanceService extends BaseService
 		return Amount::parse($this->repository->one('SELECT COALESCE(SUM(monto),0) monto FROM finanzas_devoluciones WHERE anticipo=?',[$id])['monto'],2,true);
 	}
 
-	public function balance(int $id): array
+	public function balance(int $id,?\DateTimeInterface $reference=null): array
 	{
 		$row=$this->repository->raw('anticipos',$id);
 		$justified=Amount::signed($this->repository->one('SELECT COALESCE(SUM(monto*signo),0) monto FROM finanzas_pagos WHERE anticipo=?',[$id])['monto']);
 		$returned=$this->returned($id);
 		$pending=Amount::parse($row['monto'])-$justified-$returned;
 		$state=$row['estado'];
-		if($row['entregado_en']!==null && $state!=='cancelado') $state=$pending===0 ? 'comprobado' : ($row['vence']<date('Y-m-d') ? 'vencido' : ($justified+$returned>0 ? 'parcial' : 'pendiente'));
+		$today=OperationalTime::instant($reference)->setTimezone(OperationalTime::zone())->format('Y-m-d');
+		if($row['entregado_en']!==null && $state!=='cancelado') $state=$pending===0 ? 'comprobado' : ($row['vence']<$today ? 'vencido' : ($justified+$returned>0 ? 'parcial' : 'pendiente'));
 		return ['comprobado'=>Amount::format($justified),'devuelto'=>Amount::format($returned),'saldo_comprobar'=>Amount::format($pending),'estado_calculado'=>$state];
 	}
 
@@ -73,10 +77,12 @@ class AdvanceService extends BaseService
 			if($row['estado']!=='aprobado') throw new HttpError('El anticipo requiere autorización antes de entregarse.',409);
 			$account=$this->reference('cuentas',$data['cuenta'] ?? null,(int) $row['organizacion']) ?? throw new \InvalidArgumentException('Selecciona cuenta.');
 			$method=$this->reference('metodos',$data['metodo'] ?? null,(int) $row['organizacion']) ?? throw new \InvalidArgumentException('Selecciona método.');
-			$date=Values::date($data['fecha_operacion'] ?? date('Y-m-d'));
-			$this->repository->update('anticipos',(int) $row['id'],['cuenta'=>$account,'metodo'=>$method,'entregado_en'=>date('Y-m-d H:i:s'),'estado'=>'pendiente']);
+			$instant=OperationalTime::now();
+			$local=OperationalTime::local($instant);
+			$date=Values::date($data['fecha_operacion'] ?? substr($local,0,10));
+			$this->repository->update('anticipos',(int) $row['id'],['cuenta'=>$account,'metodo'=>$method,'entregado_en'=>$local,'entregado_utc'=>$instant,'estado'=>'pendiente']);
 			(new TreasuryService($this->repository))->cash($row,'anticipo',(int) $row['id'],$account,-1,Amount::parse($row['monto']),$date);
-			$this->context->history('anticipos',$row,'entregar',Values::text($data['motivo'] ?? 'Entrega de anticipo autorizado',500),null,['monto'=>$row['monto']]);
+			$this->context->history('anticipos',$row,'entregar',Values::text($data['motivo'] ?? 'Entrega de anticipo autorizado',500),null,['monto'=>$row['monto']],instant:$instant);
 			return $this->detail($uuid);
 		});
 	}
@@ -114,7 +120,7 @@ class AdvanceService extends BaseService
 			$reason=Values::text($data['motivo'] ?? null,500);
 			$service=new BaseService($this->repository,'devoluciones');
 			$returned=$this->repository->create('devoluciones',['organizacion'=>$row['organizacion'],'proceso'=>$row['proceso'],'creado_por'=>$this->context->actor(),'folio'=>$this->repository->folio((int) $row['organizacion'],'devoluciones'),'estado'=>'aplicado','anticipo'=>$row['id'],'monto'=>Amount::format($amount),'motivo'=>$reason,'idempotencia'=>$key]);
-			(new TreasuryService($this->repository))->cash($row,'devolucion',(int) $returned['id'],(int) $row['cuenta'],1,$amount,Values::date($data['fecha_operacion'] ?? date('Y-m-d')));
+			(new TreasuryService($this->repository))->cash($row,'devolucion',(int) $returned['id'],(int) $row['cuenta'],1,$amount,Values::date($data['fecha_operacion'] ?? OperationalTime::today()));
 			$this->context->history('anticipos',$row,'devolver',$reason,null,['monto'=>$returned['monto']]);
 			return $this->detail($uuid);
 		});

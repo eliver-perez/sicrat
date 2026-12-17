@@ -20,6 +20,11 @@ switch ($argv[2] ?? '') {
     case 'disable':
         $db->prepare('UPDATE usuarios SET activo=0 WHERE id=?')->execute([$user]);
         break;
+    case 'revoke-session':
+        $instant = App\Services\Operations\OperationalTime::now();
+        $db->prepare('UPDATE usuarios_sesiones SET destruida_en=?,destruida_utc=? WHERE usuario=? AND destruida_en IS NULL')
+            ->execute([App\Services\Operations\OperationalTime::local($instant),$instant,$user]);
+        break;
     case 'rename':
         $db->exec("UPDATE estructuras_organizacionales SET nombre='Rama PWA actualizada',version=version+1 WHERE nombre='Rama PWA consultada'");
         break;

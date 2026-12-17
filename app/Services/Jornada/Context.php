@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Jornada;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -86,9 +88,9 @@ class Context
             $this->casilla(Values::uuidText($casilla['uuid']),'resultados.administrar');
         } else $this->casilla(Values::uuidText($casilla['uuid']),'resultados.capturar');
     }
-    public function open(array $config): void
+    public function open(array $config,?string $instant=null): void
     {
         if (($config['estado'] ?? '')!=='abierta') throw new HttpError('La Jornada Electoral no está abierta para capturas.',409);
-        if ($config['captura_desde']>gmdate('Y-m-d H:i:s')) throw new HttpError('Todavía no inicia el horario permitido de captura.',409);
+        if ($config['captura_desde']>($instant ?? OperationalTime::now())) throw new HttpError('Todavía no inicia el horario permitido de captura.',409);
     }
 }

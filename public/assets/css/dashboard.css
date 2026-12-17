@@ -4,16 +4,85 @@
 @media(max-width:359px){.db-kpis{grid-template-columns:minmax(0,1fr)}.db-panel{padding:15px}.db-kpi-top{min-height:0}.db-kpi-value{margin-top:4px}.db-toolbar{flex-wrap:wrap}}
 html[data-theme="dark"] #dashboard{--db-ink:#e2e8f0;--db-muted:#94a3b8;--db-line:#334155;--db-accent:#2dd4bf}html[data-theme="dark"] #dashboard .db-panel,html[data-theme="dark"] #dashboard .db-kpi,html[data-theme="dark"] #dashboard dialog,html[data-theme="dark"] #dashboard button,html[data-theme="dark"] #dashboard select,html[data-theme="dark"] #dashboard input,html[data-theme="dark"] #dashboard textarea{background:#182433}html[data-theme="dark"] #dashboard .db-primary{background:#115e59}html[data-theme="dark"] #dashboard .db-kpi-icon{background:#243447}
 
-/* Pair each chart with a working panel instead of leaving an empty column. */
-.db-main{align-items:start}.db-charts{display:contents}.db-charts>.db-panel{grid-column:1}
-#db-pending-panel{grid-column:2;grid-row:1;order:1}#db-activity-panel{grid-column:2;grid-row:2;order:3}.db-notes{grid-column:2;grid-row:3;order:5}
-#db-activity{max-height:365px;overflow-y:auto;scrollbar-gutter:stable}
-#dashboard[data-chart-count="0"] .db-main{grid-template-columns:repeat(2,minmax(0,1fr))}
-#dashboard[data-chart-count="0"] #db-pending-panel{grid-column:1}#dashboard[data-chart-count="0"] #db-activity-panel{grid-column:2;grid-row:1}
-#dashboard[data-chart-count="0"] .db-notes,#dashboard[data-chart-count="1"] .db-notes,#dashboard[data-chart-count="2"] .db-notes{grid-column:1/-1;grid-row:auto}
-#dashboard[data-chart-count="1"] #db-activity-panel{grid-column:1/-1}
-#dashboard[data-chart-count="0"] .db-main:has(#db-activity-panel[hidden]):has(#db-pending-panel[hidden]){display:block}
-@media(max-width:850px){.db-main,#dashboard[data-chart-count="0"] .db-main{display:flex;flex-direction:column}.db-main>.db-panel,.db-charts>.db-panel{width:100%;grid-row:auto!important}.db-charts{display:contents}#db-activity{max-height:400px}}
+.db-main {
+    grid-template-columns: minmax(0,2fr) minmax(260px,1fr);
+    grid-template-areas: "charts pending" "upcoming recent" "quick notes";
+}
+#db-charts { grid-area: charts; }
+#db-pending-panel { grid-area: pending; }
+#db-upcoming-panel { grid-area: upcoming; }
+#db-activity-panel { grid-area: recent; }
+#db-quick-panel { grid-area: quick; }
+.db-notes { grid-area: notes; }
+.db-main:has(#db-quick-panel[hidden]) .db-notes { grid-column: 1 / -1; }
+.db-main:has(#db-charts[hidden]):has(#db-upcoming-panel[hidden]):has(#db-quick-panel[hidden]) {
+    grid-template-areas: "recent pending" "notes notes";
+}
+#db-quick {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,150px),1fr));
+    gap: 9px;
+    margin-top: 12px;
+}
+.db-quick-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    min-height: 42px;
+    border: 1px solid var(--db-line);
+    border-radius: 8px;
+    color: var(--db-ink);
+}
+.db-quick-action:hover { border-color: var(--db-accent); }
+.db-quick-action svg { color: var(--db-accent); flex-shrink: 0; }
+@media(max-width:850px) {
+    #dashboard .db-main {
+        display: flex;
+        flex-direction: column;
+    }
+    .db-main > * { width: 100%; }
+    #db-pending-panel { order: -2; }
+    #db-upcoming-panel { order: -1; }
+}
+@media(max-width:359px) {
+    .db-kpis {
+        grid-template-columns: repeat(var(--db-mobile-count,2),minmax(0,1fr));
+        gap: 8px;
+    }
+    .db-kpi {
+        padding: 11px;
+    }
+    .db-kpi-top {
+        gap: 4px;
+    }
+    .db-kpi-icon {
+        padding: 4px;
+    }
+    .db-kpi-icon svg {
+        width: 14px;
+        height: 14px;
+    }
+}
+a.db-kpi {
+    color: inherit;
+    text-decoration: none;
+}
+a.db-kpi:hover {
+    border-color: var(--kpi-color);
+}
+#db-upcoming-panel a {
+    color: var(--db-accent);
+}
+#db-upcoming-panel time {
+    display: block;
+    margin: 0 0 4px;
+}
+#db-activity, #db-pending {
+    max-height: 365px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
 #dashboard .db-timeline-item{grid-template-columns:8px minmax(0,1fr) auto;align-items:start}
 #dashboard .db-activity-subject{font-size:12px;line-height:1.6;margin:4px 0;color:var(--db-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #dashboard .db-activity-link{display:grid;place-items:center;min-width:36px;min-height:36px;border:1px solid var(--db-line);border-radius:8px;color:var(--db-accent)}

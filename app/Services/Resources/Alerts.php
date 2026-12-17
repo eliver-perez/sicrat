@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
 use App\Repositories\ResourcesRepository;
@@ -26,8 +28,9 @@ class Alerts
 			$signature=hash('sha256',$row['organizacion'].':'.$recipient.':'.$key);
 			if($this->repository->one('SELECT clave FROM recursos_avisos WHERE clave=?',[$signature])) return;
 			$url=str_starts_with($key,'minimo:') ? '/resources/?module=inventario&tab=existencias' : (str_starts_with($key,'merma') ? '/resources/?module=inventario&tab=movimientos' : (str_starts_with($key,'aprobacion:') || str_starts_with($key,'resultado:') ? '/services/' : '/resources/?module=finanzas'));
-			$uuid=(new NotificationService($this->repository))->internal($recipient,(int) $row['organizacion'],$row['proceso']===null ? null : (int) $row['proceso'],'recursos',$title,$summary,null,null,$url);
-			$this->repository->execute('INSERT INTO recursos_avisos VALUES (?,?,NOW())',[$signature,Values::binary($uuid)]);
+			$instant=OperationalTime::now();
+			$uuid=(new NotificationService($this->repository))->internal($recipient,(int) $row['organizacion'],$row['proceso']===null ? null : (int) $row['proceso'],'recursos',$title,$summary,null,null,$url,$instant);
+			$this->repository->execute('INSERT INTO recursos_avisos (clave,notificacion,fecha,fecha_utc) VALUES (?,?,?,?)',[$signature,Values::binary($uuid),OperationalTime::local($instant),$instant]);
 		});
 	}
 

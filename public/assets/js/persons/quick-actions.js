@@ -74,10 +74,12 @@ window.SicratPersonActions = (() => {
                 await window.SicratUI.entitySelector({
                     title:'Seleccionar encuesta publicada',
                     compact:true,
-                    load:(search,offset)=>app.api('operations/encuestas?'+new URLSearchParams({state:'publicada',search,offset,limit:25})),
+                    load:(search,offset)=>app.api('operations/encuestas?'+new URLSearchParams({state:'publicada',capture:'identificada',search,offset,limit:25})),
                     choose:async survey => {
                         const row = await app.api('operations/encuestas/'+encodeURIComponent(survey.value));
-                        if (request === revision && action === activation) await app.answerSurvey(app,row);
+                        if (request === revision && action === activation && row.actions?.aplicar && row.privacidad==='identificada') {
+                            await app.answerSurvey(app,row);
+                        }
                     }
                 });
             });

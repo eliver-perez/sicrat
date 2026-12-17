@@ -95,3 +95,69 @@ Validación aislada: `php tests/integration.php --phase3 --level-role --browser`
 ## 20261109_014_dashboard.php
 
 Crea `dashboard_notas`, notas generales privadas por usuario con recordatorio UTC, estado y fijado. Añade índices por propietario/estado/recordatorio, auditoría por organización/elección/fecha e incorporaciones de estructura por elección/estado/fecha. No añade permisos ni cambia datos históricos. Sólo se ejecutó sobre bases desechables durante el desarrollo; aplicar siguiendo el procedimiento de migraciones antes de usar el nuevo Dashboard. Ver `DASHBOARD.md`.
+
+## 20261213_018_eventos.php
+
+Añade metadatos de tipo y de ubicación en Eventos, la vía administrativa de participación y la clave de idempotencia de externos. Conserva la referencia histórica a `personas_procesos`. El área temporal de importación relaciona lote, evento y trabajo. La publicación territorial por evento conserva rangos ya autorizados y se genera al finalizar. Los tipos históricos se inicializan con importación deshabilitada.
+
+Los campos son aditivos y el ejecutor comprueba su existencia. La verificación de esta migración se hace con bases locales desechables mediante `php tests/integration.php --etapa3`. La secuencia de instalación y las reglas funcionales están en el [informe de la Etapa 3](../../INFORME_ETAPA3_SICRAT.md).
+
+### 019 · Encuestas, tareas y metas
+
+`20261213_019_encuestas_tareas_metas.php` incorpora modo de privacidad y objetivo opcional por versión, UTC para nuevas capturas identificadas, descripciones de metas, envíos anónimos sin relaciones personales, publicaciones agregadas inmutables y sedes públicas. Conserva los datos y las fechas de aplicaciones existentes. Las versiones que existían antes de la migración quedan en modo histórico protegido. La clasificación de una encuesta se define al preparar una nueva versión.
+
+Las publicaciones de resultados y cobertura se crean desde las operaciones del módulo. La migración no publica datos históricos ni geocodifica domicilios. Requiere las migraciones anteriores, incluida la infraestructura de ubicaciones de Etapa 2.
+
+### 020 · Atención operativa
+
+`20261213_020_atencion_operativa.php` añade asunto, referencia física, procedencia municipal y registro UTC a Peticiones e incidencias. Añade instantes UTC de actividad y captura a Interacciones, y metadatos de tiempo y cobertura a las sedes, el historial y la auditoría. Las fechas históricas y el SQL base se conservan. Ver el [informe de la Etapa 5](../../INFORME_ETAPA5_SICRAT.md).
+
+## 021 · Estadísticas e infraestructura territorial (20261214)
+
+Registra el módulo opcional Estadísticas y sus permisos electorales de consulta y publicación. Incorpora una publicación administrativa fija por elección y un catálogo versionado de polígonos oficiales. La muestra de Tamaulipas se instala desde el paquete local y conserva vínculos explícitos con los catálogos. El comando `bin/geometries.php` admite otros paquetes preparados con `bin/prepare-geometries.py` en el entorno local.
+
+## 022 · Cartografía territorial multiestado (20261215)
+
+`20261215_022_cartografia_territorial.php` incorpora versiones por fuente y entidad, capas tipadas, relaciones oficiales y correspondencias documentadas. Proyecta el catálogo de la Etapa 6 hacia la API nueva y conserva la geometría en sus tablas originales. La configuración por organización o elección se guarda en tablas propias. Los paquetes nuevos pasan por validación, importación y activación explícita mediante CLI. Una versión histórica se puede publicar para consulta con `publish-history`.
+
+Consulta el [informe de la Etapa 6B](../../INFORME_ETAPA6B_SICRAT.md) para el procedimiento local y los cortes disponibles.
+
+## 023 y 024 · Instantes de aprobaciones, sesiones y última conexión
+
+Las migraciones añaden columnas UTC nullable para solicitudes, pasos, sesiones y la última conexión. Los valores históricos se conservan. Los vencimientos anteriores mantienen la interpretación civil de la aplicación histórica en `America/Mexico_City`. Los nuevos se comparan mediante UTC, con caducidad inclusiva en el instante límite. Se conserva una representación civil de compatibilidad y se presenta a partir del instante UTC cuando se conoce.
+
+El DDL comprueba la existencia de cada columna e índice. Los procesos web y CLI requieren el esquema de su release. `php tests/etapa7-migrations.php` ensaya desde el esquema limpio y 022, preserva huellas y repite el ejecutor.
+
+## 025 · Índice del historial de Atención
+
+Añade un índice por entidad, registro, organización, elección e instante UTC. Permite consultar los eventos del expediente bajo su contexto y evita búsquedas masivas por organización en planes locales de MariaDB. Los datos históricos se conservan. El ensayo de Etapa 7 compara los conteos, promedios y medianas de las consultas en ambos motores.
+
+## 026 · Instantes de las proyecciones de Estructura
+
+Guarda en UTC las nuevas incorporaciones y bajas de integrantes por elección. El Dashboard agrupa las incorporaciones verificables por día en la zona global y conserva la fecha civil de las filas históricas. La actualización mantiene las fechas antiguas y los vínculos.
+
+## 027–045 · Consolidación de instantes y horarios
+
+| Migración | Campos e índices añadidos |
+|---|---|
+| 027 | Creación, disponibilidad, lease, inicio y fin UTC de trabajos. Índices para disponibilidad y recuperación |
+| 028 | Creación de conversaciones, cambios de política, incorporaciones, silencios, envíos, lecturas y retiros UTC |
+| 029 | Registro y retiro de archivos. Solicitud, vencimiento y generación de exportaciones |
+| 030 | Inicio y fin proyectados a UTC, zona IANA y creación de Eventos. Registro UTC de participantes e índice de próximos eventos |
+| 031 | Índice de selección de trabajos con disponibilidad UTC y registros históricos |
+| 032 | Programación y transiciones de Tareas, asignaciones, subtareas y creación de Metas |
+| 033 | Vigencia, publicación, archivo y correcciones de Encuestas |
+| 034 | Solicitud, ejecución, verificación y configuración de copias. Solicitud, inicio y fin de restauraciones |
+| 035 | Registros y revisiones de Finanzas e Inventario, historial y avisos. Entrega de anticipo y autorización de gasto |
+| 036 | Emisión, primera lectura, configuración y entregas de notificaciones |
+| 037 | Alta, actualización y participación de Personas. Expiración de lotes de importación, coordinación y confirmación de Transporte |
+| 038 | Estructuras, asociaciones, niveles, altas, bajas, solicitud y resolución de transferencias e historial |
+| 039 | Alta y actualización de usuarios, acceso electoral, cambios de rol y bajas |
+| 040 | Marcas técnicas de importación, primera publicación y activación de versiones cartográficas |
+| 041 | Índice de lectura por estado e identificador para el selector de vencimientos de Aprobaciones |
+| 042 | Instantes de coordenadas y de edición del domicilio |
+| 043 | Registro, edición y asociación territorial de casillas y secciones, avisos y generación de resúmenes de Jornada |
+| 044 | Marcas de organizaciones, procesos, permisos, territorios, módulos y categorías de Atención |
+| 045 | Instante UTC de cada aplicación de esquema observada por el ejecutor. El registro histórico conserva su marca anterior |
+
+Las columnas son anulables. Los registros anteriores mantienen sus horas de origen y sólo se interpretan como instantes verificables donde existe la referencia canónica. El ensayo `php tests/etapa7-migrations.php` aplica el esquema vigente desde la instalación limpia y desde 022 y 026, con comprobación de huellas, relaciones, índices y reejecución. [Política temporal](../../POLITICA_TEMPORAL_SICRAT.md)

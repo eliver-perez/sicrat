@@ -14,6 +14,7 @@ use App\Repositories\PermissionRepository;
 use App\Repositories\PersonIdentityRepository;
 use App\Repositories\ScopeRepository;
 use App\Repositories\StructureRepository;
+use App\Services\Operations\OperationalTime;
 use InvalidArgumentException;
 use Throwable;
 
@@ -102,13 +103,15 @@ class StructureService extends Service
         return $this->transaction(function () use ($name,$processes,$organization) {
             $this->repository->lockOrganization((int) $organization);
             $uuid = $this->generateUuidBinary();
-            $id = $this->repository->insert('INSERT INTO estructuras_organizacionales (uuid,organizacion,nombre,creado_por,fecha) VALUES (?,?,?,?,NOW())',[$uuid,$organization,$name,Auth::id()]);
+            $instant=OperationalTime::now();
+            $local=OperationalTime::local($instant);
+            $id = $this->repository->insert('INSERT INTO estructuras_organizacionales (uuid,organizacion,nombre,creado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?)',[$uuid,$organization,$name,Auth::id(),$local,$instant]);
             foreach (array_unique($processes) as $processUuid) {
                 $process = $this->election((string) $processUuid,(int) $organization);
                 $this->fullScope('estructura.administrar',(int) $process['id']);
                 (new ModuleRepository($this->repository->connection()))->require('estructura',(int) $process['id']);
-                $this->repository->execute('INSERT INTO estructuras_procesos (estructura,proceso,fecha) VALUES (?,?,NOW())',[$id,$process['id']]);
-                $this->repository->history($id,null,'asociacion',null,['election'=>$processUuid],(int) $process['id']);
+                $this->repository->execute('INSERT INTO estructuras_procesos (estructura,proceso,fecha,fecha_utc) VALUES (?,?,?,?)',[$id,$process['id'],$local,$instant]);
+                $this->repository->history($id,null,'asociacion',null,['election'=>$processUuid],(int) $process['id'],instant:$instant);
             }
             return ['id'=>$this->uuidBinaryToString($uuid)];
         });
@@ -378,13 +381,17 @@ class StructureService extends Service
         return (int) $rows[0]['id'];
     }
 
-    private function projection(array $member, int $process, ?int $level): void
+    private function projection(array $member, int $process, ?int $level,?string $instant=null): void
     {
         $previousLevel = $this->repository->rows('SELECT nivel FROM estructura_integrantes_procesos WHERE persona=? AND proceso=?',[$member['persona'],$process]);
         $existing = $this->repository->rows('SELECT integrante,activo FROM estructura_integrantes_procesos WHERE persona=? AND proceso=? AND activo=1 FOR UPDATE',[$member['persona'],$process]);
         if ((int) $member['activo']===1 && $existing !== [] && (int) $existing[0]['integrante']!==(int) $member['id']) throw new HttpError('La persona ya tiene una ubicación estructural activa en esta elección.',409);
-        $this->repository->execute('INSERT INTO estructura_integrantes_procesos (persona,proceso,integrante,nivel,activo,fecha) VALUES (?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE integrante=VALUES(integrante),nivel=VALUES(nivel),activo=VALUES(activo),fecha_baja=NULL',[$member['persona'],$process,$member['id'],$level,$member['activo']]);
-        if ($previousLevel !== [] && $previousLevel[0]['nivel'] != $level) (new LevelRoleService($this->repository->connection()))->synchronize((int)$member['persona'],$process,$level);
+        $instant ??= OperationalTime::now();
+        $this->repository->execute('INSERT INTO estructura_integrantes_procesos
+            (persona,proceso,integrante,nivel,activo,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE integrante=VALUES(integrante),nivel=VALUES(nivel),activo=VALUES(activo),fecha_baja=NULL,baja_utc=NULL',
+            [$member['persona'],$process,$member['id'],$level,$member['activo'],OperationalTime::local($instant),$instant]);
+        if ($previousLevel !== [] && $previousLevel[0]['nivel'] != $level) (new LevelRoleService($this->repository->connection()))->synchronize((int)$member['persona'],$process,$level,$instant);
     }
 
     public function validateHierarchy(int $container): void
@@ -403,12 +410,18 @@ class StructureService extends Service
             $process = $this->election((string) ($data['election'] ?? ''),(int) $container['organizacion']);
             $this->fullScope('estructura.administrar',(int) $process['id']); (new ModuleRepository($this->repository->connection()))->require('estructura',(int) $process['id']);
             $active = $this->normalizeStatus($data['active'] ?? 1);
-            $this->repository->execute('INSERT INTO estructuras_procesos (estructura,proceso,activo,fecha,fecha_baja) VALUES (?,?,?,NOW(),?) ON DUPLICATE KEY UPDATE activo=VALUES(activo),fecha_baja=VALUES(fecha_baja)',[$container['id'],$process['id'],$active,$active ? null : date('Y-m-d H:i:s')]);
-            if ($active) foreach ($this->repository->members((int) $container['id'],true) as $member) $this->projection($member,(int) $process['id'],$this->level((int) $process['id'],$data['levels'][$this->uuidBinaryToString($member['uuid'])] ?? null));
-            else $this->repository->execute('UPDATE estructura_integrantes_procesos ep JOIN estructura e ON e.id=ep.integrante SET ep.activo=0,ep.fecha_baja=NOW() WHERE e.contenedor=? AND ep.proceso=?',[$container['id'],$process['id']]);
+            $instant=OperationalTime::now();
+            $local=OperationalTime::local($instant);
+            $this->repository->execute('INSERT INTO estructuras_procesos (estructura,proceso,activo,fecha,fecha_utc,fecha_baja,baja_utc) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE activo=VALUES(activo),fecha_baja=VALUES(fecha_baja),baja_utc=VALUES(baja_utc)',[$container['id'],$process['id'],$active,$local,$instant,$active ? null : $local,$active ? null : $instant]);
+            if ($active) foreach ($this->repository->members((int) $container['id'],true) as $member) $this->projection($member,(int) $process['id'],$this->level((int) $process['id'],$data['levels'][$this->uuidBinaryToString($member['uuid'])] ?? null),$instant);
+            else {
+                $this->repository->execute('UPDATE estructura_integrantes_procesos ep JOIN estructura e ON e.id=ep.integrante
+                    SET ep.activo=0,ep.fecha_baja=?,ep.baja_utc=? WHERE e.contenedor=? AND ep.proceso=?',
+                    [$local,$instant,$container['id'],$process['id']]);
+            }
             if ($this->repository->elections((int) $container['id'])===[]) throw new InvalidArgumentException('Debe conservarse al menos una elección asociada.');
             $this->validateHierarchy((int) $container['id']);
-            $this->repository->history((int) $container['id'],null,$active ? 'asociacion' : 'desasociacion',null,$data,(int) $process['id']);
+            $this->repository->history((int) $container['id'],null,$active ? 'asociacion' : 'desasociacion',null,$data,(int) $process['id'],instant:$instant);
         });
     }
 
@@ -429,12 +442,13 @@ class StructureService extends Service
 
     private function promoteFirstIncorporation(array $container, array $parent, array $elections): void
     {
+        $instant=OperationalTime::now();
         foreach ($elections as $process) {
             $level=$this->recruitmentLevel($container,$parent,$process);
             if (!isset($level['previous_level'])) continue;
             $this->repository->execute('UPDATE estructura_integrantes_procesos SET nivel=? WHERE integrante=? AND proceso=?',[$level['id'],$parent['id'],$process['id']]);
-            (new LevelRoleService($this->repository->connection()))->synchronize((int)$parent['persona'],(int)$process['id'],(int)$level['id']);
-            $this->repository->history((int)$container['id'],(int)$parent['id'],'promocion_primera_incorporacion',['level'=>$level['previous_level']],['level'=>$level['id']],(int)$process['id']);
+            (new LevelRoleService($this->repository->connection()))->synchronize((int)$parent['persona'],(int)$process['id'],(int)$level['id'],$instant);
+            $this->repository->history((int)$container['id'],(int)$parent['id'],'promocion_primera_incorporacion',['level'=>$level['previous_level']],['level'=>$level['id']],(int)$process['id'],instant:$instant);
         }
     }
 
@@ -519,9 +533,10 @@ class StructureService extends Service
             $existing = $this->repository->rows('SELECT * FROM estructura WHERE contenedor=? AND persona=?',[$container['id'],$person['id']]);
             if ($existing!==[]) throw new HttpError('La persona ya fue incorporada a esta estructura; utiliza su ficha para reactivarla.',409);
             $memberUuid = $this->generateUuidBinary();
-            $id = $this->repository->insert('INSERT INTO estructura (uuid,contenedor,persona,nodo_padre,nivel,activo,f_asignacion) VALUES (?,?,?,?,1,1,NOW())',[$memberUuid,$container['id'],$person['id'],$parent['id'] ?? null]);
+            $instant=OperationalTime::now();
+            $id = $this->repository->insert('INSERT INTO estructura (uuid,contenedor,persona,nodo_padre,nivel,activo,f_asignacion,asignacion_utc) VALUES (?,?,?,?,1,1,?,?)',[$memberUuid,$container['id'],$person['id'],$parent['id'] ?? null,OperationalTime::local($instant),$instant]);
             $member = ['id'=>$id,'persona'=>$person['id'],'activo'=>1];
-            foreach ($elections as $process) $this->projection($member,(int) $process['id'],$this->level((int) $process['id'],$data['levels'][$this->uuidBinaryToString($process['uuid'])] ?? null));
+            foreach ($elections as $process) $this->projection($member,(int) $process['id'],$this->level((int) $process['id'],$data['levels'][$this->uuidBinaryToString($process['uuid'])] ?? null),$instant);
             $this->repository->addClosure($id,isset($parent['id']) ? (int) $parent['id'] : null);
             $selected = $data['participations'] ?? [];
             if (!is_array($selected) || count($selected)>100) throw new InvalidArgumentException('Participaciones inválidas.');
@@ -530,10 +545,10 @@ class StructureService extends Service
                 if (!in_array($selectedUuid,$eligible,true)) throw new InvalidArgumentException('La participación no corresponde a las elecciones de esta estructura.');
                 $process = $this->election((string) $selectedUuid,(int) $container['organizacion']);
                 (new PermissionRepository($this->repository->connection()))->require(Auth::id() ?? 0,'personas.participar',(int) $process['id']);
-                $identity->participate((int) $person['id'],(int) $process['id'],1);
+                $identity->participate((int) $person['id'],(int) $process['id'],1,$instant);
             }
             $this->validateHierarchy((int) $container['id']);
-            $this->repository->history((int) $container['id'],$id,'alta',null,['person'=>$person['id'],'responsible'=>$parent['id'] ?? null]);
+            $this->repository->history((int) $container['id'],$id,'alta',null,['person'=>$person['id'],'responsible'=>$parent['id'] ?? null],instant:$instant);
             return ['id'=>$this->uuidBinaryToString($memberUuid),'person'=>$this->uuidBinaryToString($person['uuid'])];
         });
     }
@@ -543,6 +558,7 @@ class StructureService extends Service
         $this->transaction(function () use ($uuid,$memberUuid,$data) {
             $container = $this->locked($uuid); $member = $this->repository->member($this->uuidStringToBinary($memberUuid),(int) $container['id']);
             $elections = $this->guard($container,'estructura.administrar',[(int) $member['persona']]);
+            $instant=OperationalTime::now();
             foreach ($elections as $process) {
                 $processUuid = $this->uuidBinaryToString($process['uuid']);
                 if (!array_key_exists($processUuid,$data['levels'] ?? [])) continue;
@@ -550,8 +566,8 @@ class StructureService extends Service
                 $level = $this->level((int) $process['id'],$data['levels'][$processUuid]);
                 $previous = $this->repository->rows('SELECT nivel FROM estructura_integrantes_procesos WHERE integrante=? AND proceso=?',[$member['id'],$process['id']])[0]['nivel'] ?? null;
                 $this->repository->execute('UPDATE estructura_integrantes_procesos SET nivel=? WHERE integrante=? AND proceso=?',[$level,$member['id'],$process['id']]);
-                if ($previous != $level) (new LevelRoleService($this->repository->connection()))->synchronize((int)$member['persona'],(int)$process['id'],$level);
-                $this->repository->history((int) $container['id'],(int) $member['id'],'cambio_nivel',['level'=>$previous],['level'=>$level],(int) $process['id']);
+                if ($previous != $level) (new LevelRoleService($this->repository->connection()))->synchronize((int)$member['persona'],(int)$process['id'],$level,$instant);
+                $this->repository->history((int) $container['id'],(int) $member['id'],'cambio_nivel',['level'=>$previous],['level'=>$level],(int) $process['id'],instant:$instant);
             }
             $this->validateHierarchy((int) $container['id']);
         });
@@ -565,7 +581,7 @@ class StructureService extends Service
         return $member;
     }
 
-    private function handoff(array $container, array $member, ?array $replacement): void
+    private function handoff(array $container, array $member, ?array $replacement, string $instant): void
     {
         $children = $this->repository->children((int) $member['id']);
         if ($children === []) return;
@@ -573,7 +589,7 @@ class StructureService extends Service
         if ($this->repository->descendant((int) $member['id'],(int) $replacement['id'])) throw new InvalidArgumentException('El reemplazo no puede pertenecer al equipo que se está reasignando.');
         foreach ($children as $child) {
             $this->repository->moveTeam((int) $child['id'],(int) $replacement['id']);
-            $this->repository->history((int) $container['id'],(int) $child['id'],'cambio_responsable',['responsible'=>$member['id']],['responsible'=>$replacement['id']]);
+            $this->repository->history((int) $container['id'],(int) $child['id'],'cambio_responsable',['responsible'=>$member['id']],['responsible'=>$replacement['id']],instant:$instant);
         }
     }
 
@@ -584,6 +600,7 @@ class StructureService extends Service
             $elections = $this->guard($container,'estructura.administrar',[(int) $member['persona']]);
             $active = $this->normalizeStatus($data['active'] ?? null);
             if ($active===(int) $member['activo']) throw new HttpError('El integrante ya tiene ese estado. Utiliza una transferencia para cambiar su responsable.',409);
+            $instant=OperationalTime::now();
             if (!$active) {
                 $replacement=$this->resolveMember($container,$data['replacement'] ?? null);
                 if ($this->repository->children((int) $member['id'])!==[]) {
@@ -593,7 +610,7 @@ class StructureService extends Service
                     foreach ($elections as $process) if ((int) ($this->repository->rows('SELECT requiere_aprobacion FROM procesos_estructura_config WHERE proceso=?',[$process['id']])[0]['requiere_aprobacion'] ?? 1)===1) throw new HttpError('Transfiere y aprueba primero los equipos directos antes de desactivar al responsable.',409);
                 }
                 // La baja conserva el último responsable y su línea histórica.
-                $this->handoff($container,$member,$replacement);
+                $this->handoff($container,$member,$replacement,$instant);
             }
             else {
                 $previousParent = $member['nodo_padre'] === null ? null : $this->repository->rows('SELECT uuid FROM estructura WHERE id=?',[$member['nodo_padre']])[0]['uuid'];
@@ -601,12 +618,15 @@ class StructureService extends Service
                 $parent = $this->resolveMember($container,$parentUuid);
                 if (($parent['id'] ?? null)!=$member['nodo_padre']) throw new HttpError('Reactiva con el responsable anterior y utiliza una transferencia para cambiarlo. Si está inactivo, reactívalo primero.',409);
                 if ($parent) $this->guard($container,'estructura.administrar',[(int) $parent['persona']]);
-                foreach ($elections as $process) $this->projection([...$member,'activo'=>1],(int) $process['id'],$this->level((int) $process['id'],$data['levels'][$this->uuidBinaryToString($process['uuid'])] ?? null));
+                foreach ($elections as $process) $this->projection([...$member,'activo'=>1],(int) $process['id'],$this->level((int) $process['id'],$data['levels'][$this->uuidBinaryToString($process['uuid'])] ?? null),$instant);
             }
-            $this->repository->execute('UPDATE estructura SET activo=?,f_baja=? WHERE id=?',[$active,$active ? null : date('Y-m-d H:i:s'),$member['id']]);
-            if (!$active) $this->repository->execute('UPDATE estructura_integrantes_procesos SET activo=0,fecha_baja=NOW() WHERE integrante=?',[$member['id']]);
+            $this->repository->execute('UPDATE estructura SET activo=?,f_baja=?,baja_utc=? WHERE id=?',[$active,$active ? null : OperationalTime::local($instant),$active ? null : $instant,$member['id']]);
+            if (!$active) {
+                $this->repository->execute('UPDATE estructura_integrantes_procesos SET activo=0,fecha_baja=?,baja_utc=? WHERE integrante=?',
+                    [OperationalTime::local($instant),$instant,$member['id']]);
+            }
             $this->validateHierarchy((int) $container['id']);
-            $this->repository->history((int) $container['id'],(int) $member['id'],$active ? 'reactivacion' : 'baja',['active'=>$member['activo'],'responsible'=>$member['nodo_padre']],['active'=>$active]);
+            $this->repository->history((int) $container['id'],(int) $member['id'],$active ? 'reactivacion' : 'baja',['active'=>$member['activo'],'responsible'=>$member['nodo_padre']],['active'=>$active],instant:$instant);
         });
     }
 
@@ -619,13 +639,14 @@ class StructureService extends Service
         foreach ($this->repository->rows($sql,$params) as $member) if ($this->repository->children((int) $member['id'])!==[]) throw new HttpError('Resuelve primero quién asumirá el equipo directo mediante una transferencia o reasignación.',409);
     }
 
-    private function move(array $container, array $member, ?array $destination, string $mode, ?array $replacement, string $reason): void
+    private function move(array $container, array $member, ?array $destination, string $mode, ?array $replacement, string $reason,?string $instant=null): void
     {
         if ($destination && $this->repository->descendant((int) $member['id'],(int) $destination['id'])) throw new InvalidArgumentException('El cambio produciría un ciclo de responsabilidad.');
-        if ($mode === 'integrante') $this->handoff($container,$member,$replacement);
+        $instant ??= OperationalTime::now();
+        if ($mode === 'integrante') $this->handoff($container,$member,$replacement,$instant);
         $this->repository->moveTeam((int) $member['id'],isset($destination['id']) ? (int) $destination['id'] : null);
         $this->validateHierarchy((int) $container['id']);
-        $this->repository->history((int) $container['id'],(int) $member['id'],'transferencia_' . $mode,['responsible'=>$member['nodo_padre']],['responsible'=>$destination['id'] ?? null],null,$reason);
+        $this->repository->history((int) $container['id'],(int) $member['id'],'transferencia_' . $mode,['responsible'=>$member['nodo_padre']],['responsible'=>$destination['id'] ?? null],null,$reason,$instant);
     }
 
     private function approver(array $container, array $member, ?array $destination, array $elections, array $affectedPersons): int
@@ -667,10 +688,12 @@ class StructureService extends Service
             foreach ($elections as $process) $approval = $approval || (int) ($this->repository->rows('SELECT requiere_aprobacion FROM procesos_estructura_config WHERE proceso=?',[$process['id']])[0]['requiere_aprobacion'] ?? 1)===1;
             if (!$approval) { $this->move($container,$member,$destination,$mode,$replacement,$reason); return ['state'=>'aplicada']; }
             $approver = $this->approver($container,$member,$destination,$elections,[...$persons,...($destination ? [(int) $destination['persona']] : []),...($replacement ? [(int) $replacement['persona']] : [])]); $requestUuid = $this->generateUuidBinary();
-            $this->repository->execute('INSERT INTO estructura_transferencias (uuid,estructura,integrante,origen,destino,reemplazo,modalidad,version,solicitante,aprobador,motivo,fecha) VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW())',[$requestUuid,$container['id'],$member['id'],$member['nodo_padre'],$destination['id'] ?? null,$replacement['id'] ?? null,$mode,$container['version'],Auth::id(),$approver,$reason]);
+            $instant=OperationalTime::now();
+            $local=OperationalTime::local($instant);
+            $this->repository->execute('INSERT INTO estructura_transferencias (uuid,estructura,integrante,origen,destino,reemplazo,modalidad,version,solicitante,aprobador,motivo,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',[$requestUuid,$container['id'],$member['id'],$member['nodo_padre'],$destination['id'] ?? null,$replacement['id'] ?? null,$mode,$container['version'],Auth::id(),$approver,$reason,$local,$instant]);
             // Solicitar no altera la versión estructural usada para detectar solicitudes obsoletas.
-            $this->repository->execute("INSERT INTO estructura_historial (estructura,integrante,accion,usuario,despues,motivo,fecha) VALUES (?,?,'solicitud_transferencia',?,?,?,NOW())",[$container['id'],$member['id'],Auth::id(),json_encode(['request'=>$this->uuidBinaryToString($requestUuid),'approver'=>$approver],JSON_THROW_ON_ERROR),$reason]);
-            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($this->repository->connection())))->record((int) $container['organizacion'],null,'solicitud_transferencia','estructura_transferencias',$this->uuidBinaryToString($requestUuid),null,['solicitante'=>Auth::id(),'aprobador'=>$approver,'version'=>$container['version']]);
+            $this->repository->execute("INSERT INTO estructura_historial (estructura,integrante,accion,usuario,despues,motivo,fecha,fecha_utc) VALUES (?,?,'solicitud_transferencia',?,?,?,?,?)",[$container['id'],$member['id'],Auth::id(),json_encode(['request'=>$this->uuidBinaryToString($requestUuid),'approver'=>$approver],JSON_THROW_ON_ERROR),$reason,$local,$instant]);
+            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($this->repository->connection())))->record((int) $container['organizacion'],null,'solicitud_transferencia','estructura_transferencias',$this->uuidBinaryToString($requestUuid),null,['solicitante'=>Auth::id(),'aprobador'=>$approver,'version'=>$container['version']],instant:$instant);
             return ['id'=>$this->uuidBinaryToString($requestUuid),'state'=>'pendiente'];
         });
     }
@@ -691,13 +714,14 @@ class StructureService extends Service
             $approved = $this->normalizeStatus($data['approved'] ?? null);
             $reason = $this->normalizeRequiredText($data['reason'] ?? null,'Indica el motivo de la resolución.');
             if (mb_strlen($reason)>500) throw new InvalidArgumentException('El motivo es demasiado largo.');
+            $instant=OperationalTime::now();
             if ($approved) {
                 if ((int) $container['version']!==(int) $request['version']) throw new HttpError('La estructura cambió desde la solicitud. Solicita nuevamente la transferencia.',409);
                 $this->guard($container,'estructura.transferir_' . $request['modalidad'],[...$persons,...($destination ? [(int) $destination['persona']] : [])],(int) $request['solicitante']);
-                $this->move($container,$member,$destination,$request['modalidad'],$replacement,$request['motivo']);
+                $this->move($container,$member,$destination,$request['modalidad'],$replacement,$request['motivo'],$instant);
             }
-            $this->repository->execute('UPDATE estructura_transferencias SET estado=?,resuelto_por=?,motivo_resolucion=?,fecha_resolucion=NOW() WHERE id=?',[\App\Services\Common\ApprovalState::decision((bool) $approved),Auth::id(),$reason,$request['id']]);
-            $this->repository->history((int) $container['id'],(int) $member['id'],$approved ? 'aprobacion_transferencia' : 'rechazo_transferencia',null,['request'=>$requestUuid],null,$reason);
+            $this->repository->execute('UPDATE estructura_transferencias SET estado=?,resuelto_por=?,motivo_resolucion=?,fecha_resolucion=?,resolucion_utc=? WHERE id=?',[\App\Services\Common\ApprovalState::decision((bool) $approved),Auth::id(),$reason,OperationalTime::local($instant),$instant,$request['id']]);
+            $this->repository->history((int) $container['id'],(int) $member['id'],$approved ? 'aprobacion_transferencia' : 'rechazo_transferencia',null,['request'=>$requestUuid],null,$reason,$instant);
         });
     }
 
@@ -709,7 +733,8 @@ class StructureService extends Service
             $created = $this->create($data); $target = $this->repository->container($this->uuidStringToBinary($created['id']));
             $this->repository->execute('UPDATE estructuras_organizacionales SET clonada_de=? WHERE id=?',[$source['id'],$target['id']]);
             $mapping = []; $original = $this->repository->members((int) $source['id']);
-            foreach ($original as $member) $mapping[$member['id']] = $this->repository->insert('INSERT INTO estructura (uuid,contenedor,persona,nivel,nombre_nodo,activo,f_asignacion,f_baja) VALUES (?,?,?,1,?,?,?,?)',[$this->generateUuidBinary(),$target['id'],$member['persona'],$member['nombre_nodo'],$member['activo'],$member['f_asignacion'],$member['f_baja']]);
+            $instant=$target['fecha_utc'];
+            foreach ($original as $member) $mapping[$member['id']] = $this->repository->insert('INSERT INTO estructura (uuid,contenedor,persona,nivel,nombre_nodo,activo,f_asignacion,f_baja,asignacion_utc,baja_utc) VALUES (?,?,?,1,?,?,?,?,?,?)',[$this->generateUuidBinary(),$target['id'],$member['persona'],$member['nombre_nodo'],$member['activo'],$member['f_asignacion'],$member['f_baja'],$member['asignacion_utc'],$member['baja_utc']]);
             foreach ($original as $member) if ($member['nodo_padre']!==null) $this->repository->execute('UPDATE estructura SET nodo_padre=? WHERE id=?',[$mapping[$member['nodo_padre']],$mapping[$member['id']]]);
             foreach ($this->repository->rows('SELECT r.* FROM estructura_relaciones r JOIN estructura e ON e.id=r.ancestro WHERE e.contenedor=?',[$source['id']]) as $relation) $this->repository->execute('INSERT INTO estructura_relaciones VALUES (?,?,?)',[$mapping[$relation['ancestro']],$mapping[$relation['descendiente']],$relation['profundidad']]);
             foreach ($this->repository->elections((int) $target['id']) as $process) foreach ($original as $member) {
@@ -721,19 +746,19 @@ class StructureService extends Service
                     if (!$targetLevel) {
                         (new PermissionRepository($this->repository->connection()))->require(Auth::id() ?? 0,'niveles.administrar',(int) $process['id']);
                         $newUuid = $this->generateUuidBinary();
-                        $this->repository->execute('INSERT INTO niveles_organizacionales (uuid,proceso,nombre,orden,activo,puede_reclutar,permite_mismo_nivel,editado_por,fecha) VALUES (?,?,?,?,?,?,?,?,NOW())',[$newUuid,$process['id'],$sourceLevel['nombre'],$sourceLevel['orden'],$sourceLevel['activo'],$sourceLevel['puede_reclutar'],$sourceLevel['permite_mismo_nivel'],Auth::id()]);
+                        $this->repository->execute('INSERT INTO niveles_organizacionales (uuid,proceso,nombre,orden,activo,puede_reclutar,permite_mismo_nivel,editado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?)',[$newUuid,$process['id'],$sourceLevel['nombre'],$sourceLevel['orden'],$sourceLevel['activo'],$sourceLevel['puede_reclutar'],$sourceLevel['permite_mismo_nivel'],Auth::id(),OperationalTime::local($instant),$instant]);
                         $targetLevel = ['uuid'=>$newUuid];
                     }
                     $levelUuid = $this->uuidBinaryToString($targetLevel['uuid']);
                 }
-                $this->projection([...$member,'id'=>$mapping[$member['id']]],(int) $process['id'],$this->level((int) $process['id'],$levelUuid,(bool) $member['activo']));
+                $this->projection([...$member,'id'=>$mapping[$member['id']]],(int) $process['id'],$this->level((int) $process['id'],$levelUuid,(bool) $member['activo']),$instant);
             }
             foreach ($original as $member) {
                 $snapshotLevels = $this->repository->rows('SELECT pe.proceso,n.nombre,n.orden,n.activo,n.puede_reclutar,n.permite_mismo_nivel FROM estructura_integrantes_procesos ep JOIN procesos_electorales pe ON pe.id=ep.proceso LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel WHERE ep.integrante=?',[$member['id']]);
-                $this->repository->history((int) $target['id'],$mapping[$member['id']],'clonacion_integrante',null,['source_member'=>$this->uuidBinaryToString($member['uuid']),'person'=>$member['persona'],'responsible'=>$member['nodo_padre'],'active'=>$member['activo'],'levels'=>$snapshotLevels]);
+                $this->repository->history((int) $target['id'],$mapping[$member['id']],'clonacion_integrante',null,['source_member'=>$this->uuidBinaryToString($member['uuid']),'person'=>$member['persona'],'responsible'=>$member['nodo_padre'],'active'=>$member['activo'],'levels'=>$snapshotLevels],instant:$instant);
             }
             $this->validateHierarchy((int) $target['id']);
-            $this->repository->history((int) $target['id'],null,'clonacion',null,['source'=>$uuid,'members'=>count($mapping)]);
+            $this->repository->history((int) $target['id'],null,'clonacion',null,['source'=>$uuid,'members'=>count($mapping)],instant:$instant);
             return $created;
         });
     }
@@ -743,12 +768,15 @@ class StructureService extends Service
         $container = $this->repository->container($this->uuidStringToBinary($uuid)); $process = $this->visible($container);
         // El historial detallado puede contener información de todo el equipo.
         $this->fullScope('estructura.administrar',$process);
-        return $this->repository->rows('SELECT h.id,h.accion,h.antes,h.despues,h.motivo,h.fecha,u.usuario FROM estructura_historial h LEFT JOIN usuarios u ON u.id=h.usuario WHERE h.estructura=? ORDER BY h.id DESC LIMIT ' . (int) $page['limit'] . ' OFFSET ' . (int) $page['offset'],[$container['id']]);
+        $rows=$this->repository->rows('SELECT h.id,h.accion,h.antes,h.despues,h.motivo,h.fecha,h.fecha_utc,u.usuario FROM estructura_historial h LEFT JOIN usuarios u ON u.id=h.usuario WHERE h.estructura=? ORDER BY h.id DESC LIMIT ' . (int) $page['limit'] . ' OFFSET ' . (int) $page['offset'],[$container['id']]);
+        return array_map(static fn(array $row)=>OperationalTime::present($row,['fecha'=>'fecha_utc']),$rows);
     }
 
     public function requests(string $uuid, array $page): array
     {
         $container = $this->repository->container($this->uuidStringToBinary($uuid)); $this->visible($container);
-        return array_map(fn ($row) => ['id'=>$this->uuidBinaryToString($row['uuid']),'state'=>$row['estado'],'mode'=>$row['modalidad'],'reason'=>$row['motivo'],'date'=>$row['fecha'],'can_resolve'=>Auth::isSuperAdmin() || (int) $row['aprobador']===Auth::id()],$this->repository->rows('SELECT * FROM estructura_transferencias WHERE estructura=? AND (solicitante=? OR aprobador=? OR ?=1) ORDER BY id DESC LIMIT ' . (int) $page['limit'] . ' OFFSET ' . (int) $page['offset'],[$container['id'],Auth::id(),Auth::id(),Auth::isSuperAdmin() ? 1 : 0]));
+        return array_map(fn ($row) => ['id'=>$this->uuidBinaryToString($row['uuid']),'state'=>$row['estado'],'mode'=>$row['modalidad'],'reason'=>$row['motivo'],
+            'date'=>OperationalTime::local($row['fecha_utc'],$row['fecha']),'fecha_utc'=>OperationalTime::iso($row['fecha_utc']),
+            'resolucion_utc'=>OperationalTime::iso($row['resolucion_utc']),'can_resolve'=>Auth::isSuperAdmin() || (int) $row['aprobador']===Auth::id()],$this->repository->rows('SELECT * FROM estructura_transferencias WHERE estructura=? AND (solicitante=? OR aprobador=? OR ?=1) ORDER BY id DESC LIMIT ' . (int) $page['limit'] . ' OFFSET ' . (int) $page['offset'],[$container['id'],Auth::id(),Auth::id(),Auth::isSuperAdmin() ? 1 : 0]));
     }
 }

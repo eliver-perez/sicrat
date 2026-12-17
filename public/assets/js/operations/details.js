@@ -14,7 +14,15 @@
 		conversaciones:{permission:'mensajes',title:'Mensajería',create:'conversation',newLabel:'Nueva conversación',help:'Coordinación entre cuentas SICRAT. Los contactos sin cuenta reciben únicamente comunicaciones externas autorizadas.',states:[]}
 	};
 	Object.entries(definitions).forEach(([entity,definition])=>window.SicratOperations.handlers[entity]=definition);
-	definitions.interacciones.detail=async(app,row,summary)=>app.description(summary,{'Persona':row.persona_nombre,'Fecha':row.f_interaccion,'Tipo':row.type,'Resultado':row.resultado,'Notas':row.notas,'Elecciones relacionadas':row.processes.map(process=>process.nombre).join(', ')});
+	definitions.interacciones.detail=async(app,row,summary)=>{
+        app.description(summary,{'Persona':row.persona_nombre,'Fecha de la actividad':row.f_interaccion,'Fecha de registro':row.f_registro,
+            'Registró':row.recorder,'Tipo':row.type,'Resultado':row.resultado,'Notas':row.notas,
+            'Elecciones relacionadas':row.processes.map(process=>process.nombre).join(', '),...window.SicratRecordPlace?.(row)});
+        if (row.person_card && typeof window.openPerson==='function') {
+            summary.append(window.SicratUI.labeledAction(app.button('Consultar ficha de Persona',()=>window.openPerson(row.person_card)),
+                'Consultar ficha de Persona','contact-round'));
+        }
+    };
 	definitions.tareas.detail=async(app,row,summary,actions)=>{
 		app.description(summary,{'Título':row.titulo,'Descripción':row.descripcion,'Modalidad':app.label(row.modalidad),'Estado':app.label(row.estado),'Inicio':row.fecha_inicio,'Fecha límite':row.fecha_limite,'Validación requerida':!!Number(row.requiere_validacion),'Progreso':row.progress.completed+' / '+row.progress.total+' completaron','Pendientes de validación':row.progress.validation});
 		const list=app.text('div','','ux-section');summary.append(list);
@@ -38,32 +46,15 @@
 	definitions.eventos.detail=async(app,row,summary,actions)=>{
 		if(row.inventory_summary?.length){const inventory=app.text('div');summary.append(app.text('h6','Materiales del evento','mt-4'),inventory);app.table(inventory,[['Artículo','articulo'],['Movimiento',item=>app.label(item.tipo)],['Cantidad','cantidad'],['Unidad','unidad']],row.inventory_summary);}
 		app.description(summary,{'Evento':row.evento,'Tipo':row.type_name,'Inicio':row.fecha_inicio,'Fin':row.fecha_fin,'Lugar':row.lugar,'Descripción':row.descripcion,'Estado':app.label(row.estado),'Control de participantes':app.label(row.control_participantes),'Notas':row.notas});
-		if(row.control_participantes==='individual') {
-			const participants=app.text('div','','ux-section');summary.append(participants);await app.pager(participants,'operations/eventos/'+row.uuid+'/participants',[['Participante','nombre'],['Estado',participant=>app.label(participant.estado)],['Asistencia','asistencia_en']],(cell,participant)=>{
-				if(app.can('eventos.asistencia'))cell.append(app.button('Actualizar asistencia',()=>attendance(app,row,participant)));
-				if(row.qr_habilitado && app.can('eventos.asistencia'))cell.append(app.button('Mostrar QR',async()=>{const result=await app.api('operations/eventos/'+row.uuid+'/participants/'+participant.uuid+'/qr');const target=app.node('operation-settings-content');target.replaceChildren(app.text('p','Este QR requiere iniciar sesión y contar con autorización para registrar asistencia.'));const image=document.createElement('img');image.src=result.image;image.alt='QR de asistencia autorizado';image.width=256;target.append(image);app.node('operation-settings-title').textContent='QR de asistencia';app.node('operation-settings-dialog').showModal();}));
-			}).load();
-			if(app.can('eventos.asistencia'))actions.append(app.button('Agregar participante',()=>attendance(app,row)));
-		}else if(row.control_participantes==='agregado') {
-			summary.append(app.text('p','Conteo agregado: '+(row.cantidad_asistentes ?? 'Sin registrar'),'ux-section'));
-			if(app.can('eventos.asistencia'))app.form(actions,'Registrar conteo agregado',form=>{app.field(form,'count','Cantidad de asistentes','number',row.cantidad_asistentes ?? '',true).min='0';},async data=>{await app.api('operations/eventos/'+row.uuid+'/attendance','POST',{...data,version:row.version});await app.open(row.uuid);});
-		}else summary.append(app.text('p','Este evento no exige registro de asistentes.','ux-section'));
-		if(app.can('eventos.editar'))app.form(actions,'Actualizar evento',form=>{app.field(form,'title','Nombre','text',row.evento,true);app.field(form,'place','Lugar','text',row.lugar);app.field(form,'state','Estado','select',row.estado,true,{programado:'Programado',en_curso:'En curso',finalizado:'Finalizado',cancelado:'Cancelado'});app.field(form,'notes','Notas','textarea',row.notas);},async data=>{await app.api('operations/eventos/'+row.uuid,'PUT',{...data,version:row.version});await app.open(row.uuid);});
-	};
-	async function attendance(app,row,participant = null) {
-		const target=app.node('operation-settings-content');target.replaceChildren();app.node('operation-settings-title').textContent=participant ? 'Actualizar asistencia' : 'Agregar participante';
-		let picker=null,external=null,added=0;const recent=[];const counter=app.text('p','Registrados en esta sesión: 0','ux-help');const recentList=app.text('div');
-		const form=app.form(target,'Participante',fields=>{if(participant)fields.append(app.text('p',participant.nombre,'ux-full'));app.field(fields,'state','Estado','select',participant?.estado || 'invitado',true,{invitado:'Invitado',confirmado:'Confirmado',asistio:'Asistió',no_asistio:'No asistió',cancelo:'Canceló'});},async data=>{
-			const name=external?.checked ? data.external_name : picker?.select.selectedOptions[0]?.textContent || participant?.nombre;
-			const payload={...data,participant:participant?.uuid || '',person:external?.checked ? '' : picker?.values() || ''};await app.api('operations/eventos/'+row.uuid+'/attendance','POST',payload);
-			if(participant){app.node('operation-settings-dialog').close();await app.open(row.uuid);}
-			else{added++;recent.unshift({nombre:name,estado:app.label(data.state)});counter.textContent='Registrados en esta sesión: '+added;app.table(recentList,[['Participante','nombre'],['Estado','estado']],recent.slice(0,10));form.reset();await picker?.reset();external?.dispatchEvent(new Event('change'));}
-			app.notice('Asistencia guardada correctamente.');
-		},participant ? 'Guardar asistencia' : 'Guardar y agregar otro');
-		if(!participant){picker=await app.personPicker(form,'Persona participante','asistencia');if(row.permite_externos){external=app.check(form,'external','Registrar invitado externo');const name=app.field(form,'external_name','Nombre del invitado','text');app.field(form,'external_contact','Contacto','text');external.addEventListener('change',()=>{picker.select.disabled=external.checked;picker.box.hidden=external.checked;name.required=external.checked;});}}
-		if(!participant)target.append(counter,recentList);
-		app.node('operation-settings-dialog').showModal();
-	}
+        if (row.control_participantes === 'agregado') summary.append(app.text('p','Conteo agregado: '+(row.cantidad_asistentes ?? 'Sin registrar'),'ux-section'));
+        if (app.events) {
+            actions.append(app.events.button('Ver participantes','users',()=>{ app.node('operation-detail-dialog').close(); return app.events.select(row.uuid); }));
+            if (row.can_edit && row.estado !== 'cancelado') actions.append(app.events.button('Editar evento','pencil',()=>{
+                app.node('operation-detail-dialog').close();
+                return app.events.edit(row.uuid);
+            }));
+        }
+    };
 	['peticiones','incidencias'].forEach(entity=>definitions[entity].detail=async(app,row,summary,actions)=>{
 		app.description(summary,{'Folio':row.folio,'Categoría':row.categoria_nombre || row.categoria,'Solicitante o persona relacionada':row.solicitante_externo || row.persona_nombre,'Contacto externo':row.contacto_externo,'Capturado por':row.capturista_nombre,'Responsable':row.responsable_nombre,'Descripción':row.descripcion,'Estado':app.label(row.estado),'Validación requerida':!!Number(row.requiere_validacion),'Resolución':row.resolucion});
 		if(row.approval_uuid && app.can('aprobaciones.ver'))actions.append(app.button('Revisar validación pendiente',()=>app.approval(row.approval_uuid)));
@@ -74,7 +65,17 @@
 			const section=app.text('details','','ux-section');section.append(app.text('summary','Reasignar responsable'));actions.append(section);let responsible=null;const retained={};
 			const form=app.form(section,'Reasignación y acceso del capturista',fields=>{fields.append(app.text('p','La validación pendiente se cancela. El nuevo cierre evaluará al responsable y aprobador vigentes.','ux-full op-small-note'));['ver','comentar','editar','transferir','cancelar'].forEach(action=>{if(app.can(entity+'.'+action))retained[action]=app.check(fields,'retain_'+action,app.label(action),action==='ver');});app.field(fields,'reason','Motivo','textarea','',true);},async data=>{await app.api('operations/'+entity+'/'+row.uuid+'/reassign','POST',{...data,responsible:responsible.values(),retained:Object.fromEntries(Object.entries(retained).map(([action,field])=>[action,field.checked ? 1 : 0])),version:row.version});await app.open(row.uuid);},'Reasignar');responsible=await app.personPicker(form,'Nuevo responsable','transferir',false,[],true);
 		}
-		if(app.can(entity+'.cancelar') && !['cerrada','cancelada','validacion'].includes(row.estado))app.form(actions,'Cancelar conservando historial',form=>app.field(form,'reason','Motivo','textarea','',true),async data=>{await app.api('operations/'+entity+'/'+row.uuid+'/cancel','POST',{...data,version:row.version});await app.open(row.uuid);},'Cancelar registro');
+        if (row.actions?.cancelar && !['cerrada','cancelada','validacion'].includes(row.estado)) {
+            const cancel=app.form(actions,'Cancelar conservando historial',form=>app.field(form,'reason','Motivo','textarea','',true),async data=>{
+                if (!await window.SicratFeedback.confirm('¿Confirmas la cancelación definitiva de '+row.folio+'?',
+                    {confirm:'Cancelar registro',customClass:{confirmButton:'btn events-danger',cancelButton:'btn'}})) return;
+                await app.api('operations/'+entity+'/'+row.uuid+'/cancel','POST',{...data,version:row.version});
+                await app.open(row.uuid);
+            },'Cancelar registro').querySelector('[type=submit]');
+            cancel.classList.remove('bg-primary');
+            cancel.classList.add('events-danger');
+            window.SicratUI.labeledAction(cancel,'Cancelar registro','circle-x');
+        }
 		const timeline=app.text('div','','ux-section');timeline.append(app.text('h6','Seguimientos y cambios de estado'));actions.append(timeline);const historyList=app.text('div');timeline.append(historyList);const caseHistory=app.pager(historyList,'operations/'+entity+'/'+row.uuid+'/history',[['Fecha','fecha'],['Actividad',item=>app.label(item.accion)],['Responsable','usuario'],['Seguimiento','nota']]);await caseHistory.load();
 	});
 	definitions.transporte.detail=async(app,row,summary,actions)=>{
@@ -120,11 +121,14 @@
 		}
 	};
 	const questionTypes={TEXTO:'Texto breve',TEXTO_LARGO:'Texto largo',NUMERO:'Número',SI_NO:'Sí / No',SELECCION_UNICA:'Una opción',SELECCION_MULTIPLE:'Varias opciones',ESCALA:'Escala',FECHA:'Fecha'};
-	async function answer(app,row,response = null,correct = false) {
-		const saved=response ? await app.api('operations/encuestas/'+row.uuid+'/responses/'+response) : null;const target=app.node('operation-settings-content');target.replaceChildren();app.node('operation-settings-title').textContent=correct ? 'Corregir respuesta con historial' : 'Aplicar encuesta';let person=null;
-		const answers={};let draft=null;const form=app.form(target,correct ? 'Corrección autorizada' : 'Persona encuestada y captura',fields=> {
-			fields.append(app.text('p','La observación del capturista se registra como tal y no se presenta como respuesta directa de la persona.','ux-full op-small-note'));
-			if(!correct)app.field(fields,'mode','Modalidad','select',saved?.mode || 'asistida',true,{asistida:'Capturada con la persona',autocaptura:'Mi propia respuesta',observacion:'Observación del capturista'});
+	async function answer(app,row,response = null,correct = false, stale = () => false) {
+		const saved=response ? await app.api('operations/encuestas/'+row.uuid+'/responses/'+response) : null;
+        if (stale()) return;
+        const target=app.text('div');
+        let person=null;const anonymous=row.privacidad==='anonima'; const submission=anonymous ? window.SicratSecurity.uuid() : null;
+		const answers={};let draft=null;const form=app.form(target,correct ? 'Corrección autorizada' : anonymous ? 'Captura anónima' : 'Persona encuestada y captura',fields=> {
+			if (!anonymous) fields.append(app.text('p','La observación del capturista se registra como tal y no se presenta como respuesta directa de la persona.','ux-full op-small-note'));
+			if(!correct && !anonymous)app.field(fields,'mode','Modalidad','select',saved?.mode || 'asistida',true,{asistida:'Capturada con la persona',autocaptura:'Mi propia respuesta',observacion:'Observación del capturista'});
 			row.questions.forEach(question=>{const choices=Object.fromEntries(question.options.map(option=>[option.value,option.label]));const types={NUMERO:'number',ESCALA:'number',FECHA:'date',TEXTO_LARGO:'textarea'};const options=question.type==='SI_NO' ? {'':'Selecciona','1':'Sí','0':'No'} : question.type.startsWith('SELECCION') ? {'':'Selecciona',...choices} : null;
 				const control=app.field(fields,question.key,question.title,types[question.type] || 'text',saved?.answers[question.key] ?? '',!!Number(question.required),options);
 				if(question.type==='SELECCION_MULTIPLE'){control.multiple=true;control.size=5;Array.from(control.options).filter(option=>option.value==='').forEach(option=>option.remove());Array.from(control.options).forEach(option=>option.selected=(saved?.answers[question.key] || []).includes(option.value));}
@@ -136,17 +140,44 @@
 				}
 				if(question.type==='SI_NO' && saved?.answers[question.key]!=null)control.value=saved.answers[question.key] ? '1' : '0';answers[question.key]={control,question,holder};
 			});
-			if(correct)app.field(fields,'reason','Motivo de corrección','textarea','',true);else draft=app.check(fields,'draft','Guardar como borrador');
+			if(correct)app.field(fields,'reason','Motivo de corrección','textarea','',true);else if(!anonymous) draft=app.check(fields,'draft','Guardar como borrador');
 		},async data=> {
 			const values={};Object.entries(answers).forEach(([key,item])=>{const control=item.control;if(control.disabled || control.value==='')return;values[key]=control.multiple ? Array.from(control.selectedOptions).map(option=>option.value).filter(Boolean) : ['NUMERO','ESCALA','SI_NO'].includes(item.question.type) ? Number(control.value) : control.value;});
 			if(correct)await app.api('operations/encuestas/'+row.uuid+'/responses/'+response,'PUT',{answers:values,reason:data.reason,revision:saved.revision});
-			else await app.api('operations/encuestas/'+row.uuid+'/answer','POST',{...data,answers:values,person:person.values(),response:response || '',draft:draft.checked ? 1 : 0});
-			app.node('operation-settings-dialog').close();app.notice(correct ? 'Corrección registrada con historial.' : draft.checked ? 'Borrador guardado.' : 'Respuesta enviada.');
+			else if (anonymous) await app.api('operations/encuestas/'+row.uuid+'/answer','POST',{answers:values,submission});
+            else await app.api('operations/encuestas/'+row.uuid+'/answer','POST',{...data,answers:values,person:person.values(),response:response || '',draft:draft.checked ? 1 : 0});
+			app.node('operation-settings-dialog').close();app.notice(correct ? 'Corrección registrada con historial.' : draft?.checked ? 'Borrador guardado.' : 'Respuesta enviada.');
 			await app.afterSurveySaved?.();
 		},correct ? 'Guardar corrección' : 'Guardar respuesta');
-		if(!correct)person=await app.personPicker(form,'Persona encuestada','aplicar',false,saved?.person ? [{uuid:saved.person,label:saved.person_name}] : (app.initialPerson || []),true,'encuestas');
-		function conditions() { row.questions.forEach(question=>{const item=answers[question.key];const when=question.config.when;if(!when)return;const previous=answers[when.question]?.control;const values=previous?.multiple ? Array.from(previous.selectedOptions).map(option=>option.value) : [previous?.value];const expected=typeof when.equals==='boolean' ? when.equals ? '1' : '0' : String(when.equals);const visible=values.includes(expected);item.control.disabled=!visible;item.holder.hidden=!visible;item.holder.querySelectorAll('[data-scale-option]').forEach(input=>input.disabled=!visible);}); }
-		form.addEventListener('change',conditions);conditions();if(draft)draft.addEventListener('change',()=>Object.values(answers).forEach(item=>{item.control.required=!draft.checked && !!Number(item.question.required);item.holder.querySelectorAll('[data-scale-option]').forEach(input=>input.required=item.control.required);}));app.node('operation-settings-dialog').showModal();
+		if(!correct && !anonymous)person=await app.personPicker(form,'Persona encuestada','aplicar',false,saved?.person ? [{uuid:saved.person,label:saved.person_name}] : (app.initialPerson || []),true,'encuestas');
+		function conditions() { row.questions.forEach(question=>{const item=answers[question.key];const when=question.config?.when;if(!when)return;const previous=answers[when.question]?.control;const values=previous?.multiple ? Array.from(previous.selectedOptions).map(option=>option.value) : [previous?.value];const expected=typeof when.equals==='boolean' ? when.equals ? '1' : '0' : String(when.equals);const visible=values.includes(expected);item.control.disabled=!visible;item.holder.hidden=!visible;item.holder.querySelectorAll('[data-scale-option]').forEach(input=>input.disabled=!visible);}); }
+		form.addEventListener('change',conditions);conditions();if(draft)draft.addEventListener('change',()=>Object.values(answers).forEach(item=>{item.control.required=!draft.checked && !!Number(item.question.required);item.holder.querySelectorAll('[data-scale-option]').forEach(input=>input.required=item.control.required);}));if (stale()) return;
+        const dialog=app.node('operation-settings-dialog');
+        const content=app.node('operation-settings-content');
+        const submit=form.querySelector('button[type=submit]');
+        window.SicratUI.labeledAction(submit,correct ? 'Guardar corrección' : 'Guardar respuesta','save');
+        app.node('operation-settings-title').textContent=correct ? 'Corregir respuesta con historial' : 'Aplicar encuesta';
+        content.replaceChildren(form);
+        if (saved?.state==='borrador' && !correct && app.can('archivos.subir')) {
+            const section=window.SicratUI.accordion(app.text('details','','ux-section'),'Adjuntar evidencia al borrador','image');
+            content.append(section);
+            const upload=app.form(section,'',fields=>{
+                app.field(fields,'evidence','Imagen','file','',true).accept='image/jpeg,image/png,image/webp';
+            },async (values,form)=>{
+                const body=new FormData();
+                body.append('file',form.elements.evidence.files[0]);
+                body.append('entity','encuestas_aplicaciones');
+                body.append('record',response);
+                body.append('process',String(row.proceso));
+                const result=await fetch(window.SicratPhase3.base+'/api/files',{method:'POST',credentials:'same-origin',
+                    headers:{'X-CSRF-Token':document.querySelector('meta[name=csrf-token]').content},body});
+                if (!result.ok) throw new Error((await result.json()).message);
+                form.reset();
+                app.notice('Evidencia guardada en el borrador.');
+            },'Subir evidencia');
+            window.SicratUI.labeledAction(upload.querySelector('button[type=submit]'),'Subir evidencia','upload');
+        }
+        app.openModal(dialog);
 	}
 	window.SicratOperations.answerSurvey = answer;
 	definitions.conversaciones.detail=async(app,row,summary,actions)=> {

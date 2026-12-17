@@ -35,7 +35,7 @@ window.SicratUI = {
         return activate;
     },
     label(code) {
-        const words = {codigo_persona:'Código de persona',f_registro:'Fecha de registro',f_nacimiento:'Fecha de nacimiento',activo:'Estado',paterno:'Apellido paterno',materno:'Apellido materno',curp_unica:'Impedir CURP repetida',clave_elector_unica:'Impedir clave de elector repetida',personas:'Personas',participaciones:'Participaciones',usuarios:'Usuarios',usuarios_accesos:'Usuarios y accesos',estructura:'Estructura',niveles:'Niveles organizacionales',permisos:'Permisos',modulos:'Módulos',aprobaciones:'Aprobaciones',archivos:'Archivos',exportaciones:'Exportaciones',notificaciones:'Notificaciones',auditoria:'Auditoría',trabajos:'Trabajos',respaldos:'Respaldos',admin:'Administración',captura:'Captura de personas',ver:'Ver',crear:'Crear',editar:'Editar',eliminar:'Eliminar',administrar:'Administrar',formar:'Incorporar integrantes',transferir:'Transferir integrantes',resolver:'Resolver',subir:'Subir',descargar:'Descargar',generar:'Generar',seleccionar:'Seleccionar',autorizar:'Autorizar',aprobar:'Aprobar',solicitar:'Solicitar',leer:'Leer',bd:'Base de datos',archivos_full:'Archivos completos',incremental:'Archivos incrementales',completo:'Base de datos y archivos',exportacion:'Exportación',respaldo:'Respaldo',restauracion:'Restauración',verificar_respaldo:'Verificar respaldo',notificacion:'Notificación',mantenimiento:'Mantenimiento',paquete:'Paquete de datos',pendiente:'Pendiente',ejecutando:'En proceso',reintento:'Esperando reintento',completado:'Completado',completada:'Completada',fallido:'Fallido',fallida:'Fallida',cancelado:'Cancelado',cancelada:'Cancelada',aprobada:'Aprobada',rechazada:'Rechazada',expirada:'Expirada',enviado:'Enviado',incierto:'Requiere revisión',personas_procesos:'Participación electoral',usuarios_procesos:'Accesos electorales',usuarios_tipos:'Roles',estructura_transferencias:'Transferencias',niveles_organizacionales:'Niveles organizacionales',procesos_estructura_config:'Reglas de estructura',organizaciones:'Organizaciones',procesos_electorales:'Elecciones',permisos_usuarios_tipo:'Permisos del rol',permisos_usuarios:'Excepciones por usuario',notificaciones_config:'Canales de notificación',crear_persona:'Registrar persona',editar_persona:'Editar persona',participacion:'Participación electoral',configuracion:'Configuración',prueba_fase4:'Comprobación de servicios'};
+        const words = {codigo_persona:'Código de persona',f_registro:'Fecha de registro',f_nacimiento:'Fecha de nacimiento',activo:'Estado',paterno:'Apellido paterno',materno:'Apellido materno',curp_unica:'Impedir CURP repetida',clave_elector_unica:'Impedir clave de elector repetida',personas:'Personas',participaciones:'Participaciones',usuarios:'Usuarios',usuarios_accesos:'Usuarios y accesos',estructura:'Estructura',niveles:'Niveles organizacionales',permisos:'Permisos',modulos:'Módulos',aprobaciones:'Aprobaciones',archivos:'Archivos',exportaciones:'Exportaciones',notificaciones:'Notificaciones',auditoria:'Auditoría',trabajos:'Trabajos',respaldos:'Respaldos',admin:'Administración',captura:'Captura de personas',ver:'Ver',crear:'Crear',editar:'Editar',eliminar:'Eliminar',administrar:'Administrar',formar:'Incorporar integrantes',transferir:'Transferir integrantes',resolver:'Resolver',subir:'Subir',descargar:'Descargar',generar:'Generar',seleccionar:'Seleccionar',autorizar:'Autorizar',aprobar:'Aprobar',solicitar:'Solicitar',leer:'Leer',bd:'Base de datos',archivos_full:'Archivos completos',incremental:'Archivos incrementales',completo:'Base de datos y archivos',exportacion:'Exportación',respaldo:'Respaldo',restauracion:'Restauración',verificar_respaldo:'Verificar respaldo',notificacion:'Notificación',mantenimiento:'Mantenimiento',geocodificacion:'Geocodificación',personas_fotografias:'Fotografías de personas',geografia_ubicaciones:'Ubicaciones autorizadas',paquete:'Paquete de datos',pendiente:'Pendiente',ejecutando:'En proceso',reintento:'Esperando reintento',completado:'Completado',completada:'Completada',fallido:'Fallido',fallida:'Fallida',cancelado:'Cancelado',cancelada:'Cancelada',aprobada:'Aprobada',rechazada:'Rechazada',expirada:'Expirada',enviado:'Enviado',incierto:'Requiere revisión',personas_procesos:'Participación electoral',usuarios_procesos:'Accesos electorales',usuarios_tipos:'Roles',estructura_transferencias:'Transferencias',niveles_organizacionales:'Niveles organizacionales',procesos_estructura_config:'Reglas de estructura',organizaciones:'Organizaciones',procesos_electorales:'Elecciones',permisos_usuarios_tipo:'Permisos del rol',permisos_usuarios:'Excepciones por usuario',notificaciones_config:'Canales de notificación',crear_persona:'Registrar persona',editar_persona:'Editar persona',participacion:'Participación electoral',configuracion:'Configuración',prueba_fase4:'Comprobación de servicios'};
         if (words[code]) return words[code];
         const parts = String(code || '').split('.');
         if (parts.length === 2 && words[parts[0]] && words[parts[1]]) return words[parts[1]] + ' ' + words[parts[0]].toLowerCase();
@@ -85,6 +85,21 @@ Object.assign(window.SicratUI, {
         chevron.classList.add('ux-accordion-chevron');
         header.append(chevron);
         return details;
+    },
+    instantFormatter(timeZone,timeStyle='short') {
+        const format = new Intl.DateTimeFormat('es-MX',{dateStyle:'short',timeStyle,timeZone:timeZone || 'America/Mexico_City'});
+        return value => {
+            const time = typeof value === 'string' && value.includes('-')
+                ? new Date(value.replace(' ','T')+(/[Zz]$|[+-]\d{2}:\d{2}$/.test(value) ? '' : 'Z')).getTime() : Number(value)*1000;
+            return value == null || !Number.isFinite(time) ? '—' : format.format(time);
+        };
+    },
+    civilInputFormatter(timeZone) {
+        const format = new Intl.DateTimeFormat('en-CA', {timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+        return instant => {
+            const parts = Object.fromEntries(format.formatToParts(instant).map(({type,value}) => [type,value]));
+            return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+        };
     },
     metric(label, value, icon, tone) {
         const card = document.createElement('div');
@@ -178,6 +193,13 @@ Object.assign(window.SicratUI, {
         const code=row.codigo_persona || row.code || '';
         const name=row.nombre || row.name || row.titulo || '';
         return row.label || [code,name].filter(Boolean).join(' · ') || 'Registro seleccionado';
+    },
+    selectionPanel(target,render,{key='value',top=target.scrollTop,restoreScroll=true,focus=''}={}) {
+        const attribute = 'data-'+key;
+        const active = target.contains(document.activeElement) && document.activeElement.closest('['+attribute+']')?.getAttribute(attribute);
+        render();
+        if (restoreScroll) target.scrollTop = top;
+        if (active) target.querySelector('['+attribute+'="'+CSS.escape(active)+'"]'+focus)?.focus({preventScroll:true});
     },
     selectionTable(target,{rows,selected=new Set(),multiple=false,choose,actions=null,label='Registros disponibles'}) {
         target.replaceChildren();target.classList.add('ux-selection-scroll');

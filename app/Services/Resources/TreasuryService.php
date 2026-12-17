@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -48,7 +49,7 @@ class TreasuryService extends BaseService
 			$method=$this->reference('metodos',$data['metodo'] ?? null,$ctx['organizacion']);
 			if($state==='recibido' && ($account===null || $method===null)) throw new \InvalidArgumentException('Selecciona cuenta y método de recepción.');
 			$amount=Amount::parse($data['monto'] ?? null);
-			$row=$this->repository->create('ingresos',[...$this->document($ctx,$state),'categoria'=>$category,'concepto'=>Values::text($data['concepto'] ?? null,180),'fuente'=>Values::text($data['fuente'] ?? null,180),'monto'=>Amount::format($amount),'cuenta'=>$account,'metodo'=>$method,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d')),'notas'=>Values::text($data['notas'] ?? '',4000,true)]);
+			$row=$this->repository->create('ingresos',[...$this->document($ctx,$state),'categoria'=>$category,'concepto'=>Values::text($data['concepto'] ?? null,180),'fuente'=>Values::text($data['fuente'] ?? null,180),'monto'=>Amount::format($amount),'cuenta'=>$account,'metodo'=>$method,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? OperationalTime::today()),'notas'=>Values::text($data['notas'] ?? '',4000,true)]);
 			if($state==='recibido') $this->cash($row,'ingreso',(int) $row['id'],$account,1,$amount,$row['fecha_operacion']);
 			$this->context->history('ingresos',$row,'crear','',null,['estado'=>$state,'monto'=>$row['monto']]);
 			return Context::present($row);
@@ -63,7 +64,7 @@ class TreasuryService extends BaseService
 			if($row['estado']!=='prometido') throw new HttpError('El ingreso no admite recepción.',409);
 			$account=$this->reference('cuentas',$data['cuenta'] ?? null,(int) $row['organizacion']) ?? throw new \InvalidArgumentException('Selecciona cuenta.');
 			$method=$this->reference('metodos',$data['metodo'] ?? null,(int) $row['organizacion']) ?? throw new \InvalidArgumentException('Selecciona método.');
-			$date=Values::date($data['fecha_operacion'] ?? date('Y-m-d'));
+			$date=Values::date($data['fecha_operacion'] ?? OperationalTime::today());
 			$this->repository->update('ingresos',(int) $row['id'],['estado'=>'recibido','cuenta'=>$account,'metodo'=>$method,'fecha_operacion'=>$date]);
 			$this->cash($row,'ingreso',(int) $row['id'],$account,1,Amount::parse($row['monto']),$date);
 			$this->context->history('ingresos',$row,'recibir','',null,['monto'=>$row['monto']]);
@@ -81,7 +82,7 @@ class TreasuryService extends BaseService
 			if($row['estado']==='recibido') {
 				$amount=Amount::parse($row['monto']);
 				if($this->accountBalance((int) $row['cuenta'])<$amount) throw new HttpError('El ingreso tiene fondos utilizados. Registra una corrección sin borrar su historia.',409);
-				$this->cash($row,'ingreso_reversa',(int) $row['id'],(int) $row['cuenta'],-1,$amount,Values::date($data['fecha_operacion'] ?? date('Y-m-d')));
+				$this->cash($row,'ingreso_reversa',(int) $row['id'],(int) $row['cuenta'],-1,$amount,Values::date($data['fecha_operacion'] ?? OperationalTime::today()));
 			}
 			$this->repository->update('ingresos',(int) $row['id'],['estado'=>'cancelado']);
 			$this->context->history('ingresos',$row,'cancelar',$reason,['estado'=>$row['estado']],['estado'=>'cancelado']);
@@ -108,8 +109,10 @@ class TreasuryService extends BaseService
 			$reason=Values::text($data['motivo'] ?? null,500);
 			$service=new self($this->repository,'transferencias');
 			$row=$this->repository->create('transferencias',[...$service->document($ctx,'aplicado'),'origen'=>$origin,'destino'=>$dest,'monto'=>Amount::format($amount),'motivo'=>$reason,'idempotencia'=>$key]);
-			foreach([[$origin,-1],[$dest,1]] as [$account,$sign]) $this->cash($row,'transferencia',(int) $row['id'],$account,$sign,$amount,date('Y-m-d'));
-			$this->context->history('transferencias',$row,'transferir',$reason,null,['monto'=>$row['monto']]);
+			$effectiveDay=OperationalTime::local($row['fecha_utc'],format:'Y-m-d');
+			foreach([[$origin,-1],[$dest,1]] as [$account,$sign]) $this->cash($row,'transferencia',(int) $row['id'],$account,$sign,$amount,$effectiveDay);
+			$this->context->history('transferencias',$row,'transferir',$reason,null,
+				['monto'=>$row['monto'],'fecha_operacion'=>$effectiveDay],instant:$row['fecha_utc']);
 			return Context::present($row);
 		});
 	}

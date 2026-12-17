@@ -42,8 +42,8 @@ globalThis.SicratPwaVault = (() => {
             && elapsed(value) >= 0 && remaining(value) > 0;
     }
     function assert(client) {
+        if (client && active && !clients.has(client)) throw new Error('Desbloquea tu perfil offline para consultar información guardada.');
         if (!valid()) { lock(); throw new Error('Se requiere conexión a Internet. Han pasado más de 12 horas desde la última verificación de acceso o cambió el reloj del dispositivo.'); }
-        if (client && !clients.has(client)) throw new Error('Desbloquea tu perfil offline para consultar información guardada.');
         return active;
     }
     async function persist(value) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Auth;
 
 use PDO;
+use App\Services\Operations\OperationalTime;
 
 class SessionValidator
 {
@@ -30,12 +31,15 @@ class SessionValidator
                 INNER JOIN usuarios u ON u.id = s.usuario
                 INNER JOIN usuarios_tipos ut ON ut.id = u.tipo_usuario
             WHERE s.usuario = :usuario AND s.token_hash = :token
-                AND s.destruida_en IS NULL AND s.expira_en > :ahora AND u.activo = 1
+                AND s.destruida_en IS NULL AND u.activo = 1
+                AND (s.expira_utc > :ahora OR (s.expira_utc IS NULL AND s.expira_en > :hora_anterior))
             LIMIT 1
         ");
         $statement->bindValue(':usuario', $userId, PDO::PARAM_INT);
         $statement->bindValue(':token', hash_hmac('sha256', hex2bin($token), $salt, true), PDO::PARAM_LOB);
-        $statement->bindValue(':ahora', date('Y-m-d H:i:s'));
+        $now = OperationalTime::now();
+        $statement->bindValue(':ahora', $now);
+        $statement->bindValue(':hora_anterior', OperationalTime::legacyLocal($now));
         $statement->execute();
         $user = $statement->fetch(PDO::FETCH_ASSOC);
         if (!$user) {
@@ -89,7 +93,9 @@ class SessionValidator
         $_SESSION['SICRAT_DENIED_PERMISSIONS'] = $effective['denied'];
         $_SESSION['SICRAT_PERSON_ID'] = $user['persona'] === null ? null : (int) $user['persona'];
 
-        $statement = $this->db->prepare('UPDATE usuarios_sesiones SET ultima_actividad = NOW() WHERE id = :id');
+        $statement = $this->db->prepare('UPDATE usuarios_sesiones SET ultima_actividad = :local, actividad_utc = :utc WHERE id = :id');
+        $statement->bindValue(':local', OperationalTime::local($now));
+        $statement->bindValue(':utc', $now);
         $statement->bindValue(':id', $user['sesion_id'], PDO::PARAM_LOB);
         $statement->execute();
         $_SESSION['SICRAT_LAST_ACTIVITY'] = time();

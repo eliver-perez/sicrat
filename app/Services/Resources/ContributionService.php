@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -53,7 +54,8 @@ class ContributionService extends BaseService
 				$fields=[...$fields,'articulo'=>$item,'almacen'=>$warehouse['id'],'cantidad'=>Amount::format(Amount::parse($data['cantidad'] ?? null,3),3),'valor'=>Amount::format(Amount::parse($data['costo_unitario'] ?? '0',2,true)),'recepcion'=>$mode];
 			}
 			$row=$this->repository->create('aportaciones',[...$this->document($ctx,$state),...$fields]);
-			$this->context->history('aportaciones',$row,'registrar','',null,['tipo'=>$type,'recepcion'=>$row['recepcion'] ?? null,'estado'=>$state]);
+			$this->context->history('aportaciones',$row,'registrar','',null,
+				['tipo'=>$type,'recepcion'=>$row['recepcion'] ?? null,'estado'=>$state],instant:$row['fecha_utc']);
 			return Context::present($row);
 		});
 	}
@@ -67,7 +69,7 @@ class ContributionService extends BaseService
 			$this->repository->update('aportaciones',(int) $row['id'],['estado'=>'validada']);
 			$this->context->history('aportaciones',$row,'validar',$reason,null,['estado'=>'validada']);
 			if($row['recepcion']==='directa') return $this->receive($uuid,$data);
-			(new Alerts($this->repository))->pendingReceipt($row,date('Y-m-d'));
+			(new Alerts($this->repository))->pendingReceipt($row,OperationalTime::today());
 			return $this->detail($uuid);
 		});
 	}
@@ -82,7 +84,7 @@ class ContributionService extends BaseService
 			if($row['tipo']!=='especie' || $row['estado']!=='validada') throw new HttpError('Primero valida administrativamente la donación.',409);
 			$item=$this->repository->raw('articulos',(int) $row['articulo']);
 			$warehouse=$this->repository->raw('almacenes',(int) $row['almacen']);
-			$movement=(new InventoryService($this->repository))->create(['proceso'=>$row['proceso']===null ? 'organizacion' : (int) $row['proceso'],'tipo'=>'donacion','articulo'=>Values::uuidText($item['uuid']),'almacen'=>Values::uuidText($warehouse['uuid']),'cantidad'=>$row['cantidad'],'costo_unitario'=>$row['valor'],'motivo'=>Values::text($data['motivo'] ?? 'Recepción de donación validada',500),'idempotencia'=>'donacion:'.$uuid,'fecha_operacion'=>$data['fecha_operacion'] ?? date('Y-m-d')]);
+			$movement=(new InventoryService($this->repository))->create(['proceso'=>$row['proceso']===null ? 'organizacion' : (int) $row['proceso'],'tipo'=>'donacion','articulo'=>Values::uuidText($item['uuid']),'almacen'=>Values::uuidText($warehouse['uuid']),'cantidad'=>$row['cantidad'],'costo_unitario'=>$row['valor'],'motivo'=>Values::text($data['motivo'] ?? 'Recepción de donación validada',500),'idempotencia'=>'donacion:'.$uuid,'fecha_operacion'=>$data['fecha_operacion'] ?? OperationalTime::today()]);
 			$this->repository->update('aportaciones',(int) $row['id'],['movimiento'=>$movement['id'],'estado'=>'recibida']);
 			$this->context->history('aportaciones',$row,'recibir',Values::text($data['motivo'] ?? 'Recepción de donación validada',500),null,['movimiento'=>$movement['folio']]);
 			return $this->detail($uuid);

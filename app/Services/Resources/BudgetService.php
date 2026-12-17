@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -29,14 +31,14 @@ class BudgetService extends BaseService
 		$row=[...$row,...$this->totals((int) $row['id'])];
 		$row['elecciones']=$this->repository->rows('SELECT pe.uuid,pe.proceso nombre FROM finanzas_presupuestos_procesos bp JOIN procesos_electorales pe ON pe.id=bp.proceso WHERE bp.presupuesto=? ORDER BY pe.id',[$row['id']]);
 		foreach($row['elecciones'] as &$election) $election=Context::present($election);
-		$row['revisiones']=$this->repository->rows('SELECT r.uuid,r.tipo,r.motivo,r.antes,r.despues,r.version,r.fecha,u.nombre actor FROM finanzas_presupuestos_revisiones r JOIN usuarios u ON u.id=r.usuario WHERE r.presupuesto=? ORDER BY r.id DESC LIMIT 100',[$row['id']]);
+		$row['revisiones']=$this->repository->rows('SELECT r.uuid,r.tipo,r.motivo,r.antes,r.despues,r.version,r.fecha,r.fecha_utc,u.nombre actor FROM finanzas_presupuestos_revisiones r JOIN usuarios u ON u.id=r.usuario WHERE r.presupuesto=? ORDER BY r.id DESC LIMIT 100',[$row['id']]);
 		foreach($row['revisiones'] as &$revision) $revision=Context::present($revision);
 		return $row;
 	}
 
-	private function revision(array $row,int $after,string $type,string $reason,?string $transfer = null): void
+	private function revision(array $row,int $after,string $type,string $reason,string $instant,?string $transfer = null): void
 	{
-		$this->repository->execute('INSERT INTO finanzas_presupuestos_revisiones (uuid,presupuesto,transferencia,usuario,tipo,motivo,antes,despues,version,fecha) VALUES (?,?,?,?,?,?,?,?,?,NOW())',[Values::binary(Values::uuid()),$row['id'],$transfer===null ? null : Values::binary($transfer),$this->context->actor(),$type,$reason,$row['monto'],Amount::format($after),$row['version']]);
+		$this->repository->execute('INSERT INTO finanzas_presupuestos_revisiones (uuid,presupuesto,transferencia,usuario,tipo,motivo,antes,despues,version,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[Values::binary(Values::uuid()),$row['id'],$transfer===null ? null : Values::binary($transfer),$this->context->actor(),$type,$reason,$row['monto'],Amount::format($after),$row['version'],OperationalTime::local($instant),$instant]);
 	}
 
 	public function create(array $data): array
@@ -68,7 +70,7 @@ class BudgetService extends BaseService
 			$initial=$row;
 			$initial['monto']='0.00';
 			$reason=Values::text($data['motivo'] ?? 'Presupuesto inicial',500);
-			$this->revision($initial,$amount,'inicial',$reason);
+			$this->revision($initial,$amount,'inicial',$reason,$row['fecha_utc']);
 			$this->context->history('presupuestos',$row,'crear',$reason,null,['monto'=>$row['monto']]);
 			return Context::present($this->enrich($row));
 		});
@@ -86,8 +88,9 @@ class BudgetService extends BaseService
 			$this->repository->update('presupuestos',(int) $row['id'],['monto'=>Amount::format($after)]);
 			$new=$this->repository->raw('presupuestos',(int) $row['id']);
 			$new['monto']=$row['monto'];
-			$this->revision($new,$after,$after>=Amount::parse($row['monto'],2,true) ? 'ampliacion' : 'reduccion',$reason);
-			$this->context->history('presupuestos',$row,'revisar',$reason,['monto'=>$row['monto']],['monto'=>Amount::format($after)]);
+			$instant=OperationalTime::now();
+			$this->revision($new,$after,$after>=Amount::parse($row['monto'],2,true) ? 'ampliacion' : 'reduccion',$reason,$instant);
+			$this->context->history('presupuestos',$row,'revisar',$reason,['monto'=>$row['monto']],['monto'=>Amount::format($after)],instant:$instant);
 			return $this->detail($uuid);
 		});
 	}
@@ -102,13 +105,14 @@ class BudgetService extends BaseService
 			if($origin['id']===$dest['id'] || $origin['organizacion']!==$dest['organizacion']) throw new \InvalidArgumentException('Destino inválido.');
 			if($amount>Amount::signed($this->totals((int) $origin['id'])['disponible'])) throw new HttpError('La transferencia excede el disponible.',409);
 			$operation=Values::uuid();
+			$instant=OperationalTime::now();
 			foreach([[$origin,-$amount],[$dest,$amount]] as [$row,$delta]) {
 				$after=Amount::add(Amount::parse($row['monto'],2,true),$delta);
 				$this->repository->update('presupuestos',(int) $row['id'],['monto'=>Amount::format($after)]);
 				$old=$row;
 				$old['version']++;
-				$this->revision($old,$after,'transferencia',$reason,$operation);
-				$this->context->history('presupuestos',$row,'transferir',$reason,['monto'=>$row['monto']],['monto'=>Amount::format($after),'transferencia'=>$operation]);
+				$this->revision($old,$after,'transferencia',$reason,$instant,$operation);
+				$this->context->history('presupuestos',$row,'transferir',$reason,['monto'=>$row['monto']],['monto'=>Amount::format($after),'transferencia'=>$operation],instant:$instant);
 			}
 			return ['operacion'=>$operation];
 		});

@@ -11,13 +11,15 @@ use App\Services\Common\ActorContext;
 use App\Services\Common\NotificationService;
 use App\Services\Common\QueueService;
 use App\Services\Common\Values;
+use App\Services\Operations\OperationalTime;
 
 class Notifications
 {
     public function __construct(private CommonRepository $repository) {}
-    public function event(string $type,string $title,string $summary,array $recipients=[],?string $booth=null): void
+    public function event(string $type,string $title,string $summary,array $recipients=[],?string $booth=null,?string $instant=null): void
     {
         $ctx=new Context($this->repository);
+        $instant ??= OperationalTime::now();
         $permission=$booth ? 'resultados.validar' : 'jornada.configurar';
         $forced=$recipients ? ' OR u.id IN('.implode(',',array_fill(0,count($recipients),'?')).')' : '';
         $users=$this->repository->rows("SELECT u.id FROM usuarios u JOIN usuarios_tipos t ON t.id=u.tipo_usuario WHERE u.activo=1 AND (t.codigo='superadmin' OR (u.organizacion=? AND EXISTS(SELECT 1 FROM usuarios_procesos up WHERE up.usuario=u.id AND up.proceso=? AND up.activo=1 AND up.f_baja IS NULL AND (EXISTS(SELECT 1 FROM permisos_usuarios_tipo rp WHERE rp.tipo=up.tipo_usuario AND rp.permiso=? AND rp.valor=1 AND (rp.proceso IS NULL OR rp.proceso=up.proceso)) OR EXISTS(SELECT 1 FROM permisos_usuarios individual WHERE individual.usuario=u.id AND individual.organizacion=u.organizacion AND individual.permiso=? AND individual.valor=1 AND (individual.proceso IS NULL OR individual.proceso=up.proceso)) $forced))))",[$ctx->organization,$ctx->process,$permission,$permission,...$recipients]);
@@ -31,7 +33,7 @@ class Notifications
                     else $authorized=$effective['super'] || (bool)array_intersect(['organizacion','eleccion'],$effective['scopes'][$permission] ?? []);
                 } catch(HttpError) { }
             }
-            if($authorized) (new NotificationService($this->repository))->internal($id,$ctx->organization,$ctx->process,'jornada.'.$type,$title,$summary,'jornada',$booth,'/jornada/'.($booth ? '?casilla='.$booth : ''));
+            if($authorized) (new NotificationService($this->repository))->internal($id,$ctx->organization,$ctx->process,'jornada.'.$type,$title,$summary,'jornada',$booth,'/jornada/'.($booth ? '?casilla='.$booth : ''),$instant);
         }
     }
     public function settings(array $filters=[],?array $data=null): array
@@ -49,13 +51,22 @@ class Notifications
             $language=$channel==='whatsapp' ? Values::text($data['idioma'] ?? 'es_MX',12) : null;
             $this->repository->transaction(function() use($ctx,$user,$channel,$mode,$frequency,$active,$template,$language,$include) {
                 $ctx->lock('jornada.configurar');$ctx->broad('notificaciones.administrar',true);$this->recipient($ctx,(int)$user['id'],$mode);
-                $this->repository->execute('INSERT INTO jornada_avisos(uuid,organizacion,proceso,usuario,canal,modo,frecuencia,plantilla,idioma,activo,creado_por,incluir_totales,incluir_avance,incluir_estado) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE modo=VALUES(modo),frecuencia=VALUES(frecuencia),incluir_totales=VALUES(incluir_totales),incluir_avance=VALUES(incluir_avance),incluir_estado=VALUES(incluir_estado),plantilla=VALUES(plantilla),idioma=VALUES(idioma),activo=VALUES(activo),creado_por=VALUES(creado_por),version=version+1',[random_bytes(16),$ctx->organization,$ctx->process,$user['id'],$channel,$mode,$frequency,$template,$language,$active,$ctx->actor,...array_values($include)]);
-                (new \App\Services\Common\AuditService($this->repository))->record($ctx->organization,$ctx->process,'configurar','jornada_avisos',$ctx->process,null,['usuario'=>$user['id'],'canal'=>$channel,'modo'=>$mode,'frecuencia'=>$frequency,'activo'=>$active]);
+                $instant=OperationalTime::now();
+                $this->repository->execute('INSERT INTO jornada_avisos(uuid,organizacion,proceso,usuario,canal,modo,frecuencia,plantilla,idioma,activo,creado_por,incluir_totales,incluir_avance,incluir_estado,actualizacion_utc)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE modo=VALUES(modo),frecuencia=VALUES(frecuencia),incluir_totales=VALUES(incluir_totales),
+                    incluir_avance=VALUES(incluir_avance),incluir_estado=VALUES(incluir_estado),plantilla=VALUES(plantilla),idioma=VALUES(idioma),activo=VALUES(activo),
+                    creado_por=VALUES(creado_por),actualizacion_utc=VALUES(actualizacion_utc),version=version+1',
+                    [random_bytes(16),$ctx->organization,$ctx->process,$user['id'],$channel,$mode,$frequency,$template,$language,$active,$ctx->actor,...array_values($include),$instant]);
+                (new \App\Services\Common\AuditService($this->repository))->record($ctx->organization,$ctx->process,'configurar','jornada_avisos',$ctx->process,null,
+                    ['usuario'=>$user['id'],'canal'=>$channel,'modo'=>$mode,'frecuencia'=>$frequency,'activo'=>$active],instant:$instant);
             });
         }
         $limit=Pagination::limit($filters['limit'] ?? 25);$offset=Pagination::offset($filters['offset'] ?? 0);
         $rows=$this->repository->rows('SELECT a.*,u.nombre FROM jornada_avisos a JOIN usuarios u ON u.id=a.usuario WHERE a.proceso=? ORDER BY a.id LIMIT '.($limit+1).' OFFSET '.$offset,[$ctx->process]);
-        foreach($rows as &$row) $row['uuid']=Values::uuidText($row['uuid']);unset($row);
+        foreach($rows as &$row) {
+            $row['uuid']=Values::uuidText($row['uuid']);
+            $row['actualizacion_utc']=OperationalTime::iso($row['actualizacion_utc']);
+        }unset($row);
         return ['rows'=>array_slice($rows,0,$limit),'pagination'=>Pagination::response($rows,$limit,$offset)];
     }
     private function recipient(Context $ctx,int $user,string $mode): void
@@ -67,10 +78,11 @@ class Notifications
     }
     public function schedule(?\DateTimeImmutable $now=null): int
     {
-        $now ??= new \DateTimeImmutable();$count=0;
+        $now=OperationalTime::instant($now);$count=0;
+        $queue=new QueueService($this->repository);
         foreach($this->repository->rows("SELECT a.* FROM jornada_avisos a JOIN jornada_config c ON c.proceso=a.proceso WHERE a.activo=1 AND c.estado='abierta'") as $setting) {
             $slot=(int)floor($now->getTimestamp()/((int)$setting['frecuencia']*60));
-            (new QueueService($this->repository))->enqueue('jornada_resumen',['aviso'=>(int)$setting['id'],'slot'=>$slot],(int)$setting['organizacion'],(int)$setting['proceso'],(int)$setting['creado_por'],'jornada:'.$setting['id'].':'.$slot);$count++;
+            $queue->enqueue('jornada_resumen',['aviso'=>(int)$setting['id'],'slot'=>$slot],(int)$setting['organizacion'],(int)$setting['proceso'],(int)$setting['creado_por'],'jornada:'.$setting['id'].':'.$slot,createdAt:$now);$count++;
         }
         return $count;
     }
@@ -86,11 +98,15 @@ class Notifications
             if((int)$setting['incluir_estado'])$body.=' Estado de Jornada: '.($this->repository->one('SELECT estado FROM jornada_config WHERE proceso=?',[$ctx->process])['estado']).'.';
             if((int)$setting['incluir_avance'])$body.=' Casillas capturadas: '.$progress['capturadas'].'/'.$progress['esperadas'].'. Validadas: '.$progress['validadas'].'.';
             if((int)$setting['incluir_totales'])$body.=' Total de acta: '.$summary['total_acta'].'. '.implode('; ',$totals).(count($summary['candidaturas'])>8 ? '; consulta el informe para las demás candidaturas' : '').'.';
-            $body.=' Actualización UTC: '.gmdate('Y-m-d H:i:s').'.';
+            $now=OperationalTime::instant();
+            $instant=OperationalTime::now($now);
+            $body.=' Actualización UTC: '.OperationalTime::iso($instant).'.';
             $content=$setting['canal']==='email' ? ['title'=>'SICRAT · Resumen administrativo '.$setting['modo'],'summary'=>$body] : ['language'=>$setting['idioma'],'parameters'=>[mb_substr($body,0,500)]];
-            $this->repository->transaction(function() use($ctx,$setting,$slot,$content) {
-                $envio=(new NotificationService($this->repository))->outgoing((int)$setting['persona'],$ctx->organization,$ctx->process,$setting['canal'],$content,'jornada:'.$setting['id'].':'.$slot,$setting['plantilla']);
-                $this->repository->execute('INSERT IGNORE INTO jornada_envios(envio,aviso,modo,version) VALUES(?,?,?,?)',[$envio,$setting['id'],$setting['modo'],$setting['version']]);
+            $this->repository->transaction(function() use($ctx,$setting,$slot,$content,$now,$instant) {
+                $envio=(new NotificationService($this->repository))->outgoing((int)$setting['persona'],$ctx->organization,$ctx->process,$setting['canal'],$content,
+                    'jornada:'.$setting['id'].':'.$slot,$setting['plantilla'],$now);
+                $this->repository->execute('INSERT IGNORE INTO jornada_envios(envio,aviso,modo,version,generado_utc) VALUES(?,?,?,?,?)',
+                    [$envio,$setting['id'],$setting['modo'],$setting['version'],$instant]);
             });
         });
     }

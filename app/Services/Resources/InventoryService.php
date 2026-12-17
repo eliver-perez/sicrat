@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
@@ -35,7 +36,10 @@ class InventoryService extends BaseService
 	private function movement(array $ctx,array $fields): array
 	{
 		$row=$this->repository->create('movimientos',[...$this->document($ctx,$fields['estado'] ?? 'aplicado'),...$fields]);
-		$this->context->history('movimientos',$row,$row['tipo'],$row['motivo'],null,['articulo'=>$row['articulo'],'almacen'=>$row['almacen'],'cantidad'=>$row['cantidad'],'valor'=>$row['valor'],'estado'=>$row['estado'],'operacion'=>Values::uuidText($row['operacion'])]);
+		$this->context->history('movimientos',$row,$row['tipo'],$row['motivo'],null,
+			['articulo'=>$row['articulo'],'almacen'=>$row['almacen'],'cantidad'=>$row['cantidad'],'valor'=>$row['valor'],
+				'estado'=>$row['estado'],'operacion'=>Values::uuidText($row['operacion']),'fecha_operacion'=>$row['fecha_operacion']],
+			instant:$row['fecha_utc']);
 		return $row;
 	}
 
@@ -85,7 +89,7 @@ class InventoryService extends BaseService
 				$received=Amount::signed($this->repository->one("SELECT COALESCE(SUM(valor),0) valor FROM inventario_movimientos WHERE gasto=? AND estado='aplicado'",[$expense])['valor']);
 				if(Amount::add($received,$value)>Amount::parse($gas['monto'])) throw new HttpError('El valor recibido excede el importe de la compra.',409);
 			}
-			$fields=[...$related,'origen_catalogo'=>$origin,'articulo'=>$item,'almacen'=>$warehouse['id'],'tipo'=>$type,'cantidad'=>Amount::format($in ? $quantity : -$quantity,3),'valor'=>Amount::format($in ? $value : -$value),'responsable'=>$responsible,'evento'=>$event,'gasto'=>$expense,'operacion'=>Values::binary(Values::uuid()),'idempotencia'=>$key,'motivo'=>$reason,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d'))];
+			$fields=[...$related,'origen_catalogo'=>$origin,'articulo'=>$item,'almacen'=>$warehouse['id'],'tipo'=>$type,'cantidad'=>Amount::format($in ? $quantity : -$quantity,3),'valor'=>Amount::format($in ? $value : -$value),'responsable'=>$responsible,'evento'=>$event,'gasto'=>$expense,'operacion'=>Values::binary(Values::uuid()),'idempotencia'=>$key,'motivo'=>$reason,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? OperationalTime::today())];
 			$approval=in_array($type,['perdida','dano'],true) && (int) $warehouse['validar_mermas']===1;
 			if($approval) $fields['estado']='validacion';
 			$row=$this->movement($ctx,$fields);
@@ -123,7 +127,8 @@ class InventoryService extends BaseService
 			$value=$this->valuation($item,(int) $origin['id'],$quantity);
 			$operation=Values::uuid();
 			$reason=Values::text($data['motivo'] ?? null,500);
-			foreach([[$origin,-1,'transferencia_out',':salida'],[$dest,1,'transferencia_in',':entrada']] as [$warehouse,$sign,$type,$suffix]) $this->movement($ctx,['articulo'=>$item,'almacen'=>$warehouse['id'],'tipo'=>$type,'cantidad'=>Amount::format($sign*$quantity,3),'valor'=>Amount::format($sign*$value),'operacion'=>Values::binary($operation),'idempotencia'=>$key.$suffix,'motivo'=>$reason,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d'))]);
+			$effectiveDay=Values::date($data['fecha_operacion'] ?? OperationalTime::today());
+			foreach([[$origin,-1,'transferencia_out',':salida'],[$dest,1,'transferencia_in',':entrada']] as [$warehouse,$sign,$type,$suffix]) $this->movement($ctx,['articulo'=>$item,'almacen'=>$warehouse['id'],'tipo'=>$type,'cantidad'=>Amount::format($sign*$quantity,3),'valor'=>Amount::format($sign*$value),'operacion'=>Values::binary($operation),'idempotencia'=>$key.$suffix,'motivo'=>$reason,'fecha_operacion'=>$effectiveDay]);
 			return ['operacion'=>$operation];
 		});
 	}
@@ -147,7 +152,7 @@ class InventoryService extends BaseService
 			$remainingValue=-Amount::signed($row['valor'])-Amount::signed($returned['valor']);
 			$value=$quantity===$remaining ? $remainingValue : min($remainingValue,Amount::ratio(-Amount::signed($row['valor']),$quantity,-Amount::signed($row['cantidad'],3)));
 			$ctx=['organizacion'=>$row['organizacion'],'proceso'=>$row['proceso'],'creado_por'=>$this->context->actor()];
-			$return=$this->movement($ctx,['articulo'=>$row['articulo'],'almacen'=>$row['almacen'],'tipo'=>'devolucion','cantidad'=>Amount::format($quantity,3),'valor'=>Amount::format($value),'origen'=>$row['id'],'evento'=>$row['evento'],'relacion_entidad'=>$row['relacion_entidad'],'relacion_id'=>$row['relacion_id'],'responsable'=>$row['responsable'],'operacion'=>Values::binary(Values::uuid()),'idempotencia'=>$key,'motivo'=>Values::text($data['motivo'] ?? null,500),'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d'))]);
+			$return=$this->movement($ctx,['articulo'=>$row['articulo'],'almacen'=>$row['almacen'],'tipo'=>'devolucion','cantidad'=>Amount::format($quantity,3),'valor'=>Amount::format($value),'origen'=>$row['id'],'evento'=>$row['evento'],'relacion_entidad'=>$row['relacion_entidad'],'relacion_id'=>$row['relacion_id'],'responsable'=>$row['responsable'],'operacion'=>Values::binary(Values::uuid()),'idempotencia'=>$key,'motivo'=>Values::text($data['motivo'] ?? null,500),'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? OperationalTime::today())]);
 			return Context::present($return);
 		});
 	}
@@ -159,6 +164,7 @@ class InventoryService extends BaseService
 			$reason=Values::text($data['motivo'] ?? null,500);
 			$rows=str_starts_with($row['tipo'],'transferencia_') ? $this->repository->rows('SELECT * FROM inventario_movimientos WHERE operacion=? ORDER BY cantidad ASC',[$row['operacion']]) : [$row];
 			$operation=Values::uuid();
+			$effectiveDay=Values::date($data['fecha_operacion'] ?? OperationalTime::today());
 			foreach($rows as $original) {
 				$this->warehouse((int) $original['almacen'],'inventario.ajustar',(int) $row['organizacion']);
 				if($original['estado']!=='aplicado' || $original['reversa_de']!==null || $original['origen']!==null || $this->repository->one('SELECT id FROM inventario_movimientos WHERE reversa_de=? OR origen=? LIMIT 1',[$original['id'],$original['id']])) throw new HttpError('El movimiento tiene devoluciones o una reversión; conserva su historia.',409);
@@ -167,7 +173,7 @@ class InventoryService extends BaseService
 				$stock=$this->stock((int) $original['articulo'],(int) $original['almacen']);
 				if(Amount::signed($stock['cantidad'],3)-$quantity<0 || Amount::signed($stock['valor'])-$value<0) throw new HttpError('Las existencias recibidas ya fueron utilizadas. Registra un ajuste autorizado.',409);
 				if($quantity>0 && !str_starts_with($original['tipo'],'transferencia_') && $this->repository->one("SELECT id FROM inventario_movimientos WHERE articulo=? AND almacen=? AND id>? AND cantidad<0 AND estado='aplicado' LIMIT 1",[$original['articulo'],$original['almacen'],$original['id']])) throw new HttpError('La entrada tiene salidas posteriores; conserva la recepción y registra un ajuste.',409);
-				$this->movement(['organizacion'=>$original['organizacion'],'proceso'=>$original['proceso'],'creado_por'=>$this->context->actor()],['articulo'=>$original['articulo'],'almacen'=>$original['almacen'],'tipo'=>'reversa','cantidad'=>Amount::format(-$quantity,3),'valor'=>Amount::format(-$value),'gasto'=>$original['gasto'],'evento'=>$original['evento'],'relacion_entidad'=>$original['relacion_entidad'],'relacion_id'=>$original['relacion_id'],'reversa_de'=>$original['id'],'operacion'=>Values::binary($operation),'idempotencia'=>'reversa:'.Values::uuidText($original['uuid']),'motivo'=>$reason,'fecha_operacion'=>Values::date($data['fecha_operacion'] ?? date('Y-m-d'))]);
+				$this->movement(['organizacion'=>$original['organizacion'],'proceso'=>$original['proceso'],'creado_por'=>$this->context->actor()],['articulo'=>$original['articulo'],'almacen'=>$original['almacen'],'tipo'=>'reversa','cantidad'=>Amount::format(-$quantity,3),'valor'=>Amount::format(-$value),'gasto'=>$original['gasto'],'evento'=>$original['evento'],'relacion_entidad'=>$original['relacion_entidad'],'relacion_id'=>$original['relacion_id'],'reversa_de'=>$original['id'],'operacion'=>Values::binary($operation),'idempotencia'=>'reversa:'.Values::uuidText($original['uuid']),'motivo'=>$reason,'fecha_operacion'=>$effectiveDay]);
 			}
 			return ['operacion'=>$operation];
 		});
@@ -187,7 +193,7 @@ class InventoryService extends BaseService
 			$fields['valor']=Amount::format(-$this->valuation((int) $row['articulo'],(int) $row['almacen'],-Amount::signed($row['cantidad'],3)));
 		}
 		$this->repository->update('movimientos',(int) $row['id'],$fields);
-		$this->context->history('movimientos',$row,'resolver_merma','',null,$fields,$actor);
+		$this->context->history('movimientos',$row,'resolver_merma','',null,$fields,$actor,$approval['resuelta_utc'] ?? null);
 		(new Alerts($this->repository))->notify((int) $row['creado_por'],$row,'Merma revisada','Consulta el resultado de la validación.','merma_resultado:'.$row['id']);
 	}
 

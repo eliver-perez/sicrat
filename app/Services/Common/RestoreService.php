@@ -7,6 +7,7 @@ namespace App\Services\Common;
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
+use App\Services\Operations\OperationalTime;
 
 class RestoreService
 {
@@ -51,9 +52,10 @@ class RestoreService
 			$row=$this->repository->one('SELECT * FROM respaldos WHERE id=?',[$id]); $destinations=$this->destinations($row);
 			return $this->repository->transaction(function () use ($id,$destinations) {
 				$restore=Values::uuid();
-				$this->repository->execute('INSERT INTO restauraciones (id,respaldo,usuario,destino,fecha) VALUES (?,?,?,?,NOW())',[$restore,$id,Auth::id(),Values::json($destinations)]);
-				(new QueueService($this->repository))->enqueue('restauracion',['restauracion_id'=>$restore],null,null,Auth::id(),'restauracion:'.$restore,50,1);
-				(new AuditService($this->repository))->record(null,null,'confirmar','restauraciones',$restore,null,['respaldo'=>$id,'instalacion_activa'=>false]); return $restore;
+				$now=OperationalTime::instant(); $instant=OperationalTime::now($now);
+				$this->repository->execute('INSERT INTO restauraciones (id,respaldo,usuario,destino,fecha,fecha_utc) VALUES (?,?,?,?,?,?)',[$restore,$id,Auth::id(),Values::json($destinations),OperationalTime::local($instant),$instant]);
+				(new QueueService($this->repository))->enqueue('restauracion',['restauracion_id'=>$restore],null,null,Auth::id(),'restauracion:'.$restore,50,1,createdAt:$now);
+				(new AuditService($this->repository))->record(null,null,'confirmar','restauraciones',$restore,null,['respaldo'=>$id,'instalacion_activa'=>false],instant:$instant); return $restore;
 			});
 		});
 	}
@@ -62,9 +64,13 @@ class RestoreService
 		(new OperationLock($this->repository))->run('almacenamiento',function () use ($id) {
 			$row=$this->repository->one('SELECT * FROM restauraciones WHERE id=?',[$id]) ?? throw new ServiceFailure('Restauración no disponible.',false);
 			(new Access($this->repository))->super((int) $row['usuario']); if ($row['estado']==='completada') return;
-			$chain=$this->backups->verifiedChain($row['respaldo']); $last=end($chain); $targets=json_decode($row['destino'],true);
-			if ($targets!==$this->destinations($last)) throw new ServiceFailure('La configuración de destino cambió; vuelve a revisar la restauración.',false);
-			$this->repository->execute("UPDATE restauraciones SET estado='ejecutando' WHERE id=?",[$id]);
+			$chain=$this->backups->verifiedChain($row['respaldo']); $last=end($chain); $targets=json_decode($row['destino'],true,512,JSON_THROW_ON_ERROR);
+			$configured=$this->destinations($last);
+			ksort($targets);
+			ksort($configured);
+			if ($targets!==$configured) throw new ServiceFailure('La configuración de destino cambió; vuelve a revisar la restauración.',false);
+			$started=OperationalTime::now();
+			$this->repository->execute("UPDATE restauraciones SET estado='ejecutando',inicio_utc=? WHERE id=?",[$started,$id]);
 			$dump=null; $stage=null; $target=null;
 			try {
 				if ($targets['files']!==null) { $stage=$targets['files'].'-stage-'.$id; $target=new PrivateStorage($stage); }
@@ -73,7 +79,7 @@ class RestoreService
 					(new BackupArchive($this->files))->extract($path,$manifest,$target ?? $this->files,$dump);
 				});
 				if ($targets['files']!==null) {
-					$actual=(new BackupArchive($target))->snapshot(); $expected=json_decode($last['manifiesto'],true)['files'];
+					$actual=(new BackupArchive($target))->snapshot(); $expected=json_decode($last['manifiesto'],true)['files']; ksort($expected);
 					if (array_keys($actual)!==array_keys($expected)) throw new ServiceFailure('La restauración no reconstruyó todos los archivos.',false);
 					foreach ($actual as $relative=>$metadata) if ($metadata['hash']!==$expected[$relative]['hash'] || $metadata['size']!==$expected[$relative]['size']) throw new ServiceFailure('Hash reconstruido inválido.',false);
 				}
@@ -90,14 +96,19 @@ class RestoreService
 					if (!rename($stage,$targets['files'])) { if (is_dir($prior)) rename($prior,$targets['files']); throw new ServiceFailure('No se pudo activar el directorio restaurado.',false); }
 					$stage=null;
 				}
-				$this->repository->execute("UPDATE restauraciones SET estado='completada',fin=NOW(),error=NULL WHERE id=?",[$id]);
-				(new AuditService($this->repository))->record(null,null,'completar','restauraciones',$id,null,['respaldo'=>$row['respaldo']],[],(int) $row['usuario']);
-			} catch (\Throwable $error) { $this->repository->execute("UPDATE restauraciones SET estado='fallida',fin=NOW(),error=? WHERE id=?",[Sanitizer::error($error),$id]); throw $error; }
+				$finished=OperationalTime::now();
+				$this->repository->execute("UPDATE restauraciones SET estado='completada',fin=?,fin_utc=?,error=NULL WHERE id=?",[OperationalTime::local($finished),$finished,$id]);
+				(new AuditService($this->repository))->record(null,null,'completar','restauraciones',$id,null,['respaldo'=>$row['respaldo']],[],(int) $row['usuario'],$finished);
+			} catch (\Throwable $error) {
+				$finished=OperationalTime::now();
+				$this->repository->execute("UPDATE restauraciones SET estado='fallida',fin=?,fin_utc=?,error=? WHERE id=?",[OperationalTime::local($finished),$finished,Sanitizer::error($error),$id]); throw $error;
+			}
 			finally { if ($dump && is_file($dump)) unlink($dump); if ($stage && is_dir($stage)) $this->removeStage($stage); }
 		});
 	}
-	private function journal(string $id,array $data): void
+	private function journal(string $id,array $data,?string $instant = null): void
 	{
+		$data['date']=OperationalTime::iso($instant ?? OperationalTime::now());
 		$path=$this->files->path('restauraciones/'.$id.'.json',true); file_put_contents($path,Values::json($data)); chmod($path,0600);
 	}
 	public function offlineActive(string $id,string $priorId,string $confirmation,int $actor): void
@@ -107,13 +118,17 @@ class RestoreService
 		if (!hash_equals('RESTAURAR INSTALACION '.$id,$confirmation)) throw new ServiceFailure('Confirmación offline inválida.',false);
 		(new OperationLock($this->repository))->run('almacenamiento',function () use ($id,$priorId,$actor) {
 			$chain=$this->backups->verifiedChain($id); $last=end($chain); $manifest=json_decode($last['manifiesto'],true);
-			$prior=$this->repository->one("SELECT * FROM respaldos WHERE id=? AND estado='completado' AND protegido=1 AND verificado_en IS NOT NULL AND fin>=DATE_SUB(NOW(),INTERVAL 30 MINUTE)",[$priorId]) ?? throw new ServiceFailure('Se requiere un respaldo previo protegido, verificado y reciente.',false);
+			$now=OperationalTime::instant();
+			$prior=$this->repository->one("SELECT * FROM respaldos WHERE id=? AND estado='completado' AND protegido=1 AND verificado_utc IS NOT NULL AND fin_utc BETWEEN ? AND ?",[
+				$priorId,$now->sub(new \DateInterval('PT30M'))->format(OperationalTime::SQL_MICROSECOND),$now->format(OperationalTime::SQL_MICROSECOND),
+			]) ?? throw new ServiceFailure('Se requiere un respaldo previo protegido, verificado y reciente.',false);
 			$this->backups->verifiedChain($priorId); $priorManifest=json_decode($prior['manifiesto'],true);
 			$restoreDatabase=isset($manifest['database']); $restoreFiles=$last['tipo']!=='bd';
 			if (($restoreDatabase && !isset($priorManifest['database'])) || ($restoreFiles && !in_array($prior['tipo'],['archivos_full','completo'],true))) throw new ServiceFailure('El respaldo previo no cubre todos los componentes a restaurar.',false);
 			$restore=Values::uuid(); $stage=null; $target=null; $dump=null;
-			(new AuditService($this->repository))->record(null,null,'confirmar_offline','restauraciones',$restore,null,['respaldo'=>$id,'previo'=>$priorId,'bd'=>$restoreDatabase,'archivos'=>$restoreFiles],[],$actor);
-			$this->journal($restore,['backup'=>$id,'prior'=>$priorId,'state'=>'confirmada','date'=>date('c'),'actor'=>$actor]);
+			$confirmed=OperationalTime::now();
+			(new AuditService($this->repository))->record(null,null,'confirmar_offline','restauraciones',$restore,null,['respaldo'=>$id,'previo'=>$priorId,'bd'=>$restoreDatabase,'archivos'=>$restoreFiles],[],$actor,$confirmed);
+			$this->journal($restore,['backup'=>$id,'prior'=>$priorId,'state'=>'confirmada','actor'=>$actor],$confirmed);
 			try {
 				if ($restoreFiles) { $stage=$this->files->root().'/restauracion-stage-'.$restore; $target=new PrivateStorage($stage); }
 				foreach ($chain as $backup) $this->backups->unpacked($backup,function ($path,$part) use ($target,$restoreDatabase,&$dump) {
@@ -127,9 +142,10 @@ class RestoreService
 					if (!is_dir($target->path('archivos'))) mkdir($target->path('archivos'),0700);
 					if (!rename($target->path('archivos'),$active)) { if (is_dir($previous)) rename($previous,$active); throw new ServiceFailure('No se pudo activar el almacenamiento restaurado.',false); }
 				}
-				$this->journal($restore,['backup'=>$id,'prior'=>$priorId,'state'=>'completada','date'=>date('c'),'actor'=>$actor]);
-				(new AuditService($this->repository))->record(null,null,'restaurar_offline','restauraciones',$restore,null,['respaldo'=>$id,'previo'=>$priorId],[],$actor);
-			} catch (\Throwable $error) { $this->journal($restore,['backup'=>$id,'prior'=>$priorId,'state'=>'fallida','error'=>Sanitizer::error($error),'date'=>date('c'),'actor'=>$actor]); throw $error; }
+				$finished=OperationalTime::now();
+				$this->journal($restore,['backup'=>$id,'prior'=>$priorId,'state'=>'completada','actor'=>$actor],$finished);
+				(new AuditService($this->repository))->record(null,null,'restaurar_offline','restauraciones',$restore,null,['respaldo'=>$id,'previo'=>$priorId],[],$actor,$finished);
+			} catch (\Throwable $error) { $this->journal($restore,['backup'=>$id,'prior'=>$priorId,'state'=>'fallida','error'=>Sanitizer::error($error),'actor'=>$actor]); throw $error; }
 			finally { if ($dump && is_file($dump)) unlink($dump); if ($stage && is_dir($stage)) $this->removeStage($stage); }
 		});
 	}

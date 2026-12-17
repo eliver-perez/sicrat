@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Jornada;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\HttpError;
 use App\Core\Pagination;
 use App\Repositories\CommonRepository;
@@ -89,6 +91,8 @@ class Queries
         $rows=$this->repository->rows("SELECT jc.id,jc.uuid,jc.activo,c.tipo,c.casilla nombre,s.id seccion_id,s.seccion,s.municipio,m.municipio municipio_nombre,s.distrito_local,s.distrito_federal,r.actual_version,r.consecutivo,current_v.estado,current_v.fecha ultima_actualizacion,current_v.numero, (SELECT COUNT(*) FROM jornada_versiones v WHERE v.resultado=r.id AND v.estado='pendiente') propuestas,(SELECT GROUP_CONCAT(u.nombre ORDER BY u.nombre SEPARATOR ', ') FROM jornada_capturistas cp JOIN usuarios u ON u.id=cp.usuario WHERE cp.casilla=jc.id AND cp.activo=1) capturistas,(SELECT MAX(v.fecha) FROM jornada_versiones v WHERE v.resultado=r.id) ultima_captura,(SELECT a.uuid FROM archivos a WHERE a.id=current_v.foto AND a.estado='activo') foto_uuid ".$this->joins()." WHERE $where ORDER BY s.seccion,c.casilla,jc.id LIMIT ".($limit+1).' OFFSET '.$offset,$params);
         foreach($rows as &$row) {
             $row['uuid']=Values::uuidText($row['uuid']);$row['foto_uuid']=$row['foto_uuid']===null ? null : Values::uuidText($row['foto_uuid']);
+            $row['ultima_actualizacion_utc']=OperationalTime::iso($row['ultima_actualizacion']);
+            $row['ultima_captura_utc']=OperationalTime::iso($row['ultima_captura']);
             $row['estado'] ??= (int)$row['consecutivo']>0 ? 'pendiente' : 'sin_captura';
             $row['label']='Sección '.$row['seccion'].' · '.$row['nombre'].' ('.$row['tipo'].')';
         }unset($row);
@@ -111,11 +115,16 @@ class Queries
     {
         $ctx=$this->context;$booth=$ctx->casilla($uuid,$this->permission());
         $booth['uuid']=$uuid;
+        $booth['registro_utc']=OperationalTime::iso($booth['registro_utc']);
         $result=$this->repository->one('SELECT * FROM jornada_resultados WHERE casilla=?',[$booth['id']]);
         $booth['actual_esperada']=$result && $result['actual_version'] ? Values::uuidText($this->repository->one('SELECT uuid FROM jornada_versiones WHERE id=?',[$result['actual_version']])['uuid']) : null;
         $booth['capturas']=(int)($result['consecutivo'] ?? 0);
         $booth['asignaciones']=$this->repository->rows('SELECT cp.activo,cp.fecha,cp.retirado_en,u.nombre,u.usuario,u.uuid FROM jornada_capturistas cp JOIN usuarios u ON u.id=cp.usuario WHERE cp.casilla=? ORDER BY cp.activo DESC,u.nombre',[$booth['id']]);
-        foreach($booth['asignaciones'] as &$row) $row['uuid']=Values::uuidText($row['uuid']);unset($row);
+        foreach($booth['asignaciones'] as &$row) {
+            $row['uuid']=Values::uuidText($row['uuid']);
+            $row['fecha_utc']=OperationalTime::iso($row['fecha']);
+            $row['retirado_utc']=OperationalTime::iso($row['retirado_en']);
+        }unset($row);
         $booth['opciones']=$this->repository->rows('SELECT o.id,o.uuid,o.nombre,o.tipo,o.orden FROM jornada_opciones o WHERE o.proceso=? AND o.activo=1 ORDER BY o.orden',[$ctx->process]);
         foreach($booth['opciones'] as &$option) $option['uuid']=Values::uuidText($option['uuid']);unset($option);
         $booth['vigente']=$booth['actual_esperada'] ? $this->version($booth['actual_esperada']) : null;
@@ -137,7 +146,11 @@ class Queries
         $version['foto_uuid']=null;
         if($version['visible'] && $version['foto']) { $file=$this->repository->one("SELECT uuid FROM archivos WHERE id=? AND estado='activo'",[$version['foto']]);$version['foto_uuid']=$file ? Values::uuidText($file['uuid']) : null; }
         $version['decisiones']=$this->repository->rows('SELECT d.accion,d.motivo,d.fecha,u.nombre revisor,d.cambios FROM jornada_decisiones d JOIN usuarios u ON u.id=d.usuario WHERE d.version_resultado=? ORDER BY d.id',[$version['id']]);
-        foreach($version['decisiones'] as &$decision) { $decision['cambios']=$version['visible'] ? json_decode($decision['cambios'],true) : []; }unset($decision);
+        foreach($version['decisiones'] as &$decision) {
+            $decision['fecha_utc']=OperationalTime::iso($decision['fecha']);
+            $decision['cambios']=$version['visible'] ? json_decode($decision['cambios'],true) : [];
+        }unset($decision);
+        $version['fecha_utc']=OperationalTime::iso($version['fecha']);
         if(!$version['visible']) { $version['total']=null;$version['foto']=null;$version['notas']=null;$version['motivo']=null; }
         unset($version['firma'],$version['clave']);
         return $version;

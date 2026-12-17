@@ -34,6 +34,7 @@ $personCapabilities ??= [
     <form id="person-detail-close-form" method="dialog" hidden></form>
 </dialog>
 <?php require_once __DIR__.'/map-assets.php'; ?>
+<script src="<?= escape_html(asset('js/persons/photo.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/structure-assignment.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/identity.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/activity.js')); ?>"></script>

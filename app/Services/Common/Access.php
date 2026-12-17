@@ -8,6 +8,7 @@ use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
 use App\Repositories\PermissionRepository;
+use App\Repositories\ModuleRepository;
 
 final class Access
 {
@@ -22,8 +23,11 @@ final class Access
 	{
 		$effective = (new PermissionRepository($this->repository->connection()))->require($actor ?? $this->actor(),$permission,$process);
 		if (!$effective['super'] && (int) $effective['user']['organizacion']!==$organization) throw new HttpError('Recurso no disponible.',404);
-		if (!$this->repository->one('SELECT id FROM organizaciones WHERE id=?',[$organization])) throw new HttpError('Organización no disponible.',404);
-		if ($process!==null && !$this->repository->one('SELECT id FROM procesos_electorales WHERE id=? AND organizacion=? AND estatus=1',[$process,$organization])) throw new HttpError('Elección no disponible.',404);
+        $db=$this->repository->connection();
+        $exists=PermissionRepository::readOnce('organization:'.spl_object_id($db).':'.$organization,
+            fn()=>$this->repository->one('SELECT id FROM organizaciones WHERE id=?',[$organization]));
+		if (!$exists) throw new HttpError('Organización no disponible.',404);
+		if ($process!==null && (new ModuleRepository($db))->processOrganization($process)!==$organization) throw new HttpError('Elección no disponible.',404);
 		return $effective;
 	}
 	public function broad(int $organization, ?int $process, string $permission, ?int $actor = null): array

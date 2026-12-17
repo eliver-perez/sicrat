@@ -231,7 +231,7 @@ $macro=$temporaryDirectory.'/macro.xlsx'; copy($xlsx,$macro); $zip=new ZipArchiv
 verify(uploadImport('capture',$captureToken,$macro,$organizationIds[0])['status']===422,'Se rechaza contenido de macro dentro de extensión XLSX.');
 verify(uploadImport('capture',$captureToken,$formula,$organizationIds[0])['status']===422,'XLSX con fórmulas no ejecuta ni importa contenido activo.');
 verify(uploadImport('capture','incorrecto',$xlsx,$organizationIds[0])['status']===403,'Carga multipart mantiene CSRF.');
-$statement=$connection->prepare("UPDATE personas_importaciones SET expira_en='2000-01-01' WHERE id=?");
+$statement=$connection->prepare("UPDATE personas_importaciones SET expira_utc='2000-01-01 00:00:00' WHERE id=?");
 $statement->execute([$import3['id']]);
 verify(request('capture','GET','/api/person-imports/'.$import3['id'])['status']===404,'Importación caducada no permite acceso.');
 apiData(uploadImport('capture',$captureToken,$xlsx,$organizationIds[0]));

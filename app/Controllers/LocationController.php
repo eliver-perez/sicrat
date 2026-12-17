@@ -11,7 +11,6 @@ use App\Core\Database;
 use App\Repositories\LocationRepository;
 use App\Services\LocationService;
 use InvalidArgumentException;
-use RuntimeException;
 use Throwable;
 
 class LocationController extends Controller
@@ -104,7 +103,8 @@ class LocationController extends Controller
             return $response->json([
                 'success' => true,
                 'data' => [
-                    'neighborhoods' => $neighborhoods
+                    'neighborhoods' => $neighborhoods,
+                    'postal_codes' => $service->getPostalCodes($localityId)
                 ]
             ]);
         } catch (Throwable $e) {
@@ -167,7 +167,7 @@ class LocationController extends Controller
 
             return $response->json([
                 'success' => true,
-                'message' => 'Colonia registrada correctamente.',
+                'message' => 'Localidad registrada correctamente.',
                 'data' => [
                     'locality_id' => $localityId
                 ]

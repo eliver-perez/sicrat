@@ -8,6 +8,7 @@ var defaultSelectedState = 28;
 var defaultSelectedMunicipality = 1960;
 
 let quickMapCleanup = null;
+let quickPhoto = null;
 let searching = false;
 let lastSearchText = '';
 let lastSearchSection = '';
@@ -33,6 +34,12 @@ function InitializeValues(home) {
 	window.SicratPersonsOverview.init();
 	InitializePersonIdentity(() => GetPersons(true));
 	InitializePersonImport();
+    if (personFromDashboard() && personCan('create')) NewPerson();
+}
+
+function personFromDashboard() {
+    const params = new URLSearchParams(location.search);
+    return params.get('new')==='1' && params.get('return')==='dashboard';
 }
 
 function EnablePersonFields(v) {
@@ -57,6 +64,15 @@ function NewPerson() {
 			$('#btn-persons-cancel').removeClass('hidden');
 		ClearPerson();
 		EnablePersonFields(false);
+        const address = document.getElementById('person-quick-address');
+        address.hidden = false;
+        address.querySelectorAll('input').forEach(input=>input.value='');
+        const territory = document.getElementById('person-quick-territory');
+        territory.replaceChildren();
+        mountPersonTerritory(territory);
+        const photo = document.getElementById('person-quick-photo');
+        photo.hidden = false;
+        quickPhoto = window.SicratPersonPhoto?.mount(photo);
         resetQuickLocation();
         $('#select-persons-organization').off('change.quickLocation').on('change.quickLocation',resetQuickLocation);
 	}
@@ -65,10 +81,12 @@ function NewPerson() {
 function resetQuickLocation() {
     const parent=document.getElementById('person-quick-location');
     quickMapCleanup?.();
-    const fields=Array.from(parent.querySelectorAll('input'));
+    const fields=Array.from(parent.querySelectorAll('[name=latitude],[name=longitude]'));
+    const source=parent.querySelector('[name=coordinate_source]');
+    source.value='';
     fields.forEach(field=>field.value='');
     parent.hidden=false;
-    quickMapCleanup=SicratPersonMap.mount(parent,{organization:$('#select-persons-organization').val(),fields,id:'person-quick-map'});
+    quickMapCleanup=SicratPersonMap.mount(parent,{organization:$('#select-persons-organization').val(),fields,id:'person-quick-map',onSource:value=>source.value=value});
 }
 
 function CancelPerson() {
@@ -76,7 +94,8 @@ function CancelPerson() {
 		new_person = false;
         $('#select-persons-organization').off('change.quickLocation');
         quickMapCleanup?.(); quickMapCleanup=null;
-        $('#person-quick-location').prop('hidden',true);
+        quickPhoto?.destroy(); quickPhoto=null;
+        $('#person-quick-location,#person-quick-address,#person-quick-photo').prop('hidden',true);
 		modify_person = false;
 		if($('#btn-persons-new').hasClass('hidden'))
 			$('#btn-persons-new').removeClass('hidden');
@@ -254,10 +273,8 @@ function RegisterPerson(confirmDuplicate = false) {
 	if (!personCan('create')) return;
 	if(!registering_person) {
 		registering_person = true;
-		$.ajax({
-				url: `${homeURL}/api/persons`,
-				type: 'post',
-				data: {
+        const data = {
+                    ...Object.fromEntries(new FormData(document.getElementById('person-quick-photo').closest('form'))),
 					organization: $('#select-persons-organization').val(),
 					latitude: $('#person-quick-location [name=latitude]').val(),
                     longitude: $('#person-quick-location [name=longitude]').val(),
@@ -271,11 +288,30 @@ function RegisterPerson(confirmDuplicate = false) {
 					name: $(`#field-persons-name`).val(),
 					last_name: $(`#field-persons-last-name`).val(),
 					last_name_2: $(`#field-persons-last-name-2`).val(),
-				},
+				        };
+        const multipart = new FormData();
+        const hasPhoto = quickPhoto?.append(multipart);
+        if (hasPhoto) Object.entries(data).forEach(([key,value])=>multipart.append(key,value ?? ''));
+        $('#person-quick-photo').attr('aria-busy',hasPhoto ? 'true' : 'false');
+        if (hasPhoto) $('#person-quick-photo [role=status]').text('Procesando fotografía…');
+        $('#btn-persons-register,#btn-persons-cancel').prop('disabled',true);
+        $.ajax({
+                url: `${homeURL}/api/persons`,
+                type: 'post',
+                data: hasPhoto ? multipart : data,
+                ...(hasPhoto ? {processData:false,contentType:false} : {}),
+                complete: () => {
+                    $('#btn-persons-register,#btn-persons-cancel').prop('disabled',false);
+                    $('#person-quick-photo').removeAttr('aria-busy').find('[role=status]').text('');
+                },
 				dataType: "json",
 				success: function(response) {
 					registering_person = false;
 					if(response.success) {
+                        if (personFromDashboard()) {
+                            location.assign(homeURL.replace(/\/$/,'')+'/');
+                            return;
+                        }
 						CancelPerson();
 						personsPagination.reset();
 						GetPersons(true);

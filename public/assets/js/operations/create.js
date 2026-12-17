@@ -7,7 +7,7 @@ window.SicratOperationCreate = function (app, saved) {
     const fields = app.node('operation-create-fields');
     let revision = 0;
 
-    app.create = async function (parent = null) {
+    app.create = async function (parent = null, editing = null) {
         const request = ++revision;
         const definition = app.definition;
         const flow = Object.assign(Object.create(app),{
@@ -18,8 +18,8 @@ window.SicratOperationCreate = function (app, saved) {
         fields.replaceChildren();
         form.reset();
         app.createDTO = null;
-        app.editingSurvey = null;
-        title.textContent = parent ? 'Distribuir meta' : definition.newLabel;
+        app.editingSurvey = editing;
+        title.textContent = editing ? 'Editar borrador de encuesta' : parent ? 'Distribuir meta' : definition.newLabel;
         if (app.entity === 'conversaciones') {
             const kind = app.chatCreateKind || 'direct';
             title.textContent = {direct:'Nueva conversación',group:'Nuevo grupo',announcement:'Nuevo anuncio'}[kind];
@@ -27,10 +27,10 @@ window.SicratOperationCreate = function (app, saved) {
             window.SicratUI.labeledAction(submit,label,kind==='direct' ? 'message-circle' : 'plus');
         }
         submit.disabled = true;
-        if (!dialog.open) dialog.showModal();
+        app.openModal(dialog);
         let data;
         try {
-            data = await window.SicratOperationForms[definition.create](flow,staging,parent);
+            data = await window.SicratOperationForms[definition.create](flow,staging,editing || parent);
         } catch (error) {
             if (request === revision && dialog.open) throw error;
             return;
@@ -41,9 +41,20 @@ window.SicratOperationCreate = function (app, saved) {
         submit.disabled = false;
     };
 
+    app.editSurvey = row => app.create(null,row);
+    if (app.node('work-workspace') || app.node('records-workspace')) {
+        window.SicratOperationDialogGuard(dialog);
+        form.addEventListener('invalid',event=>{
+            for (let child=event.target.parentElement; child && child!==form; child=child.parentElement) {
+                if (child.tagName==='DETAILS') child.open=true;
+            }
+        },true);
+    }
+
     dialog.addEventListener('close', () => {
         if (dialog.open) return;
         ++revision;
+        fields.querySelectorAll('.person-map-section').forEach(section=>section.disposeEventLocation?.());
         app.createDTO = null;
     });
 
@@ -52,10 +63,11 @@ window.SicratOperationCreate = function (app, saved) {
         const entity = app.entity;
         const editing = app.editingSurvey;
         const data = app.createDTO(event.currentTarget);
+        const request = revision;
         const result = editing
             ? await app.api('operations/encuestas/'+editing.uuid,'PUT',{...data,version:editing.version})
             : await app.api('operations/'+entity,'POST',data);
-        dialog.close();
+        if (request === revision && dialog.open) dialog.close();
         await saved(editing ? {uuid:editing.uuid} : result, entity, editing);
     }));
 };

@@ -10,6 +10,7 @@ use App\Repositories\ElectoralProcessRepository;
 use App\Repositories\OrganizationsRepository;
 use App\Repositories\SettingsRepository;
 use App\Services\SettingsService;
+use App\Services\Operations\OperationalTime;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -85,7 +86,9 @@ class ElectoralProcessService extends Service
                     'character'                 => $d['caracter'] ?? '',
                     'status'                    => $d['estatus'],
                     'registered_by'             => $d['registro'],
-                    'registered_date'           => $d['f_registro'],
+                    'registered_date'           => OperationalTime::local($d['registro_utc'],$d['f_registro'],'d/m/Y h:i:s A'),
+                    'registered_at_utc'         => OperationalTime::iso($d['registro_utc']),
+                    'updated_at_utc'            => OperationalTime::iso($d['actualizacion_utc']),
                 ));
             }
 
@@ -116,6 +119,7 @@ class ElectoralProcessService extends Service
         $conn = $this->electoralProcessRepository->getConnection();
         $conn->beginTransaction();
         try {
+            $instant = OperationalTime::now();
             $processUuid = $this->generateUuidBinary();
             $processId = $this->electoralProcessRepository->insertProcess([
                     'uuid'                          => $processUuid,
@@ -128,11 +132,11 @@ class ElectoralProcessService extends Service
                     'character'                     => $character,
                     'status'                        => $status,
                     'uid'                           => $uid
-                ]);
+                ], $instant);
 
-            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($conn)))->record($organizationId,$processId,'alta','procesos_electorales',$processId,null,['nombre'=>$process,'estatus'=>$status]);
-            $category=$conn->prepare('INSERT IGNORE INTO casos_categorias(uuid,organizacion,proceso,tipo,nombre,fecha) VALUES(?,?,?,?,?,NOW())');
-            foreach(['peticiones','incidencias'] as $kind)$category->execute([random_bytes(16),$organizationId,$processId,$kind,'General']);
+            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($conn)))->record($organizationId,$processId,'alta','procesos_electorales',$processId,null,['nombre'=>$process,'estatus'=>$status],instant:$instant);
+            $category=$conn->prepare('INSERT IGNORE INTO casos_categorias(uuid,organizacion,proceso,tipo,nombre,fecha,fecha_utc) VALUES(?,?,?,?,?,?,?)');
+            foreach(['peticiones','incidencias'] as $kind)$category->execute([random_bytes(16),$organizationId,$processId,$kind,'General',OperationalTime::local($instant),$instant]);
             $conn->commit();
 
             return [

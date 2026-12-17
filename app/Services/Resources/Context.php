@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Resources;
 
+use App\Services\Operations\OperationalTime;
+
 use App\Core\Auth;
 use App\Core\HttpError;
 use App\Repositories\ResourcesRepository;
@@ -196,12 +198,13 @@ class Context
 		return ['relacion_entidad'=>$entity,'relacion_id'=>(int) $row['id']];
 	}
 
-	public function history(string $entity,array $row,string $action,string $reason,?array $before = null,?array $after = null,?int $actor = null): void
+	public function history(string $entity,array $row,string $action,string $reason,?array $before = null,?array $after = null,?int $actor = null,?string $instant = null): void
 	{
 		$actor ??= $this->actor();
 		$reason=Values::text($reason,500,true);
-		$this->repository->execute('INSERT INTO recursos_historial (organizacion,proceso,entidad,registro,usuario,accion,motivo,antes,despues,fecha) VALUES (?,?,?,?,?,?,?,?,?,NOW())',[$row['organizacion'],$row['proceso'],Catalog::entity($entity)['table'],$row['id'],$actor,$action,$reason,$before===null ? null : Values::json($before),$after===null ? null : Values::json($after)]);
-		(new AuditService($this->repository))->record((int) $row['organizacion'],$row['proceso']===null ? null : (int) $row['proceso'],$action,Catalog::entity($entity)['table'],(int) $row['id'],$before,$after,[],$actor);
+		$instant ??= $action==='crear' ? ($row['fecha_utc'] ?? OperationalTime::now()) : OperationalTime::now();
+		$this->repository->execute('INSERT INTO recursos_historial (organizacion,proceso,entidad,registro,usuario,accion,motivo,antes,despues,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$row['organizacion'],$row['proceso'],Catalog::entity($entity)['table'],$row['id'],$actor,$action,$reason,$before===null ? null : Values::json($before),$after===null ? null : Values::json($after),OperationalTime::local($instant),$instant]);
+		(new AuditService($this->repository))->record((int) $row['organizacion'],$row['proceso']===null ? null : (int) $row['proceso'],$action,Catalog::entity($entity)['table'],(int) $row['id'],$before,$after,[],$actor,$instant);
 	}
 
 	public function version(array $row,array $data): void {
@@ -210,6 +213,9 @@ class Context
 
 	public static function present(array $row): array
 	{
+		$columns=array_intersect_key(['fecha'=>'fecha_utc','entregado_en'=>'entregado_utc','autorizado_en'=>'autorizado_utc'],$row);
+		$columns=array_filter($columns,static fn(string $column): bool=>array_key_exists($column,$row));
+		$row=OperationalTime::present($row,$columns);
 		foreach($row as $key=>$value) if(is_string($value) && (strlen($value)===16 && ($key==='uuid' || in_array($key,['operacion','transferencia'],true)))) $row[$key]=Values::uuidText($value);
 		foreach(['autorizacion','configuracion','antes','despues'] as $key) if(isset($row[$key]) && is_string($row[$key])) $row[$key]=json_decode($row[$key],true,512,JSON_THROW_ON_ERROR);
 		return $row;

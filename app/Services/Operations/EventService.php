@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Operations;
 
 use App\Core\HttpError;
-use App\Repositories\ScopeRepository;
 use App\Services\Common\Values;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\Output\QRGdImagePNG;
@@ -13,31 +12,135 @@ use chillerlan\QRCode\Output\QRGdImagePNG;
 class EventService extends BaseService
 {
 	protected function entity(): string { return 'eventos'; }
-	public function types(array $filters,?array $data = null): array
-	{
-		$process=$this->context->process($filters['process'] ?? $data['process'] ?? null);
-		$context=$this->context->require('eventos',$process,$data===null ? 'eventos.ver' : 'eventos.administrar');
-		if ($data!==null) {
-			$name=Values::text($data['name'] ?? null,100); $uuid=Values::uuid();
-			$this->repository->transaction(function() use($process,$context,$name,$uuid) {
-				$id=$this->repository->insert('INSERT INTO eventos_tipos (uuid,organizacion,proceso,nombre) VALUES (?,?,?,?)',[Values::binary($uuid),$context['organization'],$process,$name]);
-				(new \App\Services\Common\AuditService($this->repository))->record($context['organization'],$process,'crear','eventos_tipos',$id,null,['nombre'=>$name]);
-			});
-		}
-		$result=$this->repository->page('SELECT uuid,nombre,activo FROM eventos_tipos WHERE proceso=? ORDER BY nombre,id',[$process],$filters);
-		foreach ($result['rows'] as &$type) $type['uuid']=Values::uuidText($type['uuid']); return $result;
-	}
+    public const STATES = ['programado','en_curso','finalizado','cancelado'];
+
+    public function types(array $filters, ?array $data = null, ?string $reference = null): array
+    {
+        $process = $this->context->process($filters['process'] ?? $data['process'] ?? null);
+        $organization = $this->context->require('eventos',$process,$data === null ? 'eventos.ver' : 'eventos.administrar')['organization'];
+        if ($data !== null) $this->repository->transaction(function () use ($data,$reference,$process,$organization) {
+            $current = $reference === null ? null : ($this->repository->one(
+                'SELECT * FROM eventos_tipos WHERE uuid=? AND organizacion=? AND proceso=? FOR UPDATE',
+                [Values::binary($reference),$organization,$process]) ?? throw new HttpError('Tipo no disponible.',404));
+            $name = Values::text($data['name'] ?? $current['nombre'] ?? null,100);
+            $description = Values::text($data['description'] ?? $current['descripcion'] ?? '',500,true);
+            $active = Values::integer($data['active'] ?? $current['activo'] ?? 1,0,1);
+            $import = Values::integer($data['allow_import'] ?? $current['admite_importacion'] ?? 0,0,1);
+            $brigade = $current['es_brigada'] ?? (int) preg_match('/^Brigadas?(?:\s|$)/iu',$name);
+            if ($import && !$this->context->broad($this->context->require('eventos',$process,'eventos.administrar'),'eventos.administrar')) {
+                throw new HttpError('Se requiere alcance amplio para autorizar importación administrativa.',403);
+            }
+            try {
+                if ($current) {
+                    $id = (int) $current['id'];
+                    $this->repository->execute('UPDATE eventos_tipos SET nombre=?,descripcion=?,activo=?,admite_importacion=? WHERE id=?',[$name,$description,$active,$import,$id]);
+                } else {
+                    $id = $this->repository->insert('INSERT INTO eventos_tipos (uuid,organizacion,proceso,nombre,descripcion,activo,admite_importacion,es_brigada) VALUES (?,?,?,?,?,?,?,?)',
+                        [Values::binary(Values::uuid()),$organization,$process,$name,$description,$active,$import,$brigade]);
+                }
+            } catch (\PDOException $error) {
+                if (($error->errorInfo[1] ?? 0) !== 1062) throw $error;
+                throw new HttpError('Ya existe un tipo con ese nombre.',409);
+            }
+            (new \App\Services\Common\AuditService($this->repository))->record($organization,$process,$current ? 'editar' : 'crear',
+                'eventos_tipos',$id,$current ? array_intersect_key($current,array_flip(['nombre','descripcion','activo','admite_importacion'])) : null,
+                ['nombre'=>$name,'descripcion'=>$description,'activo'=>$active,'admite_importacion'=>$import]);
+        });
+        $active = !empty($filters['active']) ? ' AND t.activo=1' : '';
+        $search = '%'.Values::text($filters['search'] ?? '',100,true).'%';
+        [$eventScope,$parameters] = $this->context->predicate('eventos',$process,'eventos.ver');
+        $result = $this->repository->page("SELECT t.uuid,t.nombre,t.descripcion,t.activo,t.admite_importacion,t.es_brigada,
+            (SELECT COUNT(*) FROM eventos r WHERE r.tipo_operativo=t.id AND ($eventScope)) eventos
+            FROM eventos_tipos t WHERE t.organizacion=? AND t.proceso=? AND t.nombre LIKE ?$active ORDER BY t.nombre,t.id",
+            [...$parameters,$organization,$process,$search],$filters);
+        foreach ($result['rows'] as &$type) $type['uuid'] = Values::uuidText($type['uuid']);
+        return $result;
+    }
+
+    public function criteria(array $filters): array
+    {
+        $process = $this->context->process($filters['process'] ?? null);
+        [$where,$parameters] = $this->context->predicate('eventos',$process,'eventos.ver');
+        if (($filters['search'] ?? '') !== '') {
+            $where .= ' AND r.evento LIKE ?';
+            $parameters[] = '%'.Values::text($filters['search'],150).'%';
+        }
+        if (($filters['state'] ?? '') === 'upcoming') {
+            $now = OperationalTime::instant()->setTimezone(OperationalTime::zone());
+            $end = $now->modify('+7 days');
+            $where .= " AND r.estado IN ('programado','en_curso') AND
+                ((r.inicio_programado_utc>=? AND r.inicio_programado_utc<?) OR
+                (r.inicio_programado_utc IS NULL AND r.fecha_inicio>=? AND r.fecha_inicio<?))";
+            array_push($parameters,OperationalTime::now($now),OperationalTime::now($end),
+                $now->format(OperationalTime::SQL),$end->format(OperationalTime::SQL));
+        } elseif (($filters['state'] ?? '') !== '') {
+            $where .= ' AND r.estado=?';
+            $parameters[] = Catalog::choice($filters['state'],self::STATES);
+        }
+        if (($filters['type'] ?? '') !== '') {
+            $where .= ' AND t.uuid=?';
+            $parameters[] = Values::binary($filters['type']);
+        }
+        foreach (['from'=>['>=','00:00:00'],'to'=>['<=','23:59:59']] as $key=>[$operator,$hour]) {
+            if (($filters[$key] ?? '') === '') continue;
+            $where .= " AND r.fecha_inicio$operator?";
+            $parameters[] = Catalog::dateTime(Values::text($filters[$key],10).' '.$hour);
+        }
+        return [$where,$parameters];
+    }
+
+    public function listing(array $filters): array
+    {
+        [$where,$parameters] = $this->criteria($filters);
+        $order = ($filters['state'] ?? '') === 'upcoming' ? 'r.inicio_programado_utc IS NULL,r.inicio_programado_utc,r.fecha_inicio,r.id' : 'r.id DESC';
+        $result = $this->repository->page("SELECT r.uuid,r.evento titulo,r.estado,r.fecha_inicio fecha,r.version,
+            r.zona_programacion,r.inicio_programado_utc,COALESCE(t.nombre,'Histórico') tipo,r.lugar FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo
+            WHERE $where ORDER BY $order",$parameters,$filters);
+        foreach ($result['rows'] as &$event) {
+            $event['uuid'] = Values::uuidText($event['uuid']);
+            $event['inicio_programado_utc'] = OperationalTime::iso($event['inicio_programado_utc']);
+        }
+        return $result;
+    }
+
+    public function upcoming(): array
+    {
+        [$where,$args] = $this->criteria(['state'=>'upcoming']);
+        $total = $this->repository->one("SELECT COUNT(*) total FROM eventos r WHERE $where",$args);
+        $rows = $this->repository->rows("SELECT r.uuid,r.evento title,r.fecha_inicio date,r.estado state,r.zona_programacion,r.inicio_programado_utc,
+            COALESCE(t.nombre,'Histórico') type FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo
+            WHERE $where ORDER BY r.inicio_programado_utc IS NULL,r.inicio_programado_utc,r.fecha_inicio,r.id LIMIT 6",$args);
+        foreach ($rows as &$row) {
+            $row['uuid'] = Values::uuidText($row['uuid']);
+            $row['inicio_programado_utc'] = OperationalTime::iso($row['inicio_programado_utc']);
+        }
+        return ['total'=>(int)$total['total'],'rows'=>$rows];
+    }
+
+    public function sites(array $filters): array
+    {
+        $process = $this->context->process($filters['process'] ?? null);
+        $permission = $this->context->allowed('eventos.crear',$process) ? 'eventos.crear' : 'eventos.editar';
+        $organization = $this->context->require('eventos',$process,$permission)['organization'];
+        return (new EventLocation($this->repository))->sites($organization,$filters);
+    }
 	public function create(array $data): array
 	{
 		$process=$this->context->process($data['process'] ?? null); $context=$this->context->require('eventos',$process,'eventos.crear');
 		return $this->repository->transaction(function() use($process,$context,$data) {
-			$type=$this->repository->one('SELECT id FROM eventos_tipos WHERE uuid=? AND proceso=? AND activo=1',[Values::binary($data['type'] ?? null),$process]) ?? throw new HttpError('Tipo de evento no disponible.',422);
+			$type=$this->repository->one('SELECT id,admite_importacion FROM eventos_tipos WHERE uuid=? AND proceso=? AND activo=1 FOR UPDATE',[Values::binary($data['type'] ?? null),$process]) ?? throw new HttpError('Tipo de evento no disponible.',422);
 			$mode=Catalog::choice($data['attendance'] ?? 'individual',['individual','agregado','ninguno']);
 			$start=Catalog::dateTime($data['start'] ?? null); $end=Catalog::dateTime($data['end'] ?? null,true);
 			if ($end!==null && $end<$start) throw new \InvalidArgumentException('El evento termina antes de comenzar.');
 			$references=Catalog::list($data['responsibles'] ?? []); $persons=[];
 			foreach ($references as $reference) { $person=$this->context->person($reference,'eventos.crear',$process); $persons[$person['id']]=$person; }
-			$row=$this->newRow('eventos',['organizacion'=>$context['organization'],'proceso'=>$process,'evento'=>Values::text($data['title'] ?? null,180),'descripcion'=>Values::text($data['description'] ?? '',10000,true),'tipo_operativo'=>$type['id'],'control_participantes'=>$mode,'lugar'=>Values::text($data['place'] ?? '',255,true),'fecha_inicio'=>$start,'fecha_fin'=>$end,'creado_por'=>$context['actor'],'responsable'=>array_key_first($persons),'estado'=>'programado','notas'=>Values::text($data['notes'] ?? '',4000,true),'permite_externos'=>$mode==='individual' ? Values::integer($data['external'] ?? 0,0,1) : 0,'qr_habilitado'=>$mode==='individual' ? Values::integer($data['qr'] ?? 0,0,1) : 0]);
+            $administrative = Values::integer($data['administrative'] ?? 0,0,1);
+            if ($administrative && (!(int)$type['admite_importacion'] || $mode !== 'individual')) {
+                throw new HttpError('El tipo debe autorizar la finalidad administrativa y usar registro individual.',422);
+            }
+            $location = (new EventLocation($this->repository))->changes($context['organization'],$data['location'] ?? null);
+            $instant = OperationalTime::now();
+			$row=$this->newRow('eventos',[...$location,...$this->schedule($start,$end,OperationalTime::zone()),'registro_utc'=>$instant,'administrativo'=>$administrative,'organizacion'=>$context['organization'],'proceso'=>$process,'evento'=>Values::text($data['title'] ?? null,180),'descripcion'=>Values::text($data['description'] ?? '',10000,true),'tipo_operativo'=>$type['id'],'control_participantes'=>$mode,'lugar'=>Values::text($data['place'] ?? '',255,true),'fecha_inicio'=>$start,'fecha_fin'=>$end,'creado_por'=>$context['actor'],'responsable'=>array_key_first($persons),'estado'=>'programado','notas'=>Values::text($data['notes'] ?? '',4000,true),'permite_externos'=>$mode==='individual' ? Values::integer($data['external'] ?? 0,0,1) : 0,'qr_habilitado'=>$mode==='individual' ? Values::integer($data['qr'] ?? 0,0,1) : 0],instant:$instant);
 			foreach ($persons as $person) {
 				$this->repository->execute('INSERT INTO eventos_responsables (evento,persona) VALUES (?,?)',[$row['id'],$person['id']]);
 				$this->repository->execute('INSERT INTO operaciones_personas (entidad,registro,persona) VALUES (\'eventos\',?,?)',[$row['id'],$person['id']]);
@@ -49,13 +152,25 @@ class EventService extends BaseService
 	{
 		$row=parent::detail($uuid);
 		$row['type_name']=$row['tipo_operativo']===null ? 'Histórico' : $this->repository->one('SELECT nombre FROM eventos_tipos WHERE id=?',[$row['tipo_operativo']])['nombre'];
-		$context=$this->context->require('eventos',(int) $row['proceso'],'eventos.ver');
-		[$scope,$params]=(new ScopeRepository($this->repository->connection()))->predicate('eventos.ver',(int) $row['proceso']);
-		$visible=$this->context->broad($context,'eventos.ver') ? '1=1' : "(($scope) OR (a.persona_proceso IS NULL AND ?=1))";
-		$params=$this->context->broad($context,'eventos.ver') ? [] : [...$params,(int) $row['creado_por']===$context['actor'] ? 1 : 0];
-		$row['attendance_summary']=$row['control_participantes']==='individual' ? $this->repository->rows("SELECT a.estado,COUNT(*) cantidad FROM eventos_participantes a LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso LEFT JOIN personas p ON p.id=pp.persona WHERE a.evento=? AND ($visible) GROUP BY a.estado",[$row['id'],...$params]) : ['cantidad'=>$row['cantidad_asistentes']];
+        $type = $row['tipo_operativo'] === null ? null : $this->repository->one('SELECT uuid FROM eventos_tipos WHERE id=?',[$row['tipo_operativo']]);
+        $row['type_uuid'] = $type ? Values::uuidText($type['uuid']) : null;
+        $row['attendance_summary'] = (new EventParticipants($this->repository))->legacySummary($row);
+        $row['can_edit'] = $this->canRecord($row,'eventos.editar');
+        $row['can_attend'] = $row['estado'] !== 'cancelado' && $this->canRecord($row,'eventos.asistencia');
+        $row['can_external'] = false;
+        if ($row['can_attend'] && $row['permite_externos']) {
+            try { (new EventParticipants($this->repository))->externalAccess($row,'eventos.asistencia'); $row['can_external'] = true; }
+            catch (HttpError $error) { if ($error->statusCode !== 403) throw $error; }
+        }
+        $row['can_designate_import'] = $row['can_edit'] && $row['estado'] !== 'cancelado' && !$row['administrativo']
+            && $row['control_participantes'] === 'individual' && $this->canDesignateImport((int)$row['proceso']);
+        $row['can_import'] = $row['can_attend'] && (new EventImport($this->repository))->allowed($row);
+        $row['can_finalize_import'] = $row['can_edit'] && self::canFinalizeImport($row);
 		$row['inventory_summary']=(new \App\Services\Resources\Related($this->repository))->eventInventory((int) $row['id'],(int) $row['proceso']);
 		$row['financial_references']=(new \App\Services\Resources\Related($this->repository))->financial('eventos',(int) $row['id'],(int) $row['proceso']);
+        foreach (['registro_utc','inicio_programado_utc','fin_programado_utc'] as $column) {
+            $row[$column] = OperationalTime::iso($row[$column]);
+        }
 		return $row;
 	}
 	public function update(string $uuid,array $data): void
@@ -64,63 +179,95 @@ class EventService extends BaseService
 			$row=$this->context->record('eventos',$uuid,'eventos.editar',null,true); $this->context->version($row,$data);
 			$state=Catalog::choice($data['state'] ?? $row['estado'],['programado','en_curso','finalizado','cancelado']);
 			if ($row['estado']==='cancelado') throw new HttpError('El evento fue cancelado.',409);
-			$start=Catalog::dateTime($data['start'] ?? $row['fecha_inicio']); $end=Catalog::dateTime($data['end'] ?? $row['fecha_fin'],true);
+			$neutral = new \DateTimeZone('UTC');
+			$start=Catalog::dateTime($data['start'] ?? $row['fecha_inicio'],false,$neutral); $end=Catalog::dateTime(array_key_exists('end',$data) ? $data['end'] : $row['fecha_fin'],true,$neutral);
 			if ($end!==null && $end<$start) throw new \InvalidArgumentException('Periodo inválido.');
 			$changes=['evento'=>Values::text($data['title'] ?? $row['evento'],180),'descripcion'=>Values::text($data['description'] ?? $row['descripcion'] ?? '',10000,true),'lugar'=>Values::text($data['place'] ?? $row['lugar'] ?? '',255,true),'fecha_inicio'=>$start,'fecha_fin'=>$end,'estado'=>$state,'notas'=>Values::text($data['notes'] ?? $row['notas'] ?? '',4000,true)];
-			$this->repository->updateRecord('eventos',(int) $row['id'],$changes); $this->context->history('eventos',$row,$state==='cancelado' ? 'cancelar' : 'editar','',['estado'=>$row['estado']],['estado'=>$state]);
+            $changedStart = $start !== $row['fecha_inicio'];
+            $changedEnd = $end !== $row['fecha_fin'];
+            $knownZone = $row['zona_programacion'] !== null;
+            if (($knownZone && ($changedStart || $changedEnd)) || (!$knownZone && $changedStart && ($changedEnd || $end === null))) {
+                $zone = $knownZone ? new \DateTimeZone($row['zona_programacion']) : OperationalTime::zone();
+                $changes += $this->schedule($start,$end,$zone);
+            }
+            if (array_key_exists('location',$data)) $changes += (new EventLocation($this->repository))->changes((int)$row['organizacion'],$data['location']);
+            if (($data['type'] ?? '') !== '') {
+                $type = $this->repository->one('SELECT id,activo,admite_importacion FROM eventos_tipos WHERE uuid=? AND organizacion=? AND proceso=? FOR UPDATE',
+                    [Values::binary($data['type']),$row['organizacion'],$row['proceso']]);
+                if (!$type || (!(int)$type['activo'] && (int)$type['id'] !== (int)$row['tipo_operativo']) || ($row['administrativo'] && !$type['admite_importacion'])) {
+                    throw new HttpError('Tipo de evento no disponible para este registro.',422);
+                }
+                $changes['tipo_operativo'] = $type['id'];
+            }
+            if (Values::integer($data['designate_admin'] ?? 0,0,1) && !$row['administrativo']) {
+                if (!$this->canDesignateImport((int)$row['proceso'])) throw new HttpError('Se requiere administración de tipos con alcance amplio.',403);
+                $typeId = $changes['tipo_operativo'] ?? $row['tipo_operativo'];
+                $authorized = $this->repository->one('SELECT id FROM eventos_tipos WHERE id=? AND organizacion=? AND proceso=? AND admite_importacion=1 FOR UPDATE',
+                    [$typeId,$row['organizacion'],$row['proceso']]);
+                if (!$authorized || $row['control_participantes'] !== 'individual' || $state === 'cancelado') {
+                    throw new HttpError('La finalidad administrativa requiere un tipo autorizado y control de asistencia individual.',422);
+                }
+                $changes['administrativo'] = 1;
+            }
+            if ($row['estado'] !== 'finalizado' && $state === 'finalizado' && ($changes['administrativo'] ?? $row['administrativo'])) {
+                (new EventMap($this->repository))->publish($row);
+            }
+            $this->repository->updateRecord('eventos',(int) $row['id'],$changes);
+            $auditFields = array_flip(['estado','tipo_operativo','administrativo','latitud','longitud','origen_ubicacion',
+                'fecha_inicio','fecha_fin','zona_programacion','inicio_programado_utc','fin_programado_utc']);
+            $audit = array_intersect_key($changes,$auditFields);
+            $finished = $state==='finalizado' && $row['estado']!==$state;
+            $this->context->history('eventos',$row,$state==='cancelado' ? 'cancelar' : ($finished ? 'finalizar' : 'editar'),'',
+                array_intersect_key($row,$audit),$audit);
 		});
 	}
-	public function participants(string $uuid,array $filters): array
-	{
-		$row=$this->context->record('eventos',$uuid,'eventos.ver');
-		if ($row['control_participantes']!=='individual') return ['rows'=>[],'pagination'=>['limit'=>25,'offset'=>0,'has_more'=>false]];
-		$context=$this->context->require('eventos',(int) $row['proceso'],'eventos.ver'); $where='a.evento=?'; $params=[$row['id']];
-		if (!$this->context->broad($context,'eventos.ver')) { [$scope,$arguments]=(new ScopeRepository($this->repository->connection()))->predicate('eventos.ver',(int) $row['proceso']); $where.=" AND (($scope) OR (a.persona_proceso IS NULL AND ?=1))"; $params=[...$params,...$arguments,(int) $row['creado_por']===$context['actor'] ? 1 : 0]; }
-		if (($filters['state'] ?? '')!=='') { $where.=' AND a.estado=?'; $params[]=Catalog::choice($filters['state'],['invitado','confirmado','asistio','no_asistio','cancelo']); }
-		$result=$this->repository->page("SELECT a.uuid,a.estado,a.fecha,a.asistencia_en,COALESCE(CONCAT_WS(' ',p.nombre,p.paterno,p.materno),a.nombre_externo) nombre,a.nombre_externo, a.contacto_externo,p.uuid persona_uuid FROM eventos_participantes a LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso LEFT JOIN personas p ON p.id=pp.persona WHERE $where ORDER BY a.id",$params,$filters);
-		foreach ($result['rows'] as &$participant) { $participant['uuid']=Values::uuidText($participant['uuid']); if ($participant['persona_uuid']!==null) $participant['persona_uuid']=Values::uuidText($participant['persona_uuid']); if ($participant['nombre_externo']!==null) $participant['nombre']=$participant['nombre_externo']; }
-		return $result;
-	}
-	public function attendance(string $uuid,array $data): array
-	{
-		return $this->repository->transaction(function() use($uuid,$data) {
-			$row=$this->context->record('eventos',$uuid,'eventos.asistencia',null,true); $this->context->version($row,$data);
-			if ($row['estado']==='cancelado') throw new HttpError('No se registra asistencia de un evento cancelado.',409);
-			if ($row['control_participantes']==='ninguno') throw new HttpError('Este evento no lleva control de participantes.',422);
-			if ($row['control_participantes']==='agregado') {
-				$count=Values::integer($data['count'] ?? null,0,10000000);
-				$this->repository->updateRecord('eventos',(int) $row['id'],['cantidad_asistentes'=>$count]); $this->context->history('eventos',$row,'registrar_conteo','',['cantidad'=>$row['cantidad_asistentes']],['cantidad'=>$count]); return ['count'=>$count];
-			}
-			$state=Catalog::choice($data['state'] ?? 'invitado',['invitado','confirmado','asistio','no_asistio','cancelo']); $participant=null;
-			if (($data['participant'] ?? '')!=='') $participant=$this->repository->one('SELECT * FROM eventos_participantes WHERE uuid=? AND evento=? FOR UPDATE',[Values::binary($data['participant']),$row['id']]) ?? throw new HttpError('Participante no disponible.',404);
-			if ($participant!==null) {
-				if ($participant['persona_proceso']!==null) { $person=$this->repository->one('SELECT persona FROM personas_procesos WHERE id=?',[$participant['persona_proceso']]); $this->context->person((int) $person['persona'],'eventos.asistencia',(int) $row['proceso']); }
-				else $this->externalAccess($row,'eventos.asistencia');
-				$id=(int) $participant['id']; $reference=Values::uuidText($participant['uuid']);
-				$this->repository->execute('UPDATE eventos_participantes SET estado=?,asistencia_en=?,registrado_por=? WHERE id=?',[$state,$state==='asistio' ? date('Y-m-d H:i:s') : null,$this->context->actor(),$id]);
-			} else {
-				$person=$this->personReference($data['person'] ?? null,'eventos.asistencia',(int) $row['proceso']);
-				if ($person===null) { if (!(int) $row['permite_externos']) throw new HttpError('Este evento no admite invitados externos.',422); $this->externalAccess($row,'eventos.asistencia'); }
-				if ($person!==null && $this->repository->one('SELECT id FROM eventos_participantes WHERE evento=? AND persona_proceso=?',[$row['id'],$person['participation']])) throw new HttpError('La persona ya participa en este evento. Actualiza su registro.',409);
-				$reference=Values::uuid();
-				$id=$this->repository->insert('INSERT INTO eventos_participantes (uuid,evento,persona_proceso,nombre_externo,contacto_externo,estado,registrado_por,fecha,asistencia_en) VALUES (?,?,?,?,?,?,?,NOW(),?)',[Values::binary($reference),$row['id'],$person['participation'] ?? null,$person===null ? Values::text($data['external_name'] ?? null,180) : null,$person===null ? Values::text($data['external_contact'] ?? '',150,true) : null,$state,$this->context->actor(),$state==='asistio' ? date('Y-m-d H:i:s') : null]);
-				$participant=['persona_proceso'=>$person['participation'] ?? null];
-			}
-			if ($participant['persona_proceso']!==null) $this->repository->execute('INSERT INTO eventos_asistentes (evento,persona_proceso,invitado,confirmado,asistio,registrado_por) VALUES (?,?,1,?,?,?) ON DUPLICATE KEY UPDATE confirmado=VALUES(confirmado),asistio=VALUES(asistio),registrado_por=VALUES(registrado_por)',[$row['id'],$participant['persona_proceso'],$state==='confirmado' || $state==='asistio' ? 1 : 0,$state==='asistio' ? 1 : 0,$this->context->actor()]);
-			$this->context->history('eventos',$row,'registrar_asistencia','',null,['estado'=>$state]); return ['uuid'=>$reference,'state'=>$state];
-		});
-	}
-	private function externalAccess(array $row,string $permission): void
-	{
-		$context=$this->context->require('eventos',(int) $row['proceso'],$permission);
-		if (!$this->context->broad($context,$permission) && (int) $row['creado_por']!==$context['actor']) throw new HttpError('Se requiere alcance amplio o ser creador para registrar externos.',403);
-	}
+    private function schedule(string $start,?string $end,\DateTimeZone $zone): array
+    {
+        return ['zona_programacion'=>$zone->getName(),'inicio_programado_utc'=>OperationalTime::utc($start,$zone),
+            'fin_programado_utc'=>$end === null ? null : OperationalTime::utc($end,$zone)];
+    }
+
+    private function canDesignateImport(int $process): bool
+    {
+        $permission = 'eventos.administrar';
+        return $this->context->allowed($permission,$process)
+            && $this->context->broad($this->context->require('eventos',$process,$permission),$permission);
+    }
+
+    public function canRecord(array $event, string $permission): bool
+    {
+        try {
+            $this->context->record('eventos',(int)$event['id'],$permission);
+            return true;
+        } catch (HttpError $error) {
+            if (!in_array($error->statusCode,[403,404],true)) throw $error;
+            return false;
+        }
+    }
+
+    public static function canFinalizeImport(array $row,?\DateTimeInterface $reference = null): bool
+    {
+        $deadline = $row['fin_programado_utc'] ?? $row['inicio_programado_utc'] ?? null;
+        $now = OperationalTime::now($reference);
+        return in_array($row['estado'],['programado','en_curso'],true)
+            && ($deadline === null ? ($row['fecha_fin'] ?? $row['fecha_inicio']) <= OperationalTime::local($now) : $deadline <= $now);
+    }
+
+    public function participants(string $uuid, array $filters): array
+    {
+        return (new EventParticipants($this->repository))->participants($uuid,$filters);
+    }
+
+    public function attendance(string $uuid, array $data): array
+    {
+        return (new EventParticipants($this->repository))->attendance($uuid,$data);
+    }
 	public function qr(string $uuid,string $participant): array
 	{
 		$row=$this->context->record('eventos',$uuid,'eventos.asistencia');
 		if (!(int) $row['qr_habilitado'] || $row['control_participantes']!=='individual') throw new HttpError('El evento no utiliza QR.',422);
-		$entry=$this->repository->one('SELECT a.*,pp.persona FROM eventos_participantes a LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso WHERE a.uuid=? AND a.evento=?',[Values::binary($participant),$row['id']]) ?? throw new HttpError('Participante no disponible.',404);
-		if ($entry['persona']!==null) $this->context->person((int) $entry['persona'],'eventos.asistencia',(int) $row['proceso']); else $this->externalAccess($row,'eventos.asistencia');
+		$entry=$this->repository->one('SELECT a.*,COALESCE(pp.persona,a.persona_directa) persona FROM eventos_participantes a LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso WHERE a.uuid=? AND a.evento=?',[Values::binary($participant),$row['id']]) ?? throw new HttpError('Participante no disponible.',404);
+		if ($entry['persona']!==null) $this->context->person((int) $entry['persona'],'eventos.asistencia',(int) $row['proceso'],$entry['persona_directa']===null); else (new EventParticipants($this->repository))->externalAccess($row,'eventos.asistencia');
 		$url=base_url('/operations/?module=eventos&event='.$uuid.'&participant='.$participant);
 		return ['image'=>(new QRCode(['outputInterface'=>QRGdImagePNG::class,'outputBase64'=>true,'scale'=>4]))->render($url),'url'=>$url];
 	}

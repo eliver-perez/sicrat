@@ -9,6 +9,7 @@ use App\Core\Service;
 use App\Repositories\UserAccessRepository;
 use App\Repositories\PersonIdentityRepository;
 use App\Repositories\ElectoralContextRepository;
+use App\Services\Operations\OperationalTime;
 use InvalidArgumentException;
 
 class UserAccessService extends Service
@@ -19,9 +20,11 @@ class UserAccessService extends Service
         Authorization::requireOperation('users.read');
         $user = $this->repository->user($this->uuidStringToBinary($uuid));
         return ['person' => $user['persona_uuid'] ? $this->uuidBinaryToString($user['persona_uuid']) : null, 'person_code' => $user['codigo_persona'], 'person_name' => $user['persona_nombre'],
-            'accesses' => array_map(fn ($row) => ['process' => $this->uuidBinaryToString($row['uuid']), 'name' => $row['proceso'], 'type' => (int) $row['tipo_usuario'], 'type_name' => $row['tipo'], 'active' => (int) $row['activo']], $this->repository->accesses((int) $user['id']))];
+            'accesses' => array_map(fn ($row) => ['process' => $this->uuidBinaryToString($row['uuid']), 'name' => $row['proceso'], 'type' => (int) $row['tipo_usuario'], 'type_name' => $row['tipo'], 'active' => (int) $row['activo'],
+                'registro_utc'=>OperationalTime::iso($row['registro_utc']),'actualizacion_utc'=>OperationalTime::iso($row['actualizacion_utc']),
+                'baja_utc'=>OperationalTime::iso($row['baja_utc'])], $this->repository->accesses((int) $user['id']))];
     }
-    public function assign(string $uuid, array $data): void
+    public function assign(string $uuid, array $data, ?string $instant = null): void
     {
         Authorization::requireOperation('users.create');
         $user = $this->repository->user($this->uuidStringToBinary($uuid));
@@ -45,7 +48,8 @@ class UserAccessService extends Service
             $role = $db->prepare('SELECT organizacion FROM usuarios_tipos WHERE id=?'); $role->execute([$type]); $roleOrganization = $role->fetchColumn();
             if ($roleOrganization !== null && (int) $roleOrganization !== (int) $user['organizacion']) throw new InvalidArgumentException('El rol pertenece a otra organización.');
             try { $before = $permissions->effective((int) $user['id'],(int) $process['id']); } catch (\App\Core\HttpError) { $before = ['super'=>false,'rights'=>[],'scopes'=>[]]; }
-            $this->repository->assign((int) $user['id'], (int) $process['id'], $type, $active);
+            $instant ??= OperationalTime::now();
+            $this->repository->assign((int) $user['id'], (int) $process['id'], $type, $active,$instant);
             try { $after = $permissions->effective((int) $user['id'],(int) $process['id']); } catch (\App\Core\HttpError) { $after = ['super'=>false,'rights'=>[],'scopes'=>[]]; }
             if ($active && !$manager['super']) foreach (\App\Repositories\PermissionRepository::delegableRights($after['rights']) as $permission) {
                 $newScopes = array_diff($after['scopes'][$permission],$before['scopes'][$permission] ?? []);
@@ -54,7 +58,7 @@ class UserAccessService extends Service
                 foreach ($newScopes as $scope) if (!in_array('organizacion',$manager['scopes'][$permission],true) && !in_array($scope,$manager['scopes'][$permission],true)) throw new \App\Core\HttpError('No puedes asignar un rol con mayor alcance.',403);
             }
             if (!$active || (($before['super'] || in_array('estructura.formar',$before['rights'],true)) && !$after['super'] && !in_array('estructura.formar',$after['rights'],true))) (new StructureService(new \App\Repositories\StructureRepository($db)))->withdrawCapacity((int) $user['id'],(int) $process['id']);
-            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($db)))->record((int) $user['organizacion'],(int) $process['id'],'acceso_electoral','usuarios',(int) $user['id'],['rights'=>$before['rights'],'scopes'=>$before['scopes']],['tipo'=>$type,'activo'=>$active,'rights'=>$after['rights'],'scopes'=>$after['scopes']]);
+            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($db)))->record((int) $user['organizacion'],(int) $process['id'],'acceso_electoral','usuarios',(int) $user['id'],['rights'=>$before['rights'],'scopes'=>$before['scopes']],['tipo'=>$type,'activo'=>$active,'rights'=>$after['rights'],'scopes'=>$after['scopes']],instant:$instant);
             if ($ownsTransaction) $db->commit();
         } catch (\Throwable $error) { if ($ownsTransaction && $db->inTransaction()) $db->rollBack(); throw $error; }
     }
@@ -83,8 +87,9 @@ class UserAccessService extends Service
                 if ($statement->fetchColumn()) throw new \App\Core\HttpError('Esta persona ya tiene una cuenta SICRAT.',409);
             }
             if ($user['persona'] !== null && (int) $user['persona']!==$personId) (new StructureService(new \App\Repositories\StructureRepository($db)))->withdrawCapacity((int) $user['id']);
-            $this->repository->link((int) $user['id'], $personId);
-            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($db)))->record($user['organizacion']===null ? null : (int) $user['organizacion'],null,'vincular_persona','usuarios',(int) $user['id'],['persona'=>$user['persona']],['persona'=>$personId]);
+            $instant=OperationalTime::now();
+            $this->repository->link((int) $user['id'], $personId,$instant);
+            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($db)))->record($user['organizacion']===null ? null : (int) $user['organizacion'],null,'vincular_persona','usuarios',(int) $user['id'],['persona'=>$user['persona']],['persona'=>$personId],instant:$instant);
             $db->commit();
         } catch (\PDOException $error) {
             if ($db->inTransaction()) $db->rollBack();
@@ -104,9 +109,10 @@ class UserAccessService extends Service
         try {
             if ($user['organizacion'] !== null) $db->prepare('SELECT id FROM organizaciones WHERE id=? FOR UPDATE')->execute([$user['organizacion']]);
             if (!$active) (new StructureService(new \App\Repositories\StructureRepository($db)))->withdrawCapacity((int) $user['id']);
-            $db->prepare('UPDATE usuarios SET activo=?,f_actualizacion=NOW() WHERE id=?')->execute([$active,$user['id']]);
+            $instant=OperationalTime::now();
+            $db->prepare('UPDATE usuarios SET activo=?,f_actualizacion=?,actualizacion_utc=? WHERE id=?')->execute([$active,OperationalTime::local($instant),$instant,$user['id']]);
             if ($user['organizacion']!==null) (new \App\Services\Operations\MessagingService(new \App\Repositories\CommonRepository($db)))->synchronizeOrganization((int) $user['organizacion']);
-            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($db)))->record($user['organizacion']===null ? null : (int) $user['organizacion'],null,'estado','usuarios',(int) $user['id'],['activo'=>$user['activo']],['activo'=>$active]);
+            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($db)))->record($user['organizacion']===null ? null : (int) $user['organizacion'],null,'estado','usuarios',(int) $user['id'],['activo'=>$user['activo']],['activo'=>$active],instant:$instant);
             $db->commit();
         } catch (\Throwable $error) { if ($db->inTransaction()) $db->rollBack(); throw $error; }
     }

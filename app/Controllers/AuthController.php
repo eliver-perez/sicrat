@@ -15,6 +15,7 @@ use App\Core\Security\PasswordPolicy;
 use App\Core\Security\Csrf;
 
 use App\Services\AuthService;
+use App\Services\Operations\OperationalTime;
 
 use PDO;
 use DateTimeImmutable;
@@ -185,10 +186,13 @@ class AuthController extends Controller
                 $dispositivo = mb_substr($dispositivo, 0, 255);
             }
 
-            $ahora = new DateTimeImmutable();
-            $_SESSION['SICRAT_AUTH_TIME'] = $ahora->format('Y-m-d H:i:s');
+            $ahora = new DateTimeImmutable('now',new \DateTimeZone('UTC'));
+            $now = $ahora->format(OperationalTime::SQL);
+            $local = OperationalTime::local($now);
+            $_SESSION['SICRAT_AUTH_TIME'] = $local;
             $expiraEn = $keep ? $ahora->modify('+30 days') : $ahora->modify('+8 hours');
-            $_SESSION['SICRAT_AUTH_EXPIRES'] = $expiraEn->format('Y-m-d H:i:s');
+            $expires = $expiraEn->format(OperationalTime::SQL);
+            $_SESSION['SICRAT_AUTH_EXPIRES'] = OperationalTime::local($expires);
 
             $session_id = random_bytes(16);
             $_SESSION['SICRAT_LAST_ACTIVITY'] = time();
@@ -212,11 +216,13 @@ class AuthController extends Controller
 
             $stmt = $conn->prepare("
                 UPDATE usuarios_sesiones
-                SET destruida_en = NOW()
+                SET destruida_en = :local, destruida_utc = :utc
                 WHERE usuario = :uid
                     AND destruida_en IS NULL
             ");
             $stmt->bindValue(':uid', (int)$user['id'], PDO::PARAM_INT);
+            $stmt->bindValue(':local', $local);
+            $stmt->bindValue(':utc', $now);
             $stmt->execute();
 
             $stmt = $conn->prepare("
@@ -228,6 +234,9 @@ class AuthController extends Controller
                     f_registro,
                     ultima_actividad,
                     expira_en,
+                    registro_utc,
+                    actividad_utc,
+                    expira_utc,
                     ip,
                     user_agent,
                     dispositivo
@@ -237,9 +246,12 @@ class AuthController extends Controller
                     :id,
                     :usuario,
                     :token_hash,
-                    NOW(),
-                    NOW(),
+                    :registro_local,
+                    :actividad_local,
                     :expira_en,
+                    :registro_utc,
+                    :actividad_utc,
+                    :expira_utc,
                     :ip,
                     :user_agent,
                     :dispositivo
@@ -249,7 +261,12 @@ class AuthController extends Controller
             $stmt->bindValue(':usuario', (int)$user['id'], PDO::PARAM_INT);
             // $stmt->bindValue(':token_aux', $token, PDO::PARAM_STR);
             $stmt->bindValue(':token_hash', $tokenHash, PDO::PARAM_LOB);
-            $stmt->bindValue(':expira_en', $expiraEn->format('Y-m-d H:i:s'), PDO::PARAM_STR);
+            $stmt->bindValue(':registro_local', $local);
+            $stmt->bindValue(':actividad_local', $local);
+            $stmt->bindValue(':expira_en', $_SESSION['SICRAT_AUTH_EXPIRES']);
+            $stmt->bindValue(':registro_utc', $now);
+            $stmt->bindValue(':actividad_utc', $now);
+            $stmt->bindValue(':expira_utc', $expires);
             $stmt->bindValue(':ip', $ip);
             $stmt->bindValue(':user_agent', $userAgent);
             $stmt->bindValue(':dispositivo', $dispositivo);
@@ -257,10 +274,12 @@ class AuthController extends Controller
 
             $stmt = $conn->prepare("
                 UPDATE usuarios
-                SET f_ultima_conexion = NOW()
+                SET f_ultima_conexion = :local, ultima_conexion_utc = :utc
                 WHERE id = :uid
             ");
             $stmt->bindValue(':uid', (int)$user['id'], PDO::PARAM_INT);
+            $stmt->bindValue(':local', $local);
+            $stmt->bindValue(':utc', $now);
             $stmt->execute();
 
             if (!(new \App\Auth\SessionValidator($conn))->validate()) {
@@ -298,7 +317,10 @@ class AuthController extends Controller
         $conn = (new Database())->getConnection();
         try {
             $token = $_SESSION['SICRAT_AUTH_TOKEN'];
-            $statement = $conn->prepare('UPDATE usuarios_sesiones SET destruida_en = NOW(), motivo_cierre = :motivo WHERE usuario = :usuario AND token_hash = :token AND destruida_en IS NULL');
+            $statement = $conn->prepare('UPDATE usuarios_sesiones SET destruida_en = :local, destruida_utc = :utc, motivo_cierre = :motivo WHERE usuario = :usuario AND token_hash = :token AND destruida_en IS NULL');
+            $now = OperationalTime::now();
+            $statement->bindValue(':local', OperationalTime::local($now));
+            $statement->bindValue(':utc', $now);
             $statement->bindValue(':motivo', 'logout');
             $statement->bindValue(':usuario', (int) $_SESSION['SICRAT_ID'], PDO::PARAM_INT);
             $statement->bindValue(':token', hash_hmac('sha256', hex2bin($token), env('HMAC_SALT'), true), PDO::PARAM_LOB);

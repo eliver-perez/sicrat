@@ -29,6 +29,15 @@ verify(!in_array('personas.editar',$effective(),true),'Zona no hereda permiso de
 $phase3Tokens['levelrole']=login('levelrole','nivel-rol-cuenta','Nivel rol seguro prueba');phase3Ok('/api/auth/election','POST',['process'=>$lrElection],'levelrole');
 phase3Ok('/api/structures/'.$lrStructure.'/members/'.$lrMembers['account'].'/level','PUT',['levels'=>[$lrElection=>$lrLevels['general']]]);
 verify($access()['type']===$lrRoles['general'] && in_array('personas.editar',$effective(),true),'Cambiar a General sincroniza rol y permisos efectivos');
+$levelHistory=phase3Ok('/api/structures/'.$lrStructure.'/history')[0];
+$levelAudit=phase3Ok('/api/audit?entity=estructura&action=cambio_nivel')['rows'][0];
+$roleAudit=phase3Ok('/api/audit?entity=usuarios&action=acceso_electoral')['rows'][0];
+$levelMember=phase3Ok('/api/structures/'.$lrStructure.'/members/'.$lrMembers['account']);
+$listedMember=array_column(phase3Ok('/api/structures/'.$lrStructure)['members'],null,'id')[$lrMembers['account']];
+verify($levelMember['level']===$lrLevels['general'] && $listedMember['level']===$lrLevels['general']
+    && $levelHistory['accion']==='cambio_nivel' && $levelHistory['fecha_utc']===$levelAudit['fecha_utc']
+    && $levelHistory['fecha_utc']===$roleAudit['fecha_utc'] && $roleAudit['fecha_utc']===$access()['actualizacion_utc'],
+    'El nivel y su rol sincronizado comparten una referencia UTC entre historial, auditoría y acceso.');
 $me=phase3Ok('/api/auth/me','GET',null,'levelrole');verify(str_contains(json_encode($me),'personas.editar'),'Sesión ya abierta refleja permisos nuevos');
 phase3Ok('/api/users/'.$lrUser.'/accesses','POST',['process'=>$lrElection,'type'=>$lrRoles['manual']]);
 $member=fn()=>phase3Ok('/api/structures/'.$lrStructure.'/members/'.$lrMembers['account']);

@@ -51,11 +51,8 @@ window.SicratStructureBranches = (query, changed) => {
     }
 
     function renderList(container, records, remove) {
-        const top = dialog.open ? container.scrollTop : scroll.get(container);
-        const focused = container.contains(document.activeElement) && document.activeElement.closest('[data-branch]')?.dataset.branch;
-        container.replaceChildren(...records.map(record=>row(record,remove)));
-        if (dialog.open) container.scrollTop = top;
-        if (focused) container.querySelector(`[data-branch="${CSS.escape(focused)}"] button`)?.focus({preventScroll:true});
+        SicratUI.selectionPanel(container,()=>container.replaceChildren(...records.map(record=>row(record,remove))),
+            {key:'branch',top:dialog.open ? container.scrollTop : scroll.get(container),restoreScroll:dialog.open,focus:' button'});
     }
 
     function render() {

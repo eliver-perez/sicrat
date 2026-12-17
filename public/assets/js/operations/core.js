@@ -9,6 +9,9 @@ window.SicratOperations = {
 	can(permission) { return window.SicratPhase3.allowed(this.me,permission); },
 	moduleEnabled(code) { return (this.modules || []).some(module=>module.code===code && module.enabled); },
 	async api(path, method = 'GET', data = null) {
+		if (this.entity === 'conversaciones' && method !== 'GET' && this.chatSessionChanged) {
+			throw new Error('Recarga la página para continuar en Mensajería.');
+		}
 		const response=await window.SicratPhase3.request(path.replace(/^\/api\//,''),method,data);
 		if (response.pagination && Array.isArray(response.data)) return {rows:response.data,pagination:response.pagination};
 		if (response.pagination && response.data && typeof response.data==='object') return {...response.data,pagination:response.pagination};
@@ -78,10 +81,34 @@ window.SicratOperations = {
         };
         select.addEventListener('change',()=>{chosen.clear();[...select.selectedOptions].filter(option=>option.value).forEach(option=>chosen.set(option.value,option.textContent));redraw();});
         select.addEventListener('invalid',event=>{event.preventDefault();search.focus();this.notice('Selecciona '+label.toLowerCase()+'.','error');});
+        if (multiple && style==='catalog') {
+            const selectAll=async()=>{
+                const filter=search.value.trim();
+                const pending=new Map(chosen);
+                let start=0,more;
+                do {
+                    const result=await this.api(path+(path.includes('?')?'&':'?')+new URLSearchParams({search:filter,limit:100,offset:start}));
+                    for (const item of result.rows) pending.set(item.uuid || item.id,ui.recordLabel(item));
+                    if (pending.size>500) throw new Error('La selección admite hasta 500 opciones. Acota la búsqueda.');
+                    more=result.pagination.has_more;
+                    start+=100;
+                } while (more);
+                chosen.clear();
+                pending.forEach((name,id)=>chosen.set(id,name));
+                sync();
+                select.dispatchEvent(new Event('change'));
+            };
+            const tools=this.text('div','','ux-actions');
+            tools.append(ui.labeledAction(this.button('Seleccionar coincidencias',selectAll),'Seleccionar coincidencias','list-checks'),
+                ui.labeledAction(this.button('Quitar selección',()=>{chosen.clear();sync();select.dispatchEvent(new Event('change'));}),'Quitar selección','x'));
+            searchRow.after(tools);
+            box.append(searchRow,tools);
+        }
         searchRow.append(ui.labeledAction(this.button('Buscar',()=>{clearTimeout(timer);offset=0;return load();}),'Buscar','search'));
         search.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();event.stopPropagation();clearTimeout(timer);offset=0;this.guard(load)();}});
         search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{if(!box.isConnected)return;offset=0;this.guard(load)();},300);});
-        box.append(selectedCard,searchRow,select,rowsBox,chips,pager);this.place(target,box);await load();
+        if (style==='catalog') {box.prepend(selectedCard);box.append(select,rowsBox,chips,pager);}
+        else box.append(selectedCard,searchRow,select,rowsBox,chips,pager);this.place(target,box);await load();
         return {box,select,values:()=>multiple?[...chosen.keys()]:select.value,chosen,reset:async()=>{chosen.clear();search.value='';offset=0;await load();}};
     },
 	personPicker(target,label,action = 'crear',multiple = false,initial = [],required = false,entity = this.entity,participating = true) { return this.picker(target,label,'operations/'+entity+'/people?action='+action+'&participating='+(participating ? '1' : '0'),multiple,initial,required); },
@@ -96,20 +123,24 @@ window.SicratOperations = {
 		columns.forEach(([label])=>{const th=this.text('th',label); th.scope='col'; heading.append(th);}); if (actions) {const th=this.text('th','Acciones');th.scope='col';heading.append(th);} head.append(heading); table.append(head);
 		const body=document.createElement('tbody'); rows.forEach(row=>{ const line=document.createElement('tr'); columns.forEach(([,key])=>{const cell=document.createElement('td'); const value=typeof key==='function' ? key(row) : row[key]; if (value instanceof Node) cell.append(value); else cell.textContent=value==null || value==='' ? '—' : String(value); line.append(cell);}); if (actions) {const cell=document.createElement('td'); actions(cell,row);line.append(cell);} body.append(line); }); table.append(body); wrapper.append(table); target.append(wrapper);
 	},
-	pager(target,path,columns,actions = null,renderer = null) {
-		const content=this.text('div'); const controls=this.text('div','','ux-pagination mt-4'); controls.hidden=true; let offset=0,hasMore=false,nonce=0;
+	pager(target,path,columns,actions = null,renderer = null, initialOffset = 0) {
+		const content=this.text('div'); const controls=this.text('div','','ux-pagination mt-4'); controls.hidden=true; let offset=initialOffset,hasMore=false,nonce=0;
 		const previous=this.button('Anterior',()=>{offset=Math.max(0,offset-25);return load();}); const next=this.button('Siguiente',()=>{if(hasMore) offset+=25;return load();}); const status=this.text('span'); status.setAttribute('aria-live','polite'); controls.append(previous,status,next); target.replaceChildren(content,controls);
 		const load=async()=>{const request=++nonce; const url=typeof path==='function' ? path() : path; const result=await this.api(url+(url.includes('?') ? '&' : '?')+'limit=25&offset='+offset); if (request!==nonce) return; if (offset && !result.rows.length) { offset=0; return load(); } if(renderer)renderer(content,result.rows,actions,result);else this.table(content,columns,result.rows,actions); hasMore=!!result.pagination?.has_more; controls.hidden=offset===0 && !hasMore; if(window.SicratFeedback){window.SicratFeedback.setDisabled(previous,offset===0);window.SicratFeedback.setDisabled(next,!hasMore);}else{previous.disabled=offset===0;next.disabled=!hasMore;}status.textContent='Página '+(Math.floor(offset/25)+1);};
-		return {load,reset:()=>{offset=0;return load();}};
+		return {load,offset:()=>offset,reset:()=>{offset=0;return load();}};
 	},
+    openModal(dialog) {
+        window.SicratUI.dialog(dialog);
+        if (!dialog.open) dialog.showModal();
+    },
 	async approval(uuid) {
 		const approval=await this.api('approvals/'+uuid); const target=this.node('operation-approval-content'); target.replaceChildren();
 		this.description(target,{'Estado':this.label(approval.estado),'Solicitada':approval.fecha,'Actividad':approval.informacion?.operacion,'Registro':approval.informacion?.titulo,'Versión':approval.informacion?.version});
 		const step=approval.steps.find(step=>step.estado==='pendiente');
-		if (approval.estado==='pendiente' && this.can('aprobaciones.resolver') && (this.me.is_superadmin || Number(step?.aprobador)===Number(this.me.id))) {
-			this.form(target,'Resolver validación',form=> { this.field(form,'reason','Motivo','textarea','',true); this.field(form,'approved','Decisión','select','1',true,{'1':'Aprobar','0':'Devolver para corrección'}); },async values=>{if(values.approved==='0' && !await window.SicratFeedback.confirm('¿Devolver esta validación para corrección?',{confirm:'Devolver para corrección'}))return;await this.api('approvals/'+uuid,'PUT',{reason:values.reason,approved:Number(values.approved)});this.node('operation-approval-dialog').close();await this.open(this.selected);this.notice('Validación resuelta.');},'Resolver');
+		if (approval.can_resolve && this.can('aprobaciones.resolver') && (this.me.is_superadmin || Number(step?.aprobador)===Number(this.me.id))) {
+			this.form(target,'Resolver validación',form=> { this.field(form,'reason','Motivo','textarea','',true); this.field(form,'approved','Decisión','select','1',true,{'1':'Aprobar','0':'Devolver para corrección'}); },async values=>{if(values.approved==='0' && !await window.SicratFeedback.confirm('¿Devolver esta validación para corrección?',{confirm:'Devolver para corrección'}))return;await this.api('approvals/'+uuid,'PUT',{reason:values.reason,approved:Number(values.approved)});this.node('operation-approval-dialog').close();await this.open(this.selected);await this.records?.refresh();this.notice('Validación resuelta.');},'Resolver');
 		}
-		this.node('operation-approval-dialog').showModal();
+		this.openModal(this.node('operation-approval-dialog'));
 	},
 	async evidence(target,row) {
 		const entity=this.entity;
@@ -124,9 +155,9 @@ window.SicratOperations = {
 			},'Subir evidencia');
 		}
 	},
-	async exportDialog(row = null) {
+	async exportDialog(row = null, resultFilters = {}) {
 		const dialog=this.node('operation-settings-dialog'); const target=this.node('operation-settings-content');target.replaceChildren();this.node('operation-settings-title').textContent='Exportar '+this.definition.title.toLowerCase();
-		this.form(target,'Formato de exportación',form=>this.field(form,'format','Formato','select','xlsx',true,{xlsx:'Excel',csv:'CSV',pdf:'PDF'}),async values=>{const type=this.entity==='encuestas' ? 'encuestas_resultados' : this.entity; const filters={...this.filters};if (row && this.entity==='encuestas') filters.survey=row.uuid;await this.api('exports','POST',{process:this.me.process_id,type,format:values.format,filters});dialog.close();this.notice('Exportación en cola. Consulta el resultado en Servicios y notificaciones.');},'Solicitar exportación');
+		this.form(target,'Formato de exportación',form=>this.field(form,'format','Formato','select','xlsx',true,{xlsx:'Excel',csv:'CSV',pdf:'PDF'}),async values=>{const type=this.entity==='encuestas' ? 'encuestas_resultados' : this.entity; const filters={...this.filters};if (row && this.entity==='encuestas') Object.assign(filters,{from:'',to:'',survey:row.uuid},resultFilters);await this.api('exports','POST',{process:this.me.process_id,type,format:values.format,filters});dialog.close();this.notice('Exportación en cola. Consulta el resultado en Servicios y notificaciones.');},'Solicitar exportación');
 		dialog.showModal();
 	},
 	async open(uuid) {
@@ -141,22 +172,28 @@ window.SicratOperations = {
 	},
 	async openDetail(uuid,initialPanel=null) {
 		if(this.entity==='conversaciones'){window.SicratMessaging.stop(this);const composer=this.node('chat-composer');if(composer)composer.hidden=true;}
-		const panel=initialPanel || (this.selected===uuid ? this.detailPanel || 'summary' : 'summary');this.selected=uuid; const row=await this.api('operations/'+this.entity+'/'+uuid); this.current=row;
+		const ticket=++this.sequence;
+        const panel=initialPanel || (this.selected===uuid ? this.detailPanel || 'summary' : 'summary');this.selected=uuid; const row=await this.api('operations/'+this.entity+'/'+uuid);if(ticket!==this.sequence)return; this.current=row;
 		this.node('operation-detail-title').textContent=row.titulo || row.title || row.evento || row.encuesta || row.folio || row.persona_nombre || row.resultado || this.definition.title;
 		if(this.entity==='conversaciones' && this.chatOptions)this.node('operation-detail-dialog').append(this.chatOptions);
 		['summary','actions','history','evidence'].forEach(key=>this.node('operation-panel-'+key).replaceChildren());
 		await this.handlers[this.entity].detail(this,row,this.node('operation-panel-summary'),this.node('operation-panel-actions'));
+        if (this.records && ticket!==this.sequence) return;
+        if (this.entity==='interacciones') this.node('operation-tab-actions').hidden=true;
 		if(this.entity==='conversaciones' && window.SicratMessaging){window.SicratMessaging.activate(this);return;}
 		this.node('operation-tab-history').hidden=['conversaciones','transporte'].includes(this.entity); this.node('operation-tab-evidence').hidden=['conversaciones','transporte','metas'].includes(this.entity);
 		this.detailLoaded=new Set(); this.detailTabs ??= window.SicratUI.tabs(this.node('operation-detail-tabs'),async button=> {
 			const key=button.id.replace('operation-tab-','');this.detailPanel=key; if (this.detailLoaded.has(key)) return;
+            const record=this.current,loaded=this.detailLoaded;
+            const destination=this.records ? this.text('div') : this.node('operation-panel-'+key);
+            if (this.records && key!=='summary') this.node('operation-panel-'+key).replaceChildren(destination);
 			try {
-			if (key==='history') { const target=this.node('operation-panel-history'); const pager=this.pager(target,'operations/'+this.entity+'/'+this.selected+'/history',[['Fecha','fecha'],['Actividad',row=>this.label(row.accion)],['Usuario','usuario'],['Seguimiento','nota']]);await pager.load(); }
-			if (key==='evidence') await this.evidence(this.node('operation-panel-evidence'),this.current);
-			this.detailLoaded.add(key);
+			if (key==='history') { const target=destination; const pager=this.pager(target,'operations/'+this.entity+'/'+record.uuid+'/history',[['Fecha',row=>row.fecha_ts && this.events ? this.events.dates(row.fecha_ts) : row.fecha],['Actividad',row=>this.label(row.accion)],['Usuario','usuario'],['Seguimiento','nota']]);await pager.load(); }
+			if (key==='evidence') await this.evidence(destination,record);
+			loaded.add(key);
 			} catch(error) { if(window.SicratFeedback)window.SicratFeedback.error(error);else this.notice(error.message,'error'); }
 		});
 		// El callback usa el estado actual; la carga se reinicia también al consultar otra ficha.
-		await this.detailTabs(this.node('operation-tab-'+panel)); const dialog=this.node('operation-detail-dialog'); if (!dialog.open) dialog.showModal();
+		await this.detailTabs(this.node('operation-tab-'+panel)); const dialog=this.node('operation-detail-dialog'); if (ticket===this.sequence && !dialog.open) this.openModal(dialog);
 	}
 };

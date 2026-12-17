@@ -8,6 +8,7 @@ use App\Core\HttpError;
 use App\Core\Pagination;
 use App\Services\Common\Values;
 use App\Services\Operations\Catalog;
+use App\Services\Operations\OperationalTime;
 
 class OperationsRepository extends CommonRepository
 {
@@ -35,9 +36,9 @@ class OperationsRepository extends CommonRepository
 		Catalog::entity($entity); $set=implode(',',array_map(static fn($column)=>$column.'=?',array_keys($data)));
 		$this->execute("UPDATE $entity SET $set,version=version+1 WHERE id=?",[...array_values($data),$id]);
 	}
-	public function folio(int $organization,string $entity): string
+	public function folio(int $organization,string $entity,string $instant): string
 	{
-		Catalog::entity($entity); $year=(int) date('Y');
+		Catalog::entity($entity); $year=(int) OperationalTime::local($instant,format:'Y');
 		$this->execute('INSERT INTO operaciones_folios (organizacion,entidad,anio) VALUES (?,?,?) ON DUPLICATE KEY UPDATE consecutivo=consecutivo',[$organization,$entity,$year]);
 		$row=$this->one('SELECT consecutivo FROM operaciones_folios WHERE organizacion=? AND entidad=? AND anio=? FOR UPDATE',[$organization,$entity,$year]);
 		$number=(int) $row['consecutivo']+1;

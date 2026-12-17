@@ -13,6 +13,7 @@ use App\Repositories\ElectoralContextRepository;
 use App\Repositories\ModuleRepository;
 use App\Repositories\PermissionRepository;
 use App\Repositories\StructureRepository;
+use App\Services\Operations\OperationalTime;
 use InvalidArgumentException;
 use Throwable;
 
@@ -20,9 +21,9 @@ class AdministrationService extends Service
 {
     public function __construct(private AdministrationRepository $repository) {}
 
-    private function audit(?int $organization, ?int $process, string $entity, int $record, mixed $before, mixed $after): void
+    private function audit(?int $organization, ?int $process, string $entity, int $record, mixed $before, mixed $after,?string $instant=null): void
     {
-        (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($this->repository->connection())))->record($organization,$process,'configurar',$entity,$record,$before,$after);
+        (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($this->repository->connection())))->record($organization,$process,'configurar',$entity,$record,$before,$after,instant:$instant);
         if (in_array($entity,['permisos_usuarios','permisos_usuarios_tipo'],true)) {
             $messaging=new \App\Services\Operations\MessagingService(new \App\Repositories\CommonRepository($this->repository->connection()));
             if ($organization===null) $messaging->synchronizeAll(); else $messaging->synchronizeOrganization($organization);
@@ -87,19 +88,21 @@ class AdministrationService extends Service
             // El historial y la auditoría reciben un UUID textual, no los bytes de BINARY(16).
             if ($previous) $previous['uuid'] = $this->uuidBinaryToString($previous['uuid']);
             if ($this->repository->rows('SELECT id FROM niveles_organizacionales WHERE proceso=? AND orden=? AND uuid<>?',[$process['id'],$order,$levelUuid])!==[]) throw new HttpError('Ya existe un nivel con ese orden.',409);
+            $instant=OperationalTime::now();
+            $local=OperationalTime::local($instant);
             if ($previous) {
                 if (!$active && $this->repository->rows('SELECT persona FROM estructura_integrantes_procesos WHERE nivel=? AND activo=1 LIMIT 1',[$previous['id']])!==[]) throw new HttpError('Reasigna primero los integrantes activos de este nivel.',409);
                 if ((int) $previous['puede_reclutar']===1 && !$recruit && $this->repository->rows('SELECT e.id FROM estructura e JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id JOIN estructura child ON child.nodo_padre=e.id AND child.activo=1 WHERE ep.nivel=? AND ep.activo=1 LIMIT 1',[$previous['id']])!==[]) throw new HttpError('Resuelve primero los equipos directos antes de retirar capacidad organizacional.',409);
-                $this->repository->execute('UPDATE niveles_organizacionales SET nombre=?,orden=?,activo=?,puede_reclutar=?,permite_mismo_nivel=?,rol_asociado=?,editado_por=?,fecha=NOW() WHERE id=?',[$name,$order,$active,$recruit,$same,$role,Auth::id(),$previous['id']]);
-            } else $this->repository->execute('INSERT INTO niveles_organizacionales (uuid,proceso,nombre,orden,activo,puede_reclutar,permite_mismo_nivel,rol_asociado,editado_por,fecha) VALUES (?,?,?,?,?,?,?,?,?,NOW())',[$levelUuid,$process['id'],$name,$order,$active,$recruit,$same,$role,Auth::id()]);
+                $this->repository->execute('UPDATE niveles_organizacionales SET nombre=?,orden=?,activo=?,puede_reclutar=?,permite_mismo_nivel=?,rol_asociado=?,editado_por=?,fecha=?,fecha_utc=? WHERE id=?',[$name,$order,$active,$recruit,$same,$role,Auth::id(),$local,$instant,$previous['id']]);
+            } else $this->repository->execute('INSERT INTO niveles_organizacionales (uuid,proceso,nombre,orden,activo,puede_reclutar,permite_mismo_nivel,rol_asociado,editado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$levelUuid,$process['id'],$name,$order,$active,$recruit,$same,$role,Auth::id(),$local,$instant]);
             $structures = $this->repository->rows('SELECT c.* FROM estructuras_organizacionales c JOIN estructuras_procesos ep ON ep.estructura=c.id WHERE ep.proceso=? AND ep.activo=1',[$process['id']]);
             $service = new StructureService(new StructureRepository($this->repository->connection()));
             foreach ($structures as $container) {
                 // Un orden electoral no altera la jerarquía física compartida; se valida su proyección.
                 $service->validateHierarchy((int) $container['id']);
-                (new StructureRepository($this->repository->connection()))->history((int) $container['id'],null,'configuracion_nivel',$previous,['name'=>$name,'order'=>$order,'can_recruit'=>$recruit,'same_level'=>$same,'associated_role'=>$role],(int) $process['id']);
+                (new StructureRepository($this->repository->connection()))->history((int) $container['id'],null,'configuracion_nivel',$previous,['name'=>$name,'order'=>$order,'can_recruit'=>$recruit,'same_level'=>$same,'associated_role'=>$role],(int) $process['id'],instant:$instant);
             }
-            $this->audit((int) $process['organizacion'],(int) $process['id'],'niveles_organizacionales',$previous ? (int) $previous['id'] : (int) $this->repository->rows('SELECT id FROM niveles_organizacionales WHERE uuid=?',[$levelUuid])[0]['id'],$previous,['nombre'=>$name,'orden'=>$order,'activo'=>$active,'puede_reclutar'=>$recruit,'permite_mismo_nivel'=>$same,'rol_asociado'=>$role]);
+            $this->audit((int) $process['organizacion'],(int) $process['id'],'niveles_organizacionales',$previous ? (int) $previous['id'] : (int) $this->repository->rows('SELECT id FROM niveles_organizacionales WHERE uuid=?',[$levelUuid])[0]['id'],$previous,['nombre'=>$name,'orden'=>$order,'activo'=>$active,'puede_reclutar'=>$recruit,'permite_mismo_nivel'=>$same,'rol_asociado'=>$role],$instant);
             return ['id'=>$this->uuidBinaryToString($levelUuid)];
         });
     }
@@ -118,9 +121,10 @@ class AdministrationService extends Service
                 (new PermissionRepository($this->repository->connection()))->require((int) $user['id'],'estructura.aprobar_transferencias',(int) $process['id']); $approver = (int) $user['id'];
             }
             $beforeConfig=$this->repository->rows('SELECT promocion_primera_incorporacion,requiere_aprobacion,aprobador FROM procesos_estructura_config WHERE proceso=?',[$process['id']])[0] ?? null;
-            $this->audit((int) $process['organizacion'],(int) $process['id'],'procesos_estructura_config',(int) $process['id'],$beforeConfig,['promocion_primera_incorporacion'=>$promotion,'requiere_aprobacion'=>$approval,'aprobador'=>$approver]);
-            $this->repository->execute('INSERT INTO procesos_estructura_config (proceso,promocion_primera_incorporacion,requiere_aprobacion,aprobador,editado_por,fecha) VALUES (?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE promocion_primera_incorporacion=VALUES(promocion_primera_incorporacion),requiere_aprobacion=VALUES(requiere_aprobacion),aprobador=VALUES(aprobador),editado_por=VALUES(editado_por),fecha=NOW()',[$process['id'],$promotion,$approval,$approver,Auth::id()]);
-            foreach ($this->repository->rows('SELECT estructura FROM estructuras_procesos WHERE proceso=? AND activo=1',[$process['id']]) as $container) (new StructureRepository($this->repository->connection()))->history((int) $container['estructura'],null,'configuracion_reglas',null,['auto_promote'=>$promotion,'approval_required'=>$approval,'approver'=>$approver],(int) $process['id']);
+            $instant=OperationalTime::now();
+            $this->audit((int) $process['organizacion'],(int) $process['id'],'procesos_estructura_config',(int) $process['id'],$beforeConfig,['promocion_primera_incorporacion'=>$promotion,'requiere_aprobacion'=>$approval,'aprobador'=>$approver],$instant);
+            $this->repository->execute('INSERT INTO procesos_estructura_config (proceso,promocion_primera_incorporacion,requiere_aprobacion,aprobador,editado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE promocion_primera_incorporacion=VALUES(promocion_primera_incorporacion),requiere_aprobacion=VALUES(requiere_aprobacion),aprobador=VALUES(aprobador),editado_por=VALUES(editado_por),fecha=VALUES(fecha),fecha_utc=VALUES(fecha_utc)',[$process['id'],$promotion,$approval,$approver,Auth::id(),OperationalTime::local($instant),$instant]);
+            foreach ($this->repository->rows('SELECT estructura FROM estructuras_procesos WHERE proceso=? AND activo=1',[$process['id']]) as $container) (new StructureRepository($this->repository->connection()))->history((int) $container['estructura'],null,'configuracion_reglas',null,['auto_promote'=>$promotion,'approval_required'=>$approval,'approver'=>$approver],(int) $process['id'],instant:$instant);
             return ['auto_promote'=>$promotion,'approval_required'=>$approval,'approver'=>$data['approver'] ?? null];
         });
         $config = $this->repository->rows('SELECT c.*,u.uuid aprobador_uuid,CONCAT_WS(CHAR(32),u.nombre,u.paterno,u.materno) aprobador_nombre FROM procesos_estructura_config c LEFT JOIN usuarios u ON u.id=c.aprobador WHERE c.proceso=?',[$process['id']])[0] ?? [];
@@ -210,10 +214,10 @@ class AdministrationService extends Service
             $process = $this->process(); $this->authorize('permisos.administrar',(int) $process['id']);
             $role = $this->repository->rows("SELECT id FROM usuarios_tipos WHERE id=? AND codigo<>'superadmin' AND (organizacion IS NULL OR organizacion=?)",[$roleId,$process['organizacion']]);
             if ($role===[]) throw new HttpError('El rol no está disponible.',404);
-            $rows = $this->repository->rows('SELECT pt.permiso permission,pt.valor value,pt.alcance scope,pt.proceso,pt.contexto,pt.f_actualizacion,p.modulo module
+            $rows = $this->repository->rows('SELECT pt.permiso permission,pt.valor value,pt.alcance scope,pt.proceso,pt.contexto,pt.f_actualizacion,pt.actualizacion_utc,p.modulo module
                 FROM permisos_usuarios_tipo pt JOIN permisos p ON p.id=pt.permiso
                 WHERE pt.tipo=? AND (pt.proceso IS NULL OR pt.proceso=?) ORDER BY pt.permiso,pt.proceso',[$roleId,$process['id']]);
-            return $this->enabledPermissions($rows,$process);
+            return array_map(static fn(array $row): array => OperationalTime::present($row,['f_actualizacion'=>'actualizacion_utc']),$this->enabledPermissions($rows,$process));
         }
         return $this->transaction(function () use ($roleId,$data) {
             [$process,$code,$scope,$value] = $this->permissionChange($data);
@@ -223,10 +227,12 @@ class AdministrationService extends Service
             $processId = $process['id'] ?? null;
             $context = $process ? 'electoral' : 'global';
             $existing = $this->repository->rows('SELECT uuid,valor,alcance FROM permisos_usuarios_tipo WHERE tipo=? AND permiso=? AND proceso <=> ? AND contexto=?',[$roleId,$code,$processId,$context]);
-            if ($existing!==[]) $this->repository->execute('UPDATE permisos_usuarios_tipo SET valor=?,alcance=?,editado_por=?,f_actualizacion=NOW() WHERE tipo=? AND permiso=? AND proceso <=> ? AND contexto=?',[$value,$scope,Auth::id(),$roleId,$code,$processId,$context]);
-            else $this->repository->execute('INSERT INTO permisos_usuarios_tipo (uuid,tipo,permiso,proceso,valor,alcance,editado_por,contexto,f_actualizacion) VALUES (?,?,?,?,?,?,?,?,NOW())',[$this->generateUuidBinary(),$roleId,$code,$processId,$value,$scope,Auth::id(),$context]);
+            $instant = OperationalTime::now();
+            $local = OperationalTime::local($instant);
+            if ($existing!==[]) $this->repository->execute('UPDATE permisos_usuarios_tipo SET valor=?,alcance=?,editado_por=?,f_actualizacion=?,actualizacion_utc=? WHERE tipo=? AND permiso=? AND proceso <=> ? AND contexto=?',[$value,$scope,Auth::id(),$local,$instant,$roleId,$code,$processId,$context]);
+            else $this->repository->execute('INSERT INTO permisos_usuarios_tipo (uuid,tipo,permiso,proceso,valor,alcance,editado_por,contexto,f_actualizacion,actualizacion_utc) VALUES (?,?,?,?,?,?,?,?,?,?)',[$this->generateUuidBinary(),$roleId,$code,$processId,$value,$scope,Auth::id(),$context,$local,$instant]);
             $this->protectCapacity($accounts,$before);
-            $this->audit($process ? (int) $process['organizacion'] : ($role['organizacion']===null ? null : (int) $role['organizacion']),$processId===null ? null : (int) $processId,'permisos_usuarios_tipo',$roleId,$existing[0] ?? null,['permiso'=>$code,'valor'=>$value,'alcance'=>$scope]);
+            $this->audit($process ? (int) $process['organizacion'] : ($role['organizacion']===null ? null : (int) $role['organizacion']),$processId===null ? null : (int) $processId,'permisos_usuarios_tipo',$roleId,$existing[0] ?? null,['permiso'=>$code,'valor'=>$value,'alcance'=>$scope],$instant);
             return ['saved'=>true];
         });
     }
@@ -239,10 +245,10 @@ class AdministrationService extends Service
         (new \App\Repositories\AccountScopeRepository($this->repository->connection()))->assertUser((int) $user['id'],'permisos.administrar',Auth::processId());
         if ($data===null) {
             $process = $this->process(); $this->authorize('permisos.administrar',(int) $process['id']);
-            $rows = $this->repository->rows('SELECT pu.permiso permission,pu.valor value,pu.alcance scope,pu.proceso,pu.f_actualizacion,pu.editado_por,p.modulo module
+            $rows = $this->repository->rows('SELECT pu.permiso permission,pu.valor value,pu.alcance scope,pu.proceso,pu.f_actualizacion,pu.actualizacion_utc,pu.editado_por,p.modulo module
                 FROM permisos_usuarios pu JOIN permisos p ON p.id=pu.permiso
                 WHERE pu.usuario=? AND (pu.proceso IS NULL OR pu.proceso=?) ORDER BY pu.permiso',[$user['id'],$process['id']]);
-            return $this->enabledPermissions($rows,$process);
+            return array_map(static fn(array $row): array => OperationalTime::present($row,['f_actualizacion'=>'actualizacion_utc']),$this->enabledPermissions($rows,$process));
         }
         return $this->transaction(function () use ($user,$data) {
             [$process,$code,$scope,$value] = $this->permissionChange($data);
@@ -250,10 +256,12 @@ class AdministrationService extends Service
             $accounts = $this->repository->rows('SELECT usuario,proceso FROM usuarios_procesos WHERE usuario=? AND activo=1 AND f_baja IS NULL' . ($process ? ' AND proceso=?' : ''),$process ? [$user['id'],$process['id']] : [$user['id']]); $before = $this->beforeCapacity($accounts);
             $processId = $process['id'] ?? null;
             $existing = $this->repository->rows('SELECT uuid,valor,alcance FROM permisos_usuarios WHERE usuario=? AND permiso=? AND proceso <=> ?',[$user['id'],$code,$processId]);
-            if ($existing!==[]) $this->repository->execute('UPDATE permisos_usuarios SET valor=?,alcance=?,editado_por=?,f_actualizacion=NOW() WHERE usuario=? AND permiso=? AND proceso <=> ?',[$value,$scope,Auth::id(),$user['id'],$code,$processId]);
-            else $this->repository->execute('INSERT INTO permisos_usuarios (uuid,usuario,organizacion,permiso,proceso,valor,alcance,editado_por,f_actualizacion) VALUES (?,?,?,?,?,?,?,?,NOW())',[$this->generateUuidBinary(),$user['id'],$user['organizacion'],$code,$processId,$value,$scope,Auth::id()]);
+            $instant = OperationalTime::now();
+            $local = OperationalTime::local($instant);
+            if ($existing!==[]) $this->repository->execute('UPDATE permisos_usuarios SET valor=?,alcance=?,editado_por=?,f_actualizacion=?,actualizacion_utc=? WHERE usuario=? AND permiso=? AND proceso <=> ?',[$value,$scope,Auth::id(),$local,$instant,$user['id'],$code,$processId]);
+            else $this->repository->execute('INSERT INTO permisos_usuarios (uuid,usuario,organizacion,permiso,proceso,valor,alcance,editado_por,f_actualizacion,actualizacion_utc) VALUES (?,?,?,?,?,?,?,?,?,?)',[$this->generateUuidBinary(),$user['id'],$user['organizacion'],$code,$processId,$value,$scope,Auth::id(),$local,$instant]);
             $this->protectCapacity($accounts,$before);
-            $this->audit($user['organizacion']===null ? null : (int) $user['organizacion'],$processId===null ? null : (int) $processId,'permisos_usuarios',(int) $user['id'],$existing[0] ?? null,['permiso'=>$code,'valor'=>$value,'alcance'=>$scope]);
+            $this->audit($user['organizacion']===null ? null : (int) $user['organizacion'],$processId===null ? null : (int) $processId,'permisos_usuarios',(int) $user['id'],$existing[0] ?? null,['permiso'=>$code,'valor'=>$value,'alcance'=>$scope],$instant);
             return ['saved'=>true];
         });
     }
@@ -266,20 +274,22 @@ class AdministrationService extends Service
         if ($data!==null) $this->transaction(function () use ($process,$user,$data) {
             $sections = $data['sections'] ?? null;
             if (!is_array($sections) || count($sections)>100) throw new InvalidArgumentException('Selecciona hasta cien secciones.');
+            $instant = OperationalTime::now();
             $ids = [];
             foreach ($sections as $uuid) {
                 $section = $this->repository->rows('SELECT id FROM secciones_electorales WHERE uuid=?',[$this->uuidStringToBinary((string) $uuid)])[0] ?? null;
                 if (!$section) throw new InvalidArgumentException('Sección inválida.');
                 $geography=new GeographyService(new \App\Repositories\CommonRepository($this->repository->connection()));
-                if(Auth::isSuperAdmin())$geography->attachSection((int)$section['id'],(int)$process['id']);else $geography->assertSection((int)$section['id']);
+                if(Auth::isSuperAdmin())$geography->attachSection((int)$section['id'],(int)$process['id'],$instant);else $geography->assertSection((int)$section['id']);
                 $ids[] = (int) $section['id'];
             }
             $beforeTerritories=$this->repository->rows('SELECT seccion FROM usuarios_territorios WHERE usuario=? AND proceso=?',[$user['id'],$process['id']]);
-            $this->audit((int) $process['organizacion'],(int) $process['id'],'usuarios_territorios',(int) $user['id'],$beforeTerritories,['secciones'=>$ids]);
+            $this->audit((int) $process['organizacion'],(int) $process['id'],'usuarios_territorios',(int) $user['id'],$beforeTerritories,['secciones'=>$ids],$instant);
             $this->repository->execute('DELETE FROM usuarios_territorios WHERE usuario=? AND proceso=?',[$user['id'],$process['id']]);
-            foreach (array_unique($ids) as $id) $this->repository->execute('INSERT INTO usuarios_territorios VALUES (?,?,?,?,NOW())',[$user['id'],$process['id'],$id,Auth::id()]);
+            $local = OperationalTime::local($instant);
+            foreach (array_unique($ids) as $id) $this->repository->execute('INSERT INTO usuarios_territorios (usuario,proceso,seccion,editado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?)',[$user['id'],$process['id'],$id,Auth::id(),$local,$instant]);
         });
-        return array_map(fn ($row) => ['id'=>$this->uuidBinaryToString($row['uuid']),'section'=>$row['seccion']],$this->repository->rows('SELECT s.uuid,s.seccion FROM usuarios_territorios t JOIN secciones_electorales s ON s.id=t.seccion WHERE t.usuario=? AND t.proceso=? ORDER BY s.seccion',[$user['id'],$process['id']]));
+        return array_map(fn ($row) => ['id'=>$this->uuidBinaryToString($row['uuid']),'section'=>$row['seccion'],'updated_at_utc'=>OperationalTime::iso($row['fecha_utc'])],$this->repository->rows('SELECT s.uuid,s.seccion,t.fecha_utc FROM usuarios_territorios t JOIN secciones_electorales s ON s.id=t.seccion WHERE t.usuario=? AND t.proceso=? ORDER BY s.seccion',[$user['id'],$process['id']]));
     }
 
     public function modules(string $organizationUuid, ?string $processUuid = null): array
@@ -289,7 +299,12 @@ class AdministrationService extends Service
         Authorization::assertOrganization((int) $organization);
         $process = $processUuid ? (new ElectoralContextRepository($this->repository->connection()))->authorized($this->uuidStringToBinary($processUuid),(int) $organization) : null;
         $this->authorize('modulos.seleccionar',$process ? (int) $process['id'] : Auth::processId());
-        return (new ModuleRepository($this->repository->connection()))->catalog((int) $organization,$process ? (int) $process['id'] : null);
+        $rows = (new ModuleRepository($this->repository->connection()))->catalog((int) $organization,$process ? (int) $process['id'] : null);
+        foreach ($rows as &$row) {
+            $row['organizacion_actualizada_utc'] = OperationalTime::iso($row['organizacion_actualizada_utc']);
+            $row['eleccion_actualizada_utc'] = OperationalTime::iso($row['eleccion_actualizada_utc']);
+        }
+        return $rows;
     }
     public function saveModule(string $organizationUuid, string $module, array $data): void
     {
@@ -315,9 +330,10 @@ class AdministrationService extends Service
                 if (!array_key_exists('selected',$data)) $selected = 0;
                 else throw new HttpError('El módulo no está autorizado para este ámbito.',403);
             }
-            $this->audit((int) $organization,$process ? (int) $process['id'] : null,'modulos',(int) ($process['id'] ?? $organization),$definition,['modulo'=>$module,'autorizado'=>$authorized,'seleccionado'=>$selected]);
+            $instant = OperationalTime::now();
+            $this->audit((int) $organization,$process ? (int) $process['id'] : null,'modulos',(int) ($process['id'] ?? $organization),$definition,['modulo'=>$module,'autorizado'=>$authorized,'seleccionado'=>$selected],$instant);
             $table = $process ? 'modulos_procesos' : 'modulos_organizaciones'; $column = $process ? 'proceso' : 'organizacion';
-            $this->repository->execute("INSERT INTO $table ($column,modulo,autorizado,seleccionado,autorizado_por,seleccionado_por,fecha) VALUES (?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE autorizado=VALUES(autorizado),seleccionado=VALUES(seleccionado),autorizado_por=COALESCE(VALUES(autorizado_por),autorizado_por),seleccionado_por=COALESCE(VALUES(seleccionado_por),seleccionado_por),fecha=NOW()",[$process['id'] ?? $organization,$module,$authorized,$selected,array_key_exists('authorized',$data) ? Auth::id() : null,array_key_exists('selected',$data) ? Auth::id() : null]);
+            $this->repository->execute("INSERT INTO $table ($column,modulo,autorizado,seleccionado,autorizado_por,seleccionado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE autorizado=VALUES(autorizado),seleccionado=VALUES(seleccionado),autorizado_por=COALESCE(VALUES(autorizado_por),autorizado_por),seleccionado_por=COALESCE(VALUES(seleccionado_por),seleccionado_por),fecha=VALUES(fecha),fecha_utc=VALUES(fecha_utc)",[$process['id'] ?? $organization,$module,$authorized,$selected,array_key_exists('authorized',$data) ? Auth::id() : null,array_key_exists('selected',$data) ? Auth::id() : null,OperationalTime::local($instant),$instant]);
         });
     }
 }

@@ -6,13 +6,15 @@ namespace App\Services\Common;
 
 use App\Core\HttpError;
 use App\Repositories\CommonRepository;
+use App\Services\Operations\OperationalTime;
 
 class SchedulerService
 {
 	public function __construct(private CommonRepository $repository) {}
 	public function run(?\DateTimeImmutable $now = null): array
 	{
-		$now ??= new \DateTimeImmutable();
+		$now = OperationalTime::instant($now)->setTimezone(OperationalTime::zone());
+		(new ApprovalService($this->repository))->expire($now);
 		(new \App\Services\Operations\TaskService($this->repository))->schedule($now);
 		(new \App\Services\Resources\Alerts($this->repository))->schedule($now);
 		(new \App\Services\Jornada\Notifications($this->repository))->schedule($now);

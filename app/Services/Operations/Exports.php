@@ -17,14 +17,14 @@ final class Exports
 	public static function register(ExportRegistry $registry,CommonRepository $repository): void
 	{
 		$definitions=[
-			'interacciones'=>['Interacciones',['Fecha','Código de persona','Persona','Tipo','Resultado','Notas']],
-			'encuestas_resultados'=>['Resultados_de_encuesta',['Encuesta','Versión','Pregunta','Opción','Conteo','Porcentaje']],
+			'interacciones'=>['Interacciones',['Fecha','Tipo','Responsable del registro','Estado']],
+			'encuestas_resultados'=>['Resultados_de_encuesta',['Encuesta','Versión','Desde','Hasta','Capturas','Pregunta','Respuestas válidas','Omitidas','Opción','Conteo','Porcentaje']],
 			'tareas'=>['Tareas',['Título','Modalidad','Estado','Inicio','Fecha límite','Completadas','Total']],
 			'metas'=>['Metas',['Título','Indicador','Origen','Inicio','Fin','Objetivo','Avance']],
 			'eventos'=>['Eventos',['Evento','Tipo','Inicio','Lugar','Control de participantes','Estado','Conteo agregado']],
 			'asistencias'=>['Asistencias',['Evento','Nombre','Estado','Fecha de asistencia']],
-			'peticiones'=>['Peticiones',['Folio','Categoría','Solicitante','Capturista','Responsable','Estado','Fecha','Resolución']],
-			'incidencias'=>['Incidencias',['Folio','Categoría','Persona relacionada','Capturista','Responsable','Estado','Fecha','Resolución']],
+			'peticiones'=>['Peticiones',['Folio','Categoría','Prioridad','Responsable','Estado','Fecha']],
+			'incidencias'=>['Incidencias',['Folio','Tipo','Categoría','Prioridad','Responsable','Estado','Fecha']],
 			'transporte'=>['Logistica_de_transporte',['Código','Persona','Necesidad','Coordinador','Proveedor','Observaciones']],
 		];
 		foreach ($definitions as $type=>[$title,$columns]) $registry->register($type,$title,$columns,static fn($context)=>self::rows(new OperationsRepository($repository->connection()),$type,$context),false);
@@ -32,6 +32,7 @@ final class Exports
 	public static function filters(string $type,array $filters): array
 	{
 		if (!in_array($type,self::TYPES,true)) return [];
+        if (RecordQuery::supports($type)) return RecordQuery::filters($filters);
 		$clean=[];
 		if ($type==='transporte') {
 			if (($filters['structure'] ?? '')!=='') $clean['structure']=Values::uuidText(Values::binary($filters['structure']));
@@ -41,6 +42,12 @@ final class Exports
 				$clean['coordinator']=$filters['coordinator']==='none' ? 'none' : Values::uuidText(Values::binary($filters['coordinator']));
 			}
 		}
+        if ($type === 'asistencias') {
+            if (!empty($filters['event'])) $clean['event'] = Values::uuidText(Values::binary($filters['event']));
+            if (!empty($filters['participant_state'])) $clean['participant_state'] = Catalog::choice($filters['participant_state'],EventParticipants::STATES);
+            if (!empty($filters['participant_kind'])) $clean['participant_kind'] = Catalog::choice($filters['participant_kind'],['internal','external']);
+            if (!empty($filters['participant_search'])) $clean['participant_search'] = Values::text($filters['participant_search'],150);
+        }
 		if ($type==='encuestas_resultados') $clean['survey']=Values::uuidText(Values::binary($filters['survey'] ?? null));
 		foreach (['from','to'] as $date) if (($filters[$date] ?? '')!=='') $clean[$date]=Values::date($filters[$date]);
 		if (($filters['state'] ?? '')!=='') $clean['state']=Values::text($filters['state'],24);
@@ -60,15 +67,45 @@ final class Exports
 		$business=$type==='encuestas_resultados' ? 'encuestas.ver_resultados' : Catalog::entity($entity)['permission'].'.ver';
 		$guard->require($entity,$process,$business,$actor);
 		$extra=$context['scope_permission'] ?? 'exportaciones.generar'; $filters=$context['filters'];
+        if (RecordQuery::supports($type)) {
+            if ((int)$guard->require($type,$process,$business,$actor)['organization'] !== (int)$context['organization']) {
+                throw new HttpError('Contexto de exportación no disponible.',404);
+            }
+            [$from,$args] = (new RecordQuery($repository,$type))->criteria($filters,$process,$actor,$extra);
+            $date = Catalog::entity($type)['date'];
+            $columns = match ($type) {
+                'interacciones'=>"r.$date fecha,t.tipo,u.nombre registrador,r.estado",
+                default=>'r.folio,'.($type === 'incidencias' ? 't.tipo,' : '').
+                    "COALESCE(c.nombre,r.categoria) categoria,pr.prioridad,
+                    TRIM(CONCAT_WS(' ',resp.nombre,resp.paterno,resp.materno)) responsable,r.estado,r.$date fecha",
+            };
+            $last = 0;
+            do {
+                $rows = $repository->rows("SELECT r.id source_id,$columns,r.fecha_utc $from AND r.id>? ORDER BY r.id LIMIT 250",[...$args,$last]);
+                foreach ($rows as $row) {
+                    $last = (int)$row['source_id'];
+                    $row['fecha'] = OperationalTime::local($row['fecha_utc'],$row['fecha']);
+                    $row['estado'] = self::label($row['estado']);
+                    unset($row['fecha_utc']);
+                    yield $row;
+                }
+            } while (count($rows) === 250);
+            return;
+        }
 		if ($type==='encuestas_resultados') {
 			$survey=$repository->raw('encuestas',$filters['survey']);
 			if ((int) $survey['proceso']!==$process || (int) $survey['organizacion']!==$context['organization']) throw new HttpError('La encuesta pertenece a otro contexto de exportación.',404);
-			$service=new SurveyService($repository); $result=$service->results($filters['survey'],[...$filters,'scope_permission'=>$extra]);
-			$index=0;
-			foreach ($result['questions'] as $question) {
-				$values=$question['values'] ?: [['label'=>'Respuestas capturadas','count'=>$question['answered'],'percent'=>$result['responses'] ? round(100*$question['answered']/$result['responses'],2) : 0]];
-				foreach ($values as $value) yield ['source_id'=>$result['signature'].':'.++$index,'encuesta'=>$result['survey'],'version'=>$result['version'],'pregunta'=>$question['title'],'opcion'=>$value['label'],'cantidad'=>$value['count'],'porcentaje'=>$value['percent']];
-			}
+            $result = (new SurveyService($repository))->results($filters['survey'],$filters,$extra);
+            $index = 0;
+            foreach ($result['periods'] as $period) {
+                foreach ($period['questions'] as $question) {
+                    $values = $question['values'] ?: [['label'=>$question['reserved'] ? 'Reservado' : 'Resumen','count'=>null,'percent'=>null]];
+                    foreach ($values as $value) yield ['source_id'=>$result['signature'].':'.++$index,
+                        'encuesta'=>$result['survey'],'version'=>$result['version'],'desde'=>$period['from'],'hasta'=>$period['to'],
+                        'capturas'=>$period['responses'],'pregunta'=>$question['title'],'validas'=>$question['answered'],'omitidas'=>$question['omitted'],
+                        'opcion'=>$value['label'],'cantidad'=>$value['count'],'porcentaje'=>$value['percent']];
+                }
+            }
 			return;
 		}
 		if ($type==='transporte') {
@@ -79,20 +116,38 @@ final class Exports
 			[$where,$params]=$guard->predicate($entity,$process,$business,$actor); [$extraScope,$extraParams]=$guard->predicate($entity,$process,$extra,$actor); $where.=" AND ($extraScope)"; $params=[...$params,...$extraParams];
 			if (($filters['search'] ?? '')!=='') { $where.=' AND (r.'.Catalog::entity($entity)['name'].' LIKE ?'.(in_array($entity,['peticiones','incidencias'],true) ? ' OR r.folio LIKE ?' : '').')'; $params[]='%'.$filters['search'].'%'; if (in_array($entity,['peticiones','incidencias'],true)) $params[]='%'.$filters['search'].'%'; }
 			if (($filters['state'] ?? '')!=='') { $where.=' AND r.estado=?'; $params[]=$filters['state']; }
-			if (($filters['from'] ?? '')!=='') { $where.=' AND r.'.Catalog::entity($entity)['date'].'>=?'; $params[]=$filters['from'].' 00:00:00'; }
-			if (($filters['to'] ?? '')!=='') { $where.=' AND r.'.Catalog::entity($entity)['date'].'<=?'; $params[]=$filters['to'].' 23:59:59'; }
+			$end = match($type) {
+				'tareas'=>'COALESCE(r.fecha_limite,r.fecha_inicio)',
+				'metas'=>'r.fecha_fin',
+				default=>null,
+			};
+			$where .= Catalog::period($params,$filters,'r.fecha_inicio',$end);
 			$source='r.id';
 			$sql=match($type) {
-				'interacciones'=>"SELECT r.id source_id,r.f_interaccion,p.codigo_persona,CONCAT_WS(' ',p.nombre,p.paterno,p.materno) persona,t.tipo,r.resultado,r.notas FROM interacciones r JOIN personas p ON p.id=r.persona JOIN tipos_interaccion t ON t.id=r.tipo WHERE $where",
 				'tareas'=>"SELECT r.id source_id,r.titulo,r.modalidad,r.estado,r.fecha_inicio,r.fecha_limite FROM tareas r WHERE $where",
 				'metas'=>"SELECT r.id source_id,r.uuid,r.titulo,r.indicador,r.origen,r.fecha_inicio,r.fecha_fin,r.cantidad FROM metas r WHERE $where",
 				'eventos'=>"SELECT r.id source_id,r.evento,COALESCE(t.nombre,'Histórico') tipo,r.fecha_inicio,r.lugar,r.control_participantes,r.estado,r.cantidad_asistentes FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo WHERE $where",
-				'peticiones','incidencias'=>"SELECT r.id source_id,r.folio,r.categoria,".($type==='peticiones' ? "COALESCE(CONCAT_WS(' ',p.nombre,p.paterno,p.materno),r.solicitante_externo)" : "CONCAT_WS(' ',p.nombre,p.paterno,p.materno)")." solicitante,u.nombre capturista,CONCAT_WS(' ',responsible.nombre,responsible.paterno,responsible.materno) responsable,r.estado,r.".Catalog::entity($entity)['date']." fecha,r.resolucion FROM $entity r LEFT JOIN personas p ON p.id=r.persona JOIN usuarios u ON u.id=r.".Catalog::entity($entity)['creator']." LEFT JOIN personas responsible ON responsible.id=r.responsable WHERE $where",
-				'asistencias'=>"SELECT a.id source_id,r.evento,COALESCE(a.nombre_externo,CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) persona,a.estado,a.asistencia_en FROM eventos r JOIN eventos_participantes a ON a.evento=r.id LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso LEFT JOIN personas p ON p.id=pp.persona WHERE $where",
+				'asistencias'=>"SELECT a.id source_id,r.evento,COALESCE(a.nombre_externo,CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) persona,a.estado,a.asistencia_en,a.asistencia_utc FROM eventos r JOIN eventos_participantes a ON a.evento=r.id LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso LEFT JOIN personas p ON p.id=COALESCE(pp.persona,a.persona_directa) WHERE $where",
 			};
 			if ($type==='asistencias') {
 				[$people,$args]=self::personScope($repository,$process,'eventos.ver',$actor); [$exports,$exportArgs]=self::personScope($repository,$process,$extra,$actor);
-				$sql.=" AND ($people) AND ($exports)"; $params=[...$params,...$args,...$exportArgs]; $source='a.id';
+                if (($filters['event'] ?? '') !== '') {
+                    $guard->record('eventos',$filters['event'],$business,$actor,false,$process);
+                    $sql .= ' AND r.uuid=?';
+                    $params[] = Values::binary($filters['event']);
+                }
+                if (($filters['participant_state'] ?? '') !== '') {
+                    $sql .= ' AND a.estado=?';
+                    $params[] = Catalog::choice($filters['participant_state'],EventParticipants::STATES);
+                }
+                if (($filters['participant_kind'] ?? '') !== '') {
+                    $sql .= Catalog::choice($filters['participant_kind'],['internal','external']) === 'internal' ? ' AND p.id IS NOT NULL' : ' AND p.id IS NULL';
+                }
+                if (($filters['participant_search'] ?? '') !== '') {
+                    $sql .= " AND COALESCE(a.nombre_externo,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno))) LIKE ?";
+                    $params[] = '%'.Values::text($filters['participant_search'],150).'%';
+                }
+                $sql.=" AND ($people) AND ($exports)"; $params=[...$params,...$args,...$exportArgs]; $source='a.id';
 			}
 		}
 		$last=0;
@@ -103,6 +158,10 @@ final class Exports
 				if ($type==='tareas') {
 					$task=$repository->raw('tareas',$last); $progress=(new TaskService($repository))->progress($task); $row['completadas']=$progress['completed']; $row['total']=$progress['total'];
 				} elseif ($type==='metas') { unset($row['uuid']); $goal=$repository->raw('metas',$last); $row['indicador']=GoalService::INDICATORS[$goal['indicador']]['label'] ?? $goal['indicador']; $row['avance']=(new GoalService($repository))->progress($goal,$extra); }
+                if ($type === 'asistencias') {
+                    $row['asistencia_en'] = OperationalTime::local($row['asistencia_utc'],$row['asistencia_en']);
+                    unset($row['asistencia_utc']);
+                }
 				foreach (['estado','modalidad','origen','control_participantes','necesidad'] as $field) if (isset($row[$field])) $row[$field]=self::label($row[$field]);
 				yield $row;
 			}

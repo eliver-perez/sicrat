@@ -1,0 +1,171 @@
+{
+  "source": "INEGI",
+  "state": "19",
+  "version": "mg-eic-2025-edicion-2026",
+  "cutoff": "2025-11-14",
+  "downloaded": "2026-12-15",
+  "attribution": "INEGI, Marco Geoestadístico, Encuesta Intercensal 2025, edición 2026",
+  "reference": "https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=794551196649",
+  "originals": {
+    "19_nuevoleon.zip": "https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/marcogeo/794551196649/19_nuevoleon.zip"
+  },
+  "layers": {
+    "estado": {
+      "inputs": [
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "conjunto_de_datos/19ent.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "catalogos/áreas_geoestadísticas_estatales.csv",
+          "encoding": "latin1",
+          "skip": 2,
+          "state_field": "Clave Geoestadística Estatal",
+          "key": "Clave Geoestadística Estatal",
+          "name": "Nombre del Estado"
+        }
+      ],
+      "tolerance": 0.00022
+    },
+    "municipio": {
+      "inputs": [
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "conjunto_de_datos/19mun.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "catalogos/áreas_geoestadísticas_municipales.csv",
+          "encoding": "latin1",
+          "skip": 2,
+          "state_field": "Clave Geoestadística Estatal",
+          "key": [
+            [
+              "Clave Geoestadística Estatal",
+              2
+            ],
+            [
+              "Clave Geoestadística Municipal",
+              3
+            ]
+          ],
+          "name": "Nombre del Municipio"
+        }
+      ]
+    },
+    "localidad": {
+      "inputs": [
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "conjunto_de_datos/19l.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "allow_repair": true
+        },
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "conjunto_de_datos/19lpr.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "point_fallback": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "catalogos/localidades_urbanas_y_rurales_amanzanadas.csv",
+          "encoding": "latin1",
+          "skip": 2,
+          "state_field": "Clave Geoestadística Estatal",
+          "key": [
+            [
+              "Clave Geoestadística Estatal",
+              2
+            ],
+            [
+              "Clave Geoestadística Municipal",
+              3
+            ],
+            [
+              "Clave Geoestadística de Localidad",
+              4
+            ]
+          ],
+          "name": "Nombre de Localidad ",
+          "distinct": true,
+          "relations": {
+            "municipio": [
+              [
+                "Clave Geoestadística Estatal",
+                2
+              ],
+              [
+                "Clave Geoestadística Municipal",
+                3
+              ]
+            ]
+          }
+        },
+        {
+          "file": "19_nuevoleon.zip",
+          "member": "conjunto_de_datos/19lpr.dbf",
+          "encoding": "latin1",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "distinct": true,
+          "name": "NOMGEO",
+          "relations": {
+            "municipio": [
+              [
+                "CVE_ENT",
+                2
+              ],
+              [
+                "CVE_MUN",
+                3
+              ]
+            ]
+          }
+        }
+      ],
+      "tolerance": 0
+    }
+  },
+  "boundary_exceptions": {
+    "localidad": {
+      "file": "19_nuevoleon.zip",
+      "member": "catalogos/localidades_rurales_que_rebasan_su_municipio.csv",
+      "encoding": "utf-8-sig",
+      "skip": 0,
+      "key": [
+        [
+          "CVE_ENT",
+          2
+        ],
+        [
+          "CVE_MUN",
+          3
+        ],
+        [
+          "CVE_LOC",
+          4
+        ]
+      ]
+    }
+  }
+}

@@ -37,9 +37,15 @@ class PermissionRepository
 
     public function effective(int $userId, ?int $process): array
     {
-        if (self::$readSnapshot === null) return $this->loadEffective($userId, $process);
-        $key = spl_object_id($this->db) . ':' . $userId . ':' . ($process ?? 'global');
-        return self::$readSnapshot[$key] ??= $this->loadEffective($userId, $process);
+        $key = 'permissions:' . spl_object_id($this->db) . ':' . $userId . ':' . ($process ?? 'global');
+        return self::readOnce($key,fn()=>$this->loadEffective($userId,$process));
+    }
+
+    public static function readOnce(string $key,callable $load): mixed
+    {
+        if (self::$readSnapshot===null) return $load();
+        if (!array_key_exists($key,self::$readSnapshot)) self::$readSnapshot[$key]=$load();
+        return self::$readSnapshot[$key];
     }
 
     private function loadEffective(int $userId, ?int $process): array

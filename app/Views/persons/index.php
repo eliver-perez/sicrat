@@ -70,6 +70,7 @@
                             </div>
                             <div id="persons-map-panel" class="p-3" hidden>
                                 <div id="persons-overview-map" aria-label="Personas con ubicación en la elección"></div>
+                                <div data-territory-panel></div>
                                 <p id="persons-map-status" class="ux-help" role="status"></p>
                             </div>
                         </div>
@@ -138,8 +139,20 @@
                                             </div>
                                         </details>
 
+                                        <div id="person-quick-photo" class="ux-full" hidden></div>
+                                        <details id="person-quick-address" class="ux-full" hidden>
+                                            <summary>Domicilio (opcional)</summary>
+                                            <div class="ux-form-grid my-3">
+                                                <label>Calle<input class="form-input" name="street" maxlength="150"></label>
+                                                <label>Número exterior<input class="form-input" name="exterior_number" maxlength="20"></label>
+                                                <label>Número interior<input class="form-input" name="interior_number" maxlength="20"></label>
+                                                <label>Código postal<input class="form-input" name="postal_code" inputmode="numeric" maxlength="10"></label>
+                                                <div id="person-quick-territory"></div>
+                                                <label>Referencias<input class="form-input" name="references" maxlength="255"></label>
+                                            </div>
+                                        </details>
                                         <div id="person-quick-location" class="ux-full" hidden>
-                                            <input type="hidden" name="latitude"><input type="hidden" name="longitude">
+                                            <input type="hidden" name="latitude"><input type="hidden" name="longitude"><input type="hidden" name="coordinate_source">
                                         </div>
                                         <div class="lg:col-span-3 col-span-1">
                                             <div class="flex justify-end gap-2">
@@ -164,6 +177,7 @@
 <link rel="stylesheet" href="<?= escape_html(asset('css/structure-assignment.css')); ?>">
 <script src="<?= escape_html(asset('js/structure/assignment.js')); ?>"></script>
 <?php require __DIR__ . '/detail.php'; ?>
+<?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <script src="<?= escape_html(asset('js/persons/points-map.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/overview-map.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/import.js')); ?>"></script>

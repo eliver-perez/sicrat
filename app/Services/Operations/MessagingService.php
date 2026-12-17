@@ -13,6 +13,31 @@ use App\Services\Common\Values;
 
 class MessagingService extends BaseService
 {
+    private const UNREAD = "SELECT COUNT(*) FROM mensajes m
+        JOIN mensajes_destinatarios d ON d.mensaje=m.id AND d.usuario=cu.usuario
+        LEFT JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=cu.usuario
+        WHERE m.conversacion=r.id AND m.id>=COALESCE(cu.visible_desde_id,0)
+        AND m.usuario<>cu.usuario AND l.mensaje IS NULL";
+
+    public function unread(int $process): int
+    {
+        $context = $this->context->require('conversaciones',$process,'mensajes.ver');
+        $rows = $this->repository->rows("SELECT r.*,(".self::UNREAD.") unread
+            FROM conversaciones r JOIN conversaciones_usuarios cu ON cu.conversacion=r.id AND cu.usuario=? AND cu.activo=1
+            WHERE r.proceso=? AND r.organizacion=? AND r.estado='activa' HAVING unread>0",
+            [$context['actor'],$process,$context['organization']]);
+        $total = 0;
+        foreach ($rows as $row) {
+            if ($row['estructura'] !== null) {
+                [$members,$args] = $this->automaticQuery($row);
+                if (!$this->repository->one("SELECT id FROM ($members) eligible WHERE id=?",
+                    [...$args,$context['actor']])) continue;
+            }
+            $total += (int)$row['unread'];
+        }
+        return $total;
+    }
+
 	protected function entity(): string { return 'conversaciones'; }
 	public function policy(array $filters,?array $data = null): array
 	{
@@ -23,8 +48,9 @@ class MessagingService extends BaseService
 			if (!$this->context->broad($context,$permission)) throw new HttpError('La política electoral requiere alcance de elección u organización.',403);
 			$next=Catalog::choice($data['policy'] ?? null,['coordinacion','equipo','todos']);
 			$this->repository->transaction(function() use($context,$process,$policy,$next) {
-				$this->repository->execute('INSERT INTO mensajeria_politicas (proceso,politica,editado_por,fecha) VALUES (?,?,?,NOW()) ON DUPLICATE KEY UPDATE politica=VALUES(politica),editado_por=VALUES(editado_por),fecha=NOW()',[$process,$next,$context['actor']]);
-				(new AuditService($this->repository))->record($context['organization'],$process,'configurar','mensajeria',$process,['politica'=>$policy],['politica'=>$next]);
+				$instant = OperationalTime::now();
+				$this->repository->execute('INSERT INTO mensajeria_politicas (proceso,politica,editado_por,fecha,fecha_utc) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE politica=VALUES(politica),editado_por=VALUES(editado_por),fecha=VALUES(fecha),fecha_utc=VALUES(fecha_utc)',[$process,$next,$context['actor'],OperationalTime::local($instant),$instant]);
+				(new AuditService($this->repository))->record($context['organization'],$process,'configurar','mensajeria',$process,['politica'=>$policy],['politica'=>$next],instant:$instant);
 			}); $policy=$next;
 		}
 		return ['policy'=>$policy];
@@ -132,9 +158,11 @@ class MessagingService extends BaseService
 					if ($this->repository->one("SELECT e.id FROM estructura_relaciones rel JOIN estructura e ON e.id=rel.descendiente JOIN personas p ON p.id=e.persona WHERE rel.ancestro=? AND NOT ($scope) LIMIT 1",[$root['id'],...$args])) throw new HttpError('El grupo incluiría personas fuera de tu alcance.',403);
 				}
 			}
-			$row=$this->newRow('conversaciones',['organizacion'=>$context['organization'],'proceso'=>$process,'tipo'=>$this->repository->one('SELECT id FROM conversaciones_tipos WHERE codigo=?',[$type])['id'],'titulo'=>Values::text($data['title'] ?? ($type==='DIRECTA' ? 'Conversación directa' : ''),150),'creado_por'=>$context['actor'],'f_registro'=>date('Y-m-d H:i:s'),'estado'=>'activa','anuncios'=>$type==='DIRECTA' ? 0 : Values::integer($data['announcements'] ?? 0,0,1),'estructura'=>$structure,'nivel'=>$level,'integrante_raiz'=>is_array($root) ? $root['id'] : null,'modo_estructura'=>$mode,'clave_directa'=>$key,'permite_pdf'=>Values::integer($data['allow_pdf'] ?? 0,0,1)]);
-			if ($type!=='ESTRUCTURA') foreach (array_unique([$context['actor'],...$members]) as $member) $this->repository->execute('INSERT INTO conversaciones_usuarios (conversacion,usuario,administrador,visible_desde_id,incorporado_en) VALUES (?,?,?,0,NOW())',[$row['id'],$member,$member===$context['actor'] ? 1 : 0]);
-			else $this->sync($row);
+			$instant = OperationalTime::now();
+			$local = OperationalTime::local($instant);
+			$row=$this->newRow('conversaciones',['organizacion'=>$context['organization'],'proceso'=>$process,'tipo'=>$this->repository->one('SELECT id FROM conversaciones_tipos WHERE codigo=?',[$type])['id'],'titulo'=>Values::text($data['title'] ?? ($type==='DIRECTA' ? 'Conversación directa' : ''),150),'creado_por'=>$context['actor'],'f_registro'=>$local,'registro_utc'=>$instant,'estado'=>'activa','anuncios'=>$type==='DIRECTA' ? 0 : Values::integer($data['announcements'] ?? 0,0,1),'estructura'=>$structure,'nivel'=>$level,'integrante_raiz'=>is_array($root) ? $root['id'] : null,'modo_estructura'=>$mode,'clave_directa'=>$key,'permite_pdf'=>Values::integer($data['allow_pdf'] ?? 0,0,1)],instant:$instant);
+			if ($type!=='ESTRUCTURA') foreach (array_unique([$context['actor'],...$members]) as $member) $this->repository->execute('INSERT INTO conversaciones_usuarios (conversacion,usuario,administrador,visible_desde_id,incorporado_en,incorporado_utc) VALUES (?,?,?,0,?,?)',[$row['id'],$member,$member===$context['actor'] ? 1 : 0,$local,$instant]);
+			else $this->sync($row,$instant);
 			return ['uuid'=>$row['uuid'],'reused'=>false];
 		});
 	}
@@ -148,14 +176,15 @@ class MessagingService extends BaseService
 		if ($row['modo_estructura']==='equipo') { $where.=' AND EXISTS (SELECT 1 FROM estructura_relaciones rel WHERE rel.ancestro=? AND rel.descendiente=e.id)'; $params[]=$row['integrante_raiz']; }
 		return ["SELECT DISTINCT u.id FROM usuarios u JOIN usuarios_tipos base ON base.id=u.tipo_usuario JOIN usuarios_procesos up ON up.usuario=u.id JOIN estructura_integrantes_procesos ep ON ep.persona=u.persona AND ep.proceso=up.proceso JOIN estructura e ON e.id=ep.integrante WHERE $where",$params];
 	}
-	public function sync(array $row): void
+	public function sync(array $row, ?string $instant = null): void
 	{
 		if ($row['estructura']===null) return;
-		$this->repository->transaction(function() use($row) {
+		$this->repository->transaction(function() use($row,$instant) {
 			$this->repository->raw('conversaciones',(int) $row['id'],true);
 			[$query,$params]=$this->automaticQuery($row);
 			$next=(int) $this->repository->one('SELECT COALESCE(MAX(id),0)+1 next_id FROM mensajes WHERE conversacion=?',[$row['id']])['next_id'];
-			$this->repository->execute("INSERT INTO conversaciones_usuarios (conversacion,usuario,administrador,visible_desde_id,incorporado_en) SELECT ?,eligible.id,IF(eligible.id=?,1,0),?,NOW() FROM ($query) eligible ON DUPLICATE KEY UPDATE visible_desde_id=IF(activo=0,VALUES(visible_desde_id),visible_desde_id),incorporado_en=IF(activo=0,NOW(),incorporado_en),activo=1",[$row['id'],$row['creado_por'],$next,...$params]);
+			$instant ??= OperationalTime::now();
+			$this->repository->execute("INSERT INTO conversaciones_usuarios (conversacion,usuario,administrador,visible_desde_id,incorporado_en,incorporado_utc) SELECT ?,eligible.id,IF(eligible.id=?,1,0),?,?,? FROM ($query) eligible ON DUPLICATE KEY UPDATE visible_desde_id=IF(activo=0,VALUES(visible_desde_id),visible_desde_id),incorporado_en=IF(activo=0,VALUES(incorporado_en),incorporado_en),incorporado_utc=IF(activo=0,VALUES(incorporado_utc),incorporado_utc),activo=1",[$row['id'],$row['creado_por'],$next,OperationalTime::local($instant),$instant,...$params]);
 			$this->repository->execute("UPDATE conversaciones_usuarios cu SET activo=0 WHERE cu.conversacion=? AND cu.activo=1 AND NOT EXISTS (SELECT 1 FROM ($query) eligible WHERE eligible.id=cu.usuario)",[$row['id'],...$params]);
 		});
 	}
@@ -199,7 +228,10 @@ class MessagingService extends BaseService
 	{
 		$row=$this->conversation($uuid);
         $title=$row['direct'] ? ($this->repository->one('SELECT '.$this->peerNameSql('c').' title FROM conversaciones c WHERE c.id=?',[$this->context->actor(),$row['id']])['title'] ?? $row['titulo']) : $row['titulo'];
-        return ['uuid'=>$uuid,'id'=>$row['id'],'title'=>$title,'state'=>$row['estado'],'announcements'=>(bool) $row['anuncios'],'allow_pdf'=>(bool)$row['permite_pdf'],'automatic'=>$row['estructura']!==null,'direct'=>$row['direct'],'version'=>$row['version'],'membership'=>$row['membership'],'can_manage'=>(bool) ($row['global'] || $row['owner_admin'] || ($row['membership']['administrador'] ?? false))];
+        $membership = $row['membership'] === null ? null : OperationalTime::present($row['membership'],[
+            'incorporado_en'=>'incorporado_utc','leido_en'=>'leido_utc','silenciada_hasta'=>'silenciada_hasta_utc',
+        ]);
+        return ['uuid'=>$uuid,'id'=>$row['id'],'title'=>$title,'state'=>$row['estado'],'announcements'=>(bool) $row['anuncios'],'allow_pdf'=>(bool)$row['permite_pdf'],'automatic'=>$row['estructura']!==null,'direct'=>$row['direct'],'version'=>$row['version'],'membership'=>$membership,'can_manage'=>(bool) ($row['global'] || $row['owner_admin'] || ($membership['administrador'] ?? false))];
 	}
     private function peerNameSql(string $alias): string
     {
@@ -223,18 +255,28 @@ class MessagingService extends BaseService
         if (isset($filters['ids'])) {$ids=Catalog::list($filters['ids']);if(!$ids)throw new \InvalidArgumentException('Selecciona conversaciones.');$where.=' AND r.uuid IN ('.implode(',',array_fill(0,count($ids),'?')).')';$params=[...$params,...array_map([Values::class,'binary'],$ids)];}
         $title="CASE WHEN ct.codigo='DIRECTA' THEN COALESCE(".$this->peerNameSql('r').",r.titulo) ELSE r.titulo END";
         $search='';if (($filters['search'] ?? '')!=='') {$search=' WHERE chats.titulo LIKE ?';$params[]='%'.Values::text($filters['search'],150).'%';}
-		$result=$this->repository->page("SELECT * FROM (SELECT r.id,r.uuid,$title titulo,r.estado,r.f_registro fecha,r.version,r.anuncios,r.estructura,cu.silenciada,cu.silenciada_hasta,
-            (SELECT IF(m.eliminado=1,'Mensaje retirado',m.mensaje) FROM mensajes m WHERE m.conversacion=r.id AND m.id>=COALESCE(cu.visible_desde_id,0) ORDER BY m.id DESC LIMIT 1) ultimo_mensaje,
-            (SELECT m.f_envio FROM mensajes m WHERE m.conversacion=r.id AND m.id>=COALESCE(cu.visible_desde_id,0) ORDER BY m.id DESC LIMIT 1) ultimo_envio,
-            (SELECT COUNT(*) FROM mensajes m JOIN mensajes_destinatarios d ON d.mensaje=m.id AND d.usuario=cu.usuario LEFT JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=cu.usuario WHERE m.conversacion=r.id AND m.id>=COALESCE(cu.visible_desde_id,0) AND m.usuario<>cu.usuario AND l.mensaje IS NULL) no_leidos
-            FROM conversaciones r JOIN conversaciones_tipos ct ON ct.id=r.tipo LEFT JOIN conversaciones_usuarios cu ON cu.conversacion=r.id AND cu.usuario=? WHERE $where) chats$search ORDER BY chats.id DESC",[$context['actor'],$context['actor'],...$params],$filters);
-		foreach ($result['rows'] as &$row) $row['uuid']=Values::uuidText($row['uuid']); return $result;
+		$result=$this->repository->page("SELECT * FROM (SELECT r.id,r.uuid,$title titulo,r.estado,r.f_registro fecha,r.registro_utc,r.version,r.anuncios,r.estructura,cu.silenciada,cu.silenciada_hasta,cu.silenciada_hasta_utc,
+            IF(last_message.eliminado=1,'Mensaje retirado',last_message.mensaje) ultimo_mensaje,
+            last_message.f_envio ultimo_envio,last_message.envio_utc ultimo_envio_utc,
+            (".self::UNREAD.") no_leidos
+            FROM conversaciones r JOIN conversaciones_tipos ct ON ct.id=r.tipo LEFT JOIN conversaciones_usuarios cu ON cu.conversacion=r.id AND cu.usuario=?
+            LEFT JOIN mensajes last_message ON last_message.id=(SELECT m.id FROM mensajes m WHERE m.conversacion=r.id AND m.id>=COALESCE(cu.visible_desde_id,0) ORDER BY m.id DESC LIMIT 1)
+            WHERE $where) chats$search ORDER BY chats.id DESC",[$context['actor'],$context['actor'],...$params],$filters);
+		foreach ($result['rows'] as &$row) {
+			$row['uuid']=Values::uuidText($row['uuid']);
+			$row = OperationalTime::present($row,['fecha'=>'registro_utc','ultimo_envio'=>'ultimo_envio_utc','silenciada_hasta'=>'silenciada_hasta_utc']);
+		}
+		return $result;
 	}
 	public function members(string $uuid,array $filters): array
 	{
 		$row=$this->conversation($uuid);
-		$result=$this->repository->page('SELECT u.uuid,u.nombre,u.usuario,cu.administrador,cu.incorporado_en FROM conversaciones_usuarios cu JOIN usuarios u ON u.id=cu.usuario WHERE conversacion=? AND cu.activo=1 ORDER BY u.nombre,u.id',[$row['id']],$filters);
-		foreach ($result['rows'] as &$user) $user['uuid']=Values::uuidText($user['uuid']); return $result;
+		$result=$this->repository->page('SELECT u.uuid,u.nombre,u.usuario,cu.administrador,cu.incorporado_en,cu.incorporado_utc FROM conversaciones_usuarios cu JOIN usuarios u ON u.id=cu.usuario WHERE conversacion=? AND cu.activo=1 ORDER BY u.nombre,u.id',[$row['id']],$filters);
+		foreach ($result['rows'] as &$user) {
+			$user['uuid']=Values::uuidText($user['uuid']);
+			$user = OperationalTime::present($user,['incorporado_en'=>'incorporado_utc']);
+		}
+		return $result;
 	}
 	public function membership(string $uuid,array $data): void
 	{
@@ -248,10 +290,12 @@ class MessagingService extends BaseService
 			$ids=[]; foreach ($members as $reference) $ids[]=(int) $this->account($reference,(int) $row['proceso'],'mensajes.miembros')['id'];
 			if (!in_array((int) $row['creado_por'],$ids,true)) throw new HttpError('El grupo debe conservar a su creador como administrador.',422);
 			$next=(int) $this->repository->one('SELECT COALESCE(MAX(id),0)+1 next_id FROM mensajes WHERE conversacion=?',[$row['id']])['next_id'];
-			foreach (array_unique($ids) as $user) $this->repository->execute('INSERT INTO conversaciones_usuarios (conversacion,usuario,administrador,visible_desde_id,incorporado_en) VALUES (?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE visible_desde_id=IF(activo=0,VALUES(visible_desde_id),visible_desde_id),incorporado_en=IF(activo=0,NOW(),incorporado_en),activo=1',[$row['id'],$user,$user===(int) $row['creado_por'] ? 1 : 0,$next]);
+			$instant = OperationalTime::now();
+			$local = OperationalTime::local($instant);
+			foreach (array_unique($ids) as $user) $this->repository->execute('INSERT INTO conversaciones_usuarios (conversacion,usuario,administrador,visible_desde_id,incorporado_en,incorporado_utc) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE visible_desde_id=IF(activo=0,VALUES(visible_desde_id),visible_desde_id),incorporado_en=IF(activo=0,VALUES(incorporado_en),incorporado_en),incorporado_utc=IF(activo=0,VALUES(incorporado_utc),incorporado_utc),activo=1',[$row['id'],$user,$user===(int) $row['creado_por'] ? 1 : 0,$next,$local,$instant]);
 			$this->repository->execute('UPDATE conversaciones_usuarios SET activo=0 WHERE conversacion=? AND usuario NOT IN ('.implode(',',array_fill(0,count($ids),'?')).')',[$row['id'],...$ids]);
 			$this->repository->updateRecord('conversaciones',(int) $row['id'],['anuncios'=>Values::integer($data['announcements'] ?? $row['anuncios'],0,1)]);
-			$this->context->history('conversaciones',$row,'cambiar_integrantes','',null,['integrantes'=>count(array_unique($ids))]);
+			$this->context->history('conversaciones',$row,'cambiar_integrantes','',null,['integrantes'=>count(array_unique($ids))],$instant);
 		});
 	}
     private function attachments(int $message,array $conversation): array
@@ -272,9 +316,10 @@ class MessagingService extends BaseService
         $order=$incremental ? 'ASC' : 'DESC';
 		if (($filters['before'] ?? '')!=='') { $where.=' AND m.id<?'; $params[]=Values::integer($filters['before']); }
 		if (($filters['search'] ?? '')!=='') { $where.=' AND m.eliminado=0 AND m.mensaje LIKE ?'; $params[]='%'.Values::text($filters['search'],150).'%'; }
-		$result=$this->repository->page("SELECT m.id,m.uuid,m.usuario,m.mensaje,m.f_envio,m.eliminado,u.nombre remitente,l.leido_en FROM mensajes m JOIN usuarios u ON u.id=m.usuario LEFT JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=? WHERE $where ORDER BY m.id $order",[$this->context->actor(),...$params],$filters);
+		$result=$this->repository->page("SELECT m.id,m.uuid,m.usuario,m.mensaje,m.f_envio,m.envio_utc,m.eliminado,u.nombre remitente,l.leido_en,l.leido_utc FROM mensajes m JOIN usuarios u ON u.id=m.usuario LEFT JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=? WHERE $where ORDER BY m.id $order",[$this->context->actor(),...$params],$filters);
 		foreach ($result['rows'] as &$message) {
 			$message['uuid']=Values::uuidText($message['uuid']);
+			$message = OperationalTime::present($message,['f_envio'=>'envio_utc','leido_en'=>'leido_utc']);
 			if ((int) $message['eliminado']) { $message['mensaje']='Mensaje retirado'; $message['attachments']=[]; }
 			else $message['attachments']=$this->attachments((int)$message['id'],$row);
 		}
@@ -316,10 +361,13 @@ class MessagingService extends BaseService
 				$existing=$this->repository->one('SELECT uuid,mensaje FROM mensajes WHERE conversacion=? AND usuario=? AND idempotencia=?',[$row['id'],$this->context->actor(),$key]);
 				if ($existing) { if ($existing['mensaje']!==$content) throw new HttpError('La clave de envío ya fue usada con otro contenido.',409); return ['uuid'=>Values::uuidText($existing['uuid'])]; }
 			}
-			$reference=Values::uuid(); $id=$this->repository->insert('INSERT INTO mensajes (uuid,conversacion,usuario,mensaje,f_envio,idempotencia) VALUES (?,?,?,?,NOW(),?)',[Values::binary($reference),$row['id'],$this->context->actor(),$content,$key]);
+			$now = OperationalTime::instant();
+			$instant = $now->format(OperationalTime::SQL);
+			$local = OperationalTime::local($instant);
+			$reference=Values::uuid(); $id=$this->repository->insert('INSERT INTO mensajes (uuid,conversacion,usuario,mensaje,f_envio,envio_utc,idempotencia) VALUES (?,?,?,?,?,?,?)',[Values::binary($reference),$row['id'],$this->context->actor(),$content,$local,$instant,$key]);
 			$this->repository->execute('INSERT INTO mensajes_destinatarios (mensaje,usuario) SELECT ?,cu.usuario FROM conversaciones_usuarios cu JOIN usuarios u ON u.id=cu.usuario WHERE cu.conversacion=? AND cu.activo=1 AND u.activo=1',[$id,$row['id']]);
-			$this->repository->execute('INSERT IGNORE INTO mensajes_lecturas (mensaje,usuario,leido_en) VALUES (?,?,NOW())',[$id,$this->context->actor()]);
-			(new QueueService($this->repository))->enqueue('mensaje_notificar',['message'=>$id],(int) $row['organizacion'],(int) $row['proceso'],$this->context->actor(),'mensaje:'.$id);
+			$this->repository->execute('INSERT IGNORE INTO mensajes_lecturas (mensaje,usuario,leido_en,leido_utc) VALUES (?,?,?,?)',[$id,$this->context->actor(),$local,$instant]);
+			(new QueueService($this->repository))->enqueue('mensaje_notificar',['message'=>$id],(int) $row['organizacion'],(int) $row['proceso'],$this->context->actor(),'mensaje:'.$id,createdAt:$now);
 			return ['uuid'=>$reference,'id'=>$id];
 		});
 	}
@@ -330,8 +378,12 @@ class MessagingService extends BaseService
 		$values=array_map([Values::class,'binary'],$references); $marks=implode(',',array_fill(0,count($values),'?'));
 		$actor=$this->context->actor();
 		return $this->repository->transaction(function() use($row,$values,$marks,$actor) {
-			$affected=$this->repository->execute("INSERT IGNORE INTO mensajes_lecturas (mensaje,usuario,leido_en) SELECT m.id,?,NOW() FROM mensajes m JOIN mensajes_destinatarios d ON d.mensaje=m.id AND d.usuario=? LEFT JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=? WHERE m.conversacion=? AND m.id>=? AND m.uuid IN ($marks) AND l.mensaje IS NULL",[$actor,$actor,$actor,$row['id'],$row['membership']['visible_desde_id'] ?? 0,...$values]);
-			$this->repository->execute('UPDATE conversaciones_usuarios SET ultimo_mensaje_leido=(SELECT MAX(m.id) FROM mensajes m JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=? WHERE m.conversacion=?),leido_en=IF(? > 0,NOW(),leido_en) WHERE conversacion=? AND usuario=?',[$actor,$row['id'],$affected,$row['id'],$actor]);
+			$instant = OperationalTime::now();
+			$local = OperationalTime::local($instant);
+			$affected=$this->repository->execute("INSERT IGNORE INTO mensajes_lecturas (mensaje,usuario,leido_en,leido_utc) SELECT m.id,?,?,? FROM mensajes m JOIN mensajes_destinatarios d ON d.mensaje=m.id AND d.usuario=? LEFT JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=? WHERE m.conversacion=? AND m.id>=? AND m.uuid IN ($marks) AND l.mensaje IS NULL",[$actor,$local,$instant,$actor,$actor,$row['id'],$row['membership']['visible_desde_id'] ?? 0,...$values]);
+			if ($affected > 0) {
+				$this->repository->execute('UPDATE conversaciones_usuarios SET ultimo_mensaje_leido=(SELECT MAX(m.id) FROM mensajes m JOIN mensajes_lecturas l ON l.mensaje=m.id AND l.usuario=? WHERE m.conversacion=?),leido_en=?,leido_utc=? WHERE conversacion=? AND usuario=? AND (leido_utc IS NULL OR leido_utc<=?)',[$actor,$row['id'],$local,$instant,$row['id'],$actor,$instant]);
+			}
 			return $affected;
 		});
 	}
@@ -339,14 +391,17 @@ class MessagingService extends BaseService
 	{
 		$row=$this->conversation($uuid); $message=$this->repository->one('SELECT * FROM mensajes WHERE uuid=? AND conversacion=? AND id>=?',[Values::binary($reference),$row['id'],$row['membership']['visible_desde_id'] ?? 0]) ?? throw new HttpError('Mensaje no disponible.',404);
 		if ((int) $message['usuario']!==$this->context->actor() && !$row['global'] && !($row['membership']['administrador'] ?? false)) throw new HttpError('Sólo remitente o administradores consultan las lecturas.',403);
-		return $this->repository->page('SELECT u.nombre,l.leido_en FROM mensajes_destinatarios d JOIN usuarios u ON u.id=d.usuario LEFT JOIN mensajes_lecturas l ON l.mensaje=d.mensaje AND l.usuario=d.usuario WHERE d.mensaje=? AND d.usuario<>? ORDER BY u.nombre,u.id',[$message['id'],$message['usuario']],$filters);
+		$page=$this->repository->page('SELECT u.nombre,l.leido_en,l.leido_utc FROM mensajes_destinatarios d JOIN usuarios u ON u.id=d.usuario LEFT JOIN mensajes_lecturas l ON l.mensaje=d.mensaje AND l.usuario=d.usuario WHERE d.mensaje=? AND d.usuario<>? ORDER BY u.nombre,u.id',[$message['id'],$message['usuario']],$filters);
+		foreach ($page['rows'] as &$receipt) $receipt = OperationalTime::present($receipt,['leido_en'=>'leido_utc']);
+		return $page;
 	}
 	public function mute(string $uuid,array $data): void
 	{
 		$row=$this->conversation($uuid); $muted=Values::integer($data['muted'] ?? null,0,1); $until=Catalog::dateTime($data['until'] ?? null,true);
-		if ($until!==null && $until<=date('Y-m-d H:i:s')) throw new \InvalidArgumentException('El silencio temporal debe terminar en el futuro.');
+		$deadline = $until === null ? null : OperationalTime::utc($until);
+		if ($deadline!==null && $deadline<=OperationalTime::now()) throw new \InvalidArgumentException('El silencio temporal debe terminar en el futuro.');
 		if (!$row['membership']) throw new HttpError('Sólo integrantes silencian su conversación.',403);
-		$this->repository->execute('UPDATE conversaciones_usuarios SET silenciada=?,silenciada_hasta=? WHERE conversacion=? AND usuario=?',[$muted,$muted ? $until : null,$row['id'],$this->context->actor()]);
+		$this->repository->execute('UPDATE conversaciones_usuarios SET silenciada=?,silenciada_hasta=?,silenciada_hasta_utc=? WHERE conversacion=? AND usuario=?',[$muted,$muted ? $until : null,$muted ? $deadline : null,$row['id'],$this->context->actor()]);
 	}
 	public function authorizeMessage(int $id,int $organization,?int $process,string $operation,int $actor,?string $additional = null): void
 	{
@@ -366,16 +421,18 @@ class MessagingService extends BaseService
 			$message=$this->repository->one('SELECT id,eliminado FROM mensajes WHERE uuid=? AND conversacion=? AND id>=?',[Values::binary($reference),$row['id'],$row['membership']['visible_desde_id'] ?? 0]) ?? throw new HttpError('Mensaje no disponible.',404);
             if((int)$message['eliminado'])throw new HttpError('El mensaje ya fue retirado.',409);
 			$reason=Values::text($data['reason'] ?? null,500);
-			$this->repository->execute('UPDATE mensajes SET eliminado=1,moderado_por=?,moderado_en=NOW(),motivo_moderacion=? WHERE id=?',[$this->context->actor(),$reason,$message['id']]);
-			$this->context->history('conversaciones',$row,'moderar',$reason,null,['mensaje'=>$reference,'motivo'=>$reason,'retirado'=>true]);
+			$instant = OperationalTime::now();
+			$this->repository->execute('UPDATE mensajes SET eliminado=1,moderado_por=?,moderado_en=?,moderado_utc=?,motivo_moderacion=? WHERE id=?',[$this->context->actor(),OperationalTime::local($instant),$instant,$reason,$message['id']]);
+			$this->context->history('conversaciones',$row,'moderar',$reason,null,['mensaje'=>$reference,'motivo'=>$reason,'retirado'=>true],$instant);
 		});
 	}
 	public function notify(int $id): void
 	{
 		$message=$this->repository->one('SELECT * FROM mensajes WHERE id=? AND eliminado=0',[$id]) ?? throw new HttpError('Mensaje no disponible.',404);
 		$row=$this->conversation((int) $message['conversacion'],'mensajes.enviar'); $last=0;
+		$instant = OperationalTime::now();
 		do {
-			$users=$this->repository->rows('SELECT cu.usuario FROM conversaciones_usuarios cu JOIN mensajes_destinatarios d ON d.usuario=cu.usuario AND d.mensaje=? WHERE cu.conversacion=? AND cu.activo=1 AND cu.usuario<>? AND cu.usuario>? AND cu.visible_desde_id<=? AND (cu.silenciada=0 OR (cu.silenciada_hasta IS NOT NULL AND cu.silenciada_hasta<=NOW())) ORDER BY cu.usuario LIMIT 100',[$id,$row['id'],$message['usuario'],$last,$id]);
+			$users=$this->repository->rows('SELECT cu.usuario FROM conversaciones_usuarios cu JOIN mensajes_destinatarios d ON d.usuario=cu.usuario AND d.mensaje=? WHERE cu.conversacion=? AND cu.activo=1 AND cu.usuario<>? AND cu.usuario>? AND cu.visible_desde_id<=? AND (cu.silenciada=0 OR cu.silenciada_hasta_utc<=? OR (cu.silenciada_hasta_utc IS NULL AND cu.silenciada_hasta<=NOW())) ORDER BY cu.usuario LIMIT 100',[$id,$row['id'],$message['usuario'],$last,$id,$instant]);
 			foreach ($users as $user) {
 				$last=(int) $user['usuario'];
 				try { $this->conversation((int) $row['id'],'mensajes.ver',$last); } catch(HttpError) { continue; }

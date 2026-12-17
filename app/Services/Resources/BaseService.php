@@ -9,6 +9,7 @@ use App\Core\HttpError;
 use App\Repositories\CommonRepository;
 use App\Repositories\ResourcesRepository;
 use App\Services\Common\Values;
+use App\Services\Operations\OperationalTime;
 
 class BaseService
 {
@@ -63,7 +64,9 @@ class BaseService
 		}
 		foreach(['estado','categoria','desde','hasta'] as $key) if(isset($filters[$key]) && $filters[$key]!=='') {
 			if ($key==='estado' && $this->entity==='anticipos' && in_array($filters[$key],['pendiente','parcial','comprobado','vencido'],true)) {
-				$where.=' AND ('.(new AdvanceService($this->repository))->statePredicate($filters[$key]).')';
+				[$stateWhere,$stateParams]=(new AdvanceService($this->repository))->statePredicate($filters[$key]);
+				$where.=' AND ('.$stateWhere.')';
+				array_push($params,...$stateParams);
 			}
 			elseif ($key==='estado') {
 				$column=$this->hasState() ? 'estado' : 'activo';
@@ -79,8 +82,14 @@ class BaseService
 			}
 			else {
 				$dateColumn=in_array($this->entity,['gastos','pagos','ingresos','movimientos'],true) ? 'fecha_operacion' : 'fecha';
-				$where.=' AND r.'.$dateColumn.' '.($key==='desde' ? '>=' : '<').' ?';
-				$params[]=$key==='desde' ? Values::date($filters[$key]) : (new \DateTimeImmutable(Values::date($filters[$key])))->modify('+1 day')->format('Y-m-d');
+				$start=$key==='desde';
+				$boundary=OperationalTime::calendarBoundary(Values::date($filters[$key]),!$start);
+				$comparison=$start ? '>=' : '<';
+				if ($dateColumn==='fecha') {
+					$where.=" AND (r.fecha_utc $comparison ? OR (r.fecha_utc IS NULL AND r.fecha $comparison ?))";
+					$params[]=OperationalTime::now($boundary);
+				} else $where.=" AND r.$dateColumn $comparison ?";
+				$params[]=$boundary->format('Y-m-d');
 			}
 		}
 		if(!empty($filters['tipo'])) {
@@ -151,7 +160,7 @@ class BaseService
 	public function history(string $uuid,array $filters): array
 	{
 		$row=$this->context->record($this->entity,$uuid,Catalog::entity($this->entity)['read']);
-		$result=$this->repository->page('SELECT h.accion,h.motivo,h.antes,h.despues,h.fecha,u.nombre actor FROM recursos_historial h JOIN usuarios u ON u.id=h.usuario WHERE h.entidad=? AND h.registro=? ORDER BY h.id DESC',[Catalog::entity($this->entity)['table'],$row['id']],$filters);
+		$result=$this->repository->page('SELECT h.accion,h.motivo,h.antes,h.despues,h.fecha,h.fecha_utc,u.nombre actor FROM recursos_historial h JOIN usuarios u ON u.id=h.usuario WHERE h.entidad=? AND h.registro=? ORDER BY h.id DESC',[Catalog::entity($this->entity)['table'],$row['id']],$filters);
 		foreach($result['rows'] as &$entry) $entry=Context::present($entry);
 		return $result;
 	}

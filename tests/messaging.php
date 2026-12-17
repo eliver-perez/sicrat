@@ -12,6 +12,21 @@ $chatAccounts=[];foreach(['a','b','c'] as $letter){$user=phase3Ok('/api/users','
 phase3Ok('/api/auth/election','POST',['process'=>$chatElection]);phase3Ok('/api/operations/message-policy','PUT',['policy'=>'coordinacion']);
 phase3Grant($chatAccounts['a'],'mensajes.comunicacion_fuera_equipo',$chatElection,'eleccion',1);
 $direct=chatApi('conversaciones','POST',['type'=>'DIRECTA','recipient'=>$chatAccounts['b']])['uuid'];
+$previousChatToken = login('chat-switch','chat-a','Mensajeria prueba segura');
+$phase3Tokens['chat-a'] = login('chat-a','chat-a','Mensajeria prueba segura');
+chatApi('/api/auth/election','POST',['process'=>$chatElection],'chat-a');
+$newChatToken = login('chat-switch','chat-c','Mensajeria prueba segura');
+verify($previousChatToken !== $newChatToken,'El cambio de cuenta rota el token CSRF.');
+verify(request('chat-switch','POST','/api/auth/election',['process'=>$chatElection],$newChatToken)['status']===200,'La cuenta nueva selecciona su contexto.');
+$messagePath = '/api/operations/conversaciones/'.$direct.'/send';
+$stale = request('chat-switch','POST',$messagePath,['text'=>'Borrador previo'],$previousChatToken);
+verify($stale['status']===403 && ($stale['headers']['x-sicrat-csrf'] ?? null)==='invalid','Un envío de la pestaña anterior recibe indicación de recargar.');
+$noToken = request('chat-switch','POST',$messagePath,['text'=>'Envío sin token']);
+verify($noToken['status']===403 && ($noToken['headers']['x-sicrat-csrf'] ?? null)==='invalid','Un envío sin token no puede modificar el chat.');
+verify(request('chat-switch','POST',$messagePath,['text'=>'Fuera de conversación'],$newChatToken)['status']===404,
+    'El token vigente conserva los límites de membresía de la cuenta nueva.');
+$phase3Tokens['chat-c'] = login('chat-c','chat-c','Mensajeria prueba segura');
+chatApi('/api/auth/election','POST',['process'=>$chatElection],'chat-c');
 $first=chatApi('conversaciones/'.$direct.'/send','POST',['text'=>'Primer mensaje autorizado','idempotency'=>'chat-primero']);
 chatApi('conversaciones/'.$direct.'/send','POST',['text'=>'Respuesta de B sin permiso de inicio'],'chat-b');
 verify(chatApi('conversaciones','POST',['type'=>'DIRECTA','recipient'=>$chatAccounts['a']],'chat-b')['uuid']===$direct,'B reutiliza directa aunque no pueda iniciar contacto nuevo.');

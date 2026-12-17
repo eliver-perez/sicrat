@@ -42,16 +42,31 @@ class OptionsService extends BaseService
 			],
 		];
 	}
-	public function people(string $entity,array $filters): array
+	public function people(string $entity,array $filters,?array $selection = null): array
 	{
 		$definition=Catalog::entity($entity); $process=$this->context->process($filters['process'] ?? null);
 		$action=Catalog::choice($filters['action'] ?? ($entity==='transporte' ? 'editar' : ($entity==='encuestas' ? 'aplicar' : ($entity==='conversaciones' ? 'enviar' : 'crear'))),['crear','editar','transferir','asistencia','aplicar','enviar','ver']);
 		$permission=$definition['permission'].'.'.$action; $context=$this->context->require($entity,$process,$permission);
 		[$where,$params]=(new ScopeRepository($this->repository->connection()))->predicate($permission,$process);
 		$where='p.organizacion=? AND ('.$where.')'; $params=[$context['organization'],...$params];
+        if ($entity === 'tareas' && !empty($filters['assignment'])) {
+            $this->context->require('tareas',$process,'tareas.crear');
+            [$create,$extra] = (new ScopeRepository($this->repository->connection()))->predicate('tareas.crear',$process);
+            $where .= " AND ($create)";
+            array_push($params,...$extra);
+        }
 		if (($filters['search'] ?? '')!=='') { $where.=" AND (CONVERT(p.codigo_persona USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? OR CONCAT_WS(' ',p.nombre,p.paterno,p.materno) COLLATE utf8mb4_unicode_ci LIKE ?)"; $term='%'.Values::text($filters['search'],100).'%'; $params[]=$term; $params[]=$term; }
 		if (($filters['participating'] ?? '1')!=='0') { $where.=' AND EXISTS (SELECT 1 FROM personas_procesos pp WHERE pp.persona=p.id AND pp.proceso=? AND pp.activo=1)'; $params[]=$process; }
+        if ($selection !== null) {
+            [$selected,$arguments] = Selection::predicate($selection,'p.uuid',static function(array $filter): array {
+                if (empty($filter['search'])) return ['1=1',[]];
+                return ["CONCAT_WS(' ',p.nombre,p.paterno,p.materno) LIKE ?",['%'.Values::text($filter['search'],100).'%']];
+            });
+            $where .= " AND ($selected)";
+            array_push($params,...$arguments);
+        }
 		$result=$this->repository->page("SELECT p.uuid,p.codigo_persona,CONCAT_WS(' ',p.nombre,p.paterno,p.materno) nombre FROM personas p WHERE $where ORDER BY p.nombre,p.id",$params,$filters);
+        if ($selection !== null) $result['total'] = (int) $this->repository->one("SELECT COUNT(*) total FROM personas p WHERE $where",$params)['total'];
 		foreach ($result['rows'] as &$person) $person['uuid']=Values::uuidText($person['uuid']); return $result;
 	}
 	public function elections(array $filters): array

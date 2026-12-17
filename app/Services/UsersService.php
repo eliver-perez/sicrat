@@ -10,6 +10,7 @@ use App\Core\Security\PasswordPolicy;
 use App\Repositories\UsersRepository;
 use App\Repositories\OrganizationsRepository;
 use App\Repositories\ElectoralProcessRepository;
+use App\Services\Operations\OperationalTime;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -43,7 +44,9 @@ class UsersService extends Service
                     'type'                      => $d['tipo'] ?? '',
                     'active'                    => $d['activo'] ?? 0,
                     'registered_date'           => $d['f_registro'] ?? '',
-                    'last_active_date'          => $d['f_ultima_conexion'] ?? ''
+                    'last_active_date'          => $d['f_ultima_conexion'] ?? '',
+                    'registered_at_utc'         => $d['registro_utc'],
+                    'last_active_at_utc'        => $d['ultima_conexion_iso']
                 ));
             }
 
@@ -146,6 +149,7 @@ class UsersService extends Service
                 (new \App\Repositories\PermissionRepository($conn))->require(\App\Core\Auth::id() ?? 0,'usuarios.administrar',$processId ?? \App\Core\Auth::processId());
             }
             $userUuid = $this->generateUuidBinary();
+            $instant = OperationalTime::now();
             $userId = $this->usersRepository->insertUser([
                     'uuid'                          => $userUuid,
                     'organization'                  => $organizationId,
@@ -158,7 +162,7 @@ class UsersService extends Service
                     'status'                        => $status,
                     'user_type'                     => $user_type,
                     'uid'                           => $uid,
-                ]);
+                ],$instant);
             
             if (isset($person)) $conn->prepare('UPDATE usuarios SET persona=? WHERE id=?')->execute([$person['id'],$userId]);
             if($registerProcess) {
@@ -166,7 +170,7 @@ class UsersService extends Service
                     'user'                          => $userId,
                     'process'                       => $processId,
                     'user_type'                     => $user_type
-                ]);
+                ],$instant);
             }
             // El rol automático proviene exclusivamente del nivel validado en servidor.
             // La comparación de privilegios sigue aplicándose a la selección manual.
@@ -202,7 +206,7 @@ class UsersService extends Service
                     }
                 }
             }
-            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($conn)))->record($organizationId,$processId,'alta','usuarios',$userId,null,['tipo'=>$user_type,'activo'=>$status,'persona'=>$person['id'] ?? null]);
+            (new \App\Services\Common\AuditService(new \App\Repositories\CommonRepository($conn)))->record($organizationId,$processId,'alta','usuarios',$userId,null,['tipo'=>$user_type,'activo'=>$status,'persona'=>$person['id'] ?? null],instant:$instant);
             if ($organizationId!==null) (new \App\Services\Operations\MessagingService(new \App\Repositories\CommonRepository($conn)))->synchronizeOrganization($organizationId);
             $conn->commit();
             return [

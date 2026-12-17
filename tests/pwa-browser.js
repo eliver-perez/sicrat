@@ -161,11 +161,40 @@ module.exports = async ({ base, directory, call, evaluate, waitFor, navigate, pa
     for (let attempt = 0; attempt < 100 && !await otherEvaluate('Boolean(window.SicratPwa && navigator.serviceWorker.controller)'); attempt++) await pause(100);
     check(await otherEvaluate("SicratPwa.send('LIST').then(()=>false,()=>true)"), 'Another tab cannot inherit an offline decryption grant');
     await otherEvaluate('SicratPwa.prepare()'); // Finish automatic startup before explicitly transferring the grant.
+    await workerEval(`globalThis.__pwaContextStarted = false;
+        globalThis.fetch = async function(input, options) {
+            if (!__pwaContextStarted && String(input).endsWith('/api/pwa/context')) {
+                __pwaContextStarted = true;
+                await new Promise(resolve => {globalThis.__pwaReleaseContext = resolve;});
+            }
+            return __pwaNativeFetch(input, options);
+        };`);
     await setOffline(false);
-    await otherEvaluate('SicratPwa.send("CONNECT")');
+    const validation = send('PROBE');
+    for (let attempt = 0; attempt < 100 && !await workerEval('__pwaContextStarted'); attempt++) await pause(50);
+    try {
+        check(await workerEval('__pwaContextStarted'), 'La revalidación de la primera pestaña está en curso al abrir el perfil en la segunda.');
+        const opening = otherEvaluate('SicratPwa.send("CONNECT")');
+        await workerEval('__pwaReleaseContext()');
+        await Promise.all([validation,opening]);
+    } finally {
+        await workerEval('__pwaReleaseContext?.(); globalThis.fetch = __pwaNativeFetch');
+    }
     await waitFor('document.getElementById("offline-content").hidden');
     check(await evaluate('document.getElementById("offline-records").childNodes.length === 0'), 'Unlocking another tab clears the previous tab private DOM');
+    await setOffline(true);
+    const transferred = await otherEvaluate('SicratPwa.send("PROBE")');
+    check(transferred.unlocked && transferred.online === false, 'La pestaña destinataria conserva el acceso al perder conexión');
+    for (let attempt = 1; attempt <= 10; attempt++) {
+        await send('LOCK');
+        const current = await otherEvaluate('SicratPwa.send("STATUS")');
+        check(current.unlocked && current.context.expires_at === transferred.context.expires_at,
+            'El bloqueo tardío de la pestaña previa no interrumpe la transferencia ni renueva su vigencia, intento ' + attempt);
+    }
+    await setOffline(false);
+    await otherEvaluate('SicratPwa.send("PROBE")');
     await call('Target.closeTarget', { targetId: otherTab.targetId });
+    await evaluate('SicratPwa.refresh(true)'); // Completar la validación que dispara el regreso del foco.
     await send('CONNECT');
     await evaluate('SicratPwa.refresh()');
     await waitFor('document.getElementById("offline-records").children.length >= 2');
@@ -237,6 +266,7 @@ module.exports = async ({ base, directory, call, evaluate, waitFor, navigate, pa
     control('disable');
     await setOffline(false); await send('PROBE');
     await waitFor('location.pathname.startsWith("/autenticacion") && document.querySelector(".sicrat-session-message")');
+    await waitFor('window.SicratPwa && navigator.serviceWorker.controller');
     check(!(await send('STATUS')).profiles.some(profile => profile.user === fixture.a.user), 'Disabled account loses all offline grants');
 
     await evaluate('caches.open("sicrat-static-obsolete")');

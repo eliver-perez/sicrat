@@ -8,9 +8,11 @@ use App\Core\Auth;
 use App\Core\HttpError;
 use App\Core\Pagination;
 use App\Repositories\CommonRepository;
+use App\Services\Operations\OperationalTime;
 
 class ExportService
 {
+	public const NOT_EXPIRED = '(e.expira_utc>? OR (e.expira_utc IS NULL AND e.expira_en>NOW()))';
 	private ExportRegistry $registry;
 	private PrivateStorage $storage;
 	public function __construct(private CommonRepository $repository,?ExportRegistry $registry = null,?PrivateStorage $storage = null)
@@ -27,6 +29,7 @@ class ExportService
 		$actor=(new Access($this->repository))->actor();
 		$clean=['search'=>isset($filters['search']) ? Values::text($filters['search'],150,true) : '', 'section'=>empty($filters['section']) ? null : Values::integer($filters['section'])];
 		$clean=[...$clean,...\App\Services\Operations\Exports::filters($type,$filters),...\App\Services\Resources\Exports::filters($type,$filters),...\App\Services\Jornada\Exports::filters($type,$filters)];
+        $clean=[...$clean,...\App\Services\Statistics\Exports::filters($type,$filters)];
 		$context=['organization'=>$organization,'process'=>$process,'actor'=>$actor,'filters'=>$clean];
 		$this->registry->authorize($context,'exportaciones.generar');
 		$types=$type==='paquete' ? $this->registry->packageTypes() : [$type];
@@ -34,9 +37,12 @@ class ExportService
 		foreach ($types as $exporter) { foreach ($this->registry->rows($exporter,$context) as $row) break; }
 		return $this->repository->transaction(function () use ($organization,$process,$type,$format,$actor,$clean) {
 			$uuid=Values::uuid();
-			$id=$this->repository->insert('INSERT INTO exportaciones (uuid,solicitante,organizacion,proceso,tipo,formato,filtros,fecha,expira_en) VALUES (?,?,?,?,?,?,?,NOW(),DATE_ADD(NOW(),INTERVAL 7 DAY))',[Values::binary($uuid),$actor,$organization,$process,$type,$format,Values::json($clean)]);
-			(new QueueService($this->repository))->enqueue('exportacion',['exportacion_id'=>$id],$organization,$process,$actor,'exportacion:'.$id);
-			(new AuditService($this->repository))->record($organization,$process,'solicitar','exportaciones',$id,null,['tipo'=>$type,'formato'=>$format,'filtros'=>$clean]);
+			$now = OperationalTime::instant();
+			$instant = $now->format(OperationalTime::SQL);
+			$expires = $now->modify('+7 days')->format(OperationalTime::SQL);
+			$id=$this->repository->insert('INSERT INTO exportaciones (uuid,solicitante,organizacion,proceso,tipo,formato,filtros,fecha,expira_en,fecha_utc,expira_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[Values::binary($uuid),$actor,$organization,$process,$type,$format,Values::json($clean),OperationalTime::local($instant),OperationalTime::local($expires),$instant,$expires]);
+			(new QueueService($this->repository))->enqueue('exportacion',['exportacion_id'=>$id],$organization,$process,$actor,'exportacion:'.$id,createdAt:$now);
+			(new AuditService($this->repository))->record($organization,$process,'solicitar','exportaciones',$id,null,['tipo'=>$type,'formato'=>$format,'filtros'=>$clean],instant:$instant);
 			return $uuid;
 		});
 	}
@@ -66,6 +72,9 @@ class ExportService
 			$this->registry->authorize($context,'exportaciones.generar');
 			$generator=$this->repository->one('SELECT nombre FROM usuarios WHERE id=?',[$context['actor']])['nombre'];
 			$path=$this->storage->temporary(); $parts=[]; $signatures=[];
+			$generatedAt = OperationalTime::now();
+			$context['generated_at'] = $generatedAt;
+			$context['cutoff_at'] = $context['filters']['_export_cutoff'] ?? null;
 			$this->repository->execute("UPDATE exportaciones SET estado='ejecutando',error=NULL WHERE id=?",[$row['id']]);
 			try {
 				if ($row['tipo']==='paquete') {
@@ -93,10 +102,11 @@ class ExportService
 				$this->registry->authorize($context,'exportaciones.generar');
 				foreach ($signatures as $type=>$signature) if (!hash_equals($signature,$type==='_private_files' ? $this->privateSignature($context) : $this->signature($type,$context))) throw new ServiceFailure('El alcance cambió durante la exportación.',false);
 				$mime=match ($row['formato']) { 'pdf'=>'application/pdf','csv'=>'text/csv','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','zip'=>'application/zip' };
-				$this->repository->transaction(function () use ($row,$context,$path,$mime,$signatures) {
-					$file=(new FileService($this->repository,$this->storage))->generated($path,$context['organization'],$context['process'],(int) $row['id'],$context['actor'],$row['tipo'].'.'.$row['formato'],$mime);
-					$this->repository->execute("UPDATE exportaciones SET estado='completada',archivo=?,filtros=? WHERE id=?",[$file,Values::json([...$context['filters'],'_authorized_ids'=>$signatures]),$row['id']]);
-					(new AuditService($this->repository))->record($context['organization'],$context['process'],'completar','exportaciones',(int) $row['id'],null,['archivo'=>$file],[],$context['actor']);
+				$this->repository->transaction(function () use ($row,$context,$path,$mime,$signatures,$generatedAt) {
+					$instant = OperationalTime::now();
+					$file=(new FileService($this->repository,$this->storage))->generated($path,$context['organization'],$context['process'],(int) $row['id'],$context['actor'],$row['tipo'].'.'.$row['formato'],$mime,$instant);
+					$this->repository->execute("UPDATE exportaciones SET estado='completada',archivo=?,filtros=?,generada_utc=? WHERE id=?",[$file,Values::json([...$context['filters'],'_authorized_ids'=>$signatures]),$generatedAt,$row['id']]);
+					(new AuditService($this->repository))->record($context['organization'],$context['process'],'completar','exportaciones',(int) $row['id'],null,['archivo'=>$file],[],$context['actor'],$instant);
 				});
 			} catch (\Throwable $error) { $this->repository->execute("UPDATE exportaciones SET estado='fallida',error=? WHERE id=?",[Sanitizer::error($error),$row['id']]); throw $error; }
 			finally { foreach ([$path,...$parts] as $temporary) if (is_file($temporary)) unlink($temporary); }
@@ -104,8 +114,11 @@ class ExportService
 	}
 	public function authorizeResult(int $id,int $actor): array
 	{
-		$row=$this->repository->one("SELECT * FROM exportaciones WHERE id=? AND solicitante=? AND estado='completada' AND expira_en>NOW()",[$id,$actor]) ?? throw new HttpError('Exportación no disponible.',404);
+		$row=$this->repository->one("SELECT e.* FROM exportaciones e WHERE e.id=? AND e.solicitante=? AND e.estado='completada' AND ".self::NOT_EXPIRED,[$id,$actor,OperationalTime::now()]) ?? throw new HttpError('Exportación no disponible.',404);
 		$context=$this->context($row);
+        if ($row['tipo']==='estadisticas' && Auth::processId()!==$context['process']) {
+            throw new HttpError('Selecciona la elección de esta exportación.',403);
+        }
 		$this->registry->authorize($context,'exportaciones.descargar'); $this->registry->authorize($context,'exportaciones.generar');
 		(new ActorContext($this->repository))->run($actor,$context['process'],function () use ($context) {
 			foreach ($context['filters']['_authorized_ids'] ?? [] as $type=>$signature) {
@@ -123,17 +136,31 @@ class ExportService
 	}
 	public function download(string $uuid): array
 	{
-		$row=$this->repository->one("SELECT id,archivo FROM exportaciones WHERE uuid=? AND solicitante=? AND estado='completada' AND archivo IS NOT NULL AND expira_en>NOW()",[Values::binary($uuid),(new Access($this->repository))->actor()]) ?? throw new HttpError('Exportación no disponible.',404);
+		$row=$this->repository->one("SELECT e.id,e.archivo FROM exportaciones e WHERE e.uuid=? AND e.solicitante=? AND e.estado='completada' AND e.archivo IS NOT NULL AND ".self::NOT_EXPIRED,[Values::binary($uuid),(new Access($this->repository))->actor(),OperationalTime::now()]) ?? throw new HttpError('Exportación no disponible.',404);
 		$file=$this->repository->one('SELECT uuid FROM archivos WHERE id=?',[$row['archivo']]);
 		return (new FileService($this->repository,$this->storage))->authorized(Values::uuidText($file['uuid']));
 	}
 	public function listing(array $filters): array
 	{
 		$actor=(new Access($this->repository))->actor(); $limit=Pagination::limit($filters['limit'] ?? 25); $offset=Pagination::offset($filters['offset'] ?? 0);
-		$rows=$this->repository->rows("SELECT e.uuid,e.tipo,e.formato,e.estado,e.fecha,e.expira_en,e.error,a.nombre_original archivo_nombre
-			FROM exportaciones e LEFT JOIN archivos a ON a.id=e.archivo AND a.estado='activo' AND e.estado='completada' AND e.expira_en>NOW()
-			WHERE e.solicitante=? ORDER BY e.id DESC LIMIT ".($limit+1).' OFFSET '.$offset,[$actor]);
-		foreach ($rows as &$row) $row['uuid']=Values::uuidText($row['uuid']);
+        $statisticsOrganization=null;
+        $statisticsProcess=null;
+        try {
+            $access=new \App\Services\Statistics\Access($this->repository);
+            if ($access->broad('exportaciones.generar') && $access->broad('exportaciones.descargar')) {
+                $statisticsOrganization=$access->organization;
+                $statisticsProcess=$access->process;
+            }
+        } catch (HttpError) {}
+		$rows=$this->repository->rows("SELECT e.uuid,e.tipo,e.formato,e.estado,e.fecha,e.expira_en,e.fecha_utc,e.expira_utc,e.generada_utc,e.error,a.nombre_original archivo_nombre
+			FROM exportaciones e LEFT JOIN archivos a ON a.id=e.archivo AND a.estado='activo' AND e.estado='completada' AND ".self::NOT_EXPIRED."
+			WHERE e.solicitante=? AND (e.tipo<>'estadisticas' OR (e.organizacion=? AND e.proceso=?))
+            ORDER BY e.id DESC LIMIT ".($limit+1).' OFFSET '.$offset,[OperationalTime::now(),$actor,$statisticsOrganization,$statisticsProcess]);
+		foreach ($rows as &$row) {
+			$row['uuid']=Values::uuidText($row['uuid']);
+			$row = OperationalTime::present($row,['fecha'=>'fecha_utc','expira_en'=>'expira_utc']);
+			$row['generada_utc'] = OperationalTime::iso($row['generada_utc']);
+		}
 		return ['rows'=>array_slice($rows,0,$limit),'pagination'=>Pagination::response($rows,$limit,$offset)];
 	}
 }

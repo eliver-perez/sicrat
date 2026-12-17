@@ -9,17 +9,99 @@
         const point = [Number(lat),Number(lng)];
         return point.every(Number.isFinite) && Math.abs(point[0])<=90 && Math.abs(point[1])<=180 ? point : null;
     }
-    function create(canvas, center, zoom, options = {}) {
+    function create(canvas, center, zoom, {tiles = true,...options} = {}) {
         const map = L.map(canvas,{scrollWheelZoom:false, maxZoom:19,...options}).setView(center, zoom);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+        if (tiles) L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
             attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(map);
         const observer = new ResizeObserver(() => map.invalidateSize({animate:false,pan:true}));
         observer.observe(canvas);
         map.once('unload', () => observer.disconnect());
         return map;
     }
-    function icon() {
-        return L.divIcon({className:'person-map-pin',html:'●',iconSize:[28,28],iconAnchor:[14,14]});
+    function choropleth(map,collection,metadata) {
+        const color = props => props.status==='estado' ? 'transparent' : props.status==='sin_vinculo' ? '#c9ab85'
+            : props.status!=='publicado' ? '#bbbec5' : props.minimum>=20 ? '#256f66'
+            : props.minimum>=10 ? '#79b3aa' : '#d4e7e2';
+        const layer=L.geoJSON(collection,{
+            style:feature=>({color:'#475569',weight:feature.properties.status==='estado' ? 1.5 : .6,
+                fillColor:color(feature.properties),fillOpacity:feature.properties.status==='estado' ? 0 : .8}),
+            onEachFeature(feature,shape) {
+                const {status,name,code,minimum,maximum}=feature.properties;
+                const label=document.createElement('span');
+                const detail=status==='publicado' ? minimum+'–'+maximum
+                    : status==='sin_vinculo' ? 'Sin vínculo verificado' : 'Sin publicación disponible';
+                label.textContent=name+' · '+code+' · '+detail;
+                shape.bindTooltip(label);
+            }
+        }).addTo(map);
+        map.attributionControl.addAttribution('INEGI · Marco Geoestadístico · '+metadata.fecha);
+        return layer;
+    }
+    function publishedCoverage(target,bands,api) {
+        const details=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent='Mapa de intervalos con geometrías oficiales';
+        details.append(summary);
+        target.append(details);
+        let map,disposed=false,pending=false,token=0;
+        details.addEventListener('toggle',async ()=>{
+            if (!details.open) {
+                token++;
+                map?.remove();map=null;
+                [...details.children].slice(1).forEach(child=>child.remove());
+                return;
+            }
+            if (pending || disposed) return;
+            pending=true;
+            const run=++token;
+            const message=document.createElement('p');
+            message.setAttribute('role','status');
+            message.textContent='Consultando geometrías oficiales…';
+            details.append(message);
+            try {
+                const {states}=await api('territorial-geometries');
+                const entries=Object.entries(states);
+                if (disposed || token!==run) return;
+                if (!entries.length) { message.textContent='No hay geometrías incorporadas.';return; }
+                const select=document.createElement('select');
+                const label=document.createElement('label');
+                label.append(document.createTextNode('Área estatal '),select);
+                entries.forEach(([code,name])=>select.append(new Option(name,code)));
+                const canvas=document.createElement('div');
+                canvas.className='events-map-canvas';
+                details.append(label,canvas);
+                const load=async ()=>{
+                    const turn=++token;
+                    map?.remove();map=null;
+                    try {
+                        const [{features,metadata}]=await Promise.all([api('territorial-geometries?area='+select.value),import(library)]);
+                        if(disposed || token!==turn) return;
+                        const byName=new Map(bands.map(band=>[band.name,band]));
+                        for (const feature of features) {
+                            const props=feature.properties,band=byName.get(props.linked);
+                            props.status=props.code.length===2 ? 'estado' : band ? 'publicado' : props.linked ? 'sin_publicacion' : 'sin_vinculo';
+                            props.minimum=band?.minimum;
+                            props.maximum=band?.maximum;
+                        }
+                        map=create(canvas,[23.6,-102.5],5,{tiles:false});
+                        const layer=choropleth(map,{type:'FeatureCollection',features},metadata);
+                        if(layer.getBounds().isValid()) map.fitBounds(layer.getBounds(),{animate:false,padding:[12,12]});
+                        message.textContent='Intervalos publicados. Gris indica ausencia de publicación y arena indica un vínculo pendiente.';
+                    } catch {
+                        if (!disposed && token===turn) message.textContent='Consulta los intervalos en la tabla.';
+                    }
+                };
+                select.addEventListener('change',load);
+                await load();
+            } catch {
+                if (!disposed && token===run) message.textContent='Consulta los intervalos en la tabla.';
+            } finally {
+                pending=false;
+            }
+        });
+        return ()=>{disposed=true;token++;map?.remove();details.remove();};
+    }
+    function icon(kind = '') {
+        return L.divIcon({className:'person-map-pin '+(kind==='suggestion' ? 'sicrat-map-suggestion' : ''),html:'●',iconSize:[28,28],iconAnchor:[14,14]});
     }
     function locate(button, status, current, apply) {
         button.hidden = !navigator.geolocation;
@@ -39,23 +121,24 @@
                 navigator.geolocation.getCurrentPosition(({coords}) => {
                     const point = coordinates(coords.latitude,coords.longitude);
                     if (!point) return fail();
-                    finish(() => { status.textContent = ''; apply(point); });
+                    finish(() => { status.textContent = ''; apply(point,coords.accuracy); });
                 }, fail, {enableHighAccuracy:true, timeout:12000, maximumAge:0});
             } catch { fail(); }
         };
         return () => { version++; button.disabled = false; };
     }
 
-    function mount(parent, {organization, fields, point, id, markerTitle='Ubicación de la persona', controls}) {
-        const details = node(fields ? 'details' : 'div','',fields ? 'ux-full ux-section person-map-section' : 'person-map-section');
+    function mount(parent, {organization, fields, point, id, markerTitle='Ubicación de la persona', controls, onSource = () => {}, suggested = false, expandable = false, center = fallback, description}) {
+        const accordion = Boolean(fields) || expandable;
+        const details = node(accordion ? 'details' : 'div','',accordion ? 'ux-full ux-section person-map-section' : 'person-map-section');
         const canvas = node('div','','person-location-map');
         canvas.id = id;
         canvas.setAttribute('aria-label',fields ? 'Mapa para seleccionar ubicación' : 'Ubicación registrada');
-        const instructions = fields ? 'Toca el mapa o arrastra el marcador para ajustar el punto.' : 'Ubicación registrada.';
+        const instructions = description || (fields ? 'Toca el mapa o arrastra el marcador para ajustar el punto.' : 'Ubicación registrada.');
         const help = node('p',instructions,'ux-help');
         help.setAttribute('role','status');
-        if (fields) {
-            SicratUI.accordion(details,'Ubicación en mapa (opcional)','pin');
+        if (accordion) {
+            SicratUI.accordion(details,fields ? 'Ubicación en mapa (opcional)' : 'Ver mapa','pin');
             if (controls) details.append(controls);
         }
         else canvas.classList.add('person-location-preview');
@@ -68,23 +151,25 @@
         parent.append(details);
         let map, marker, disposed = false, loading = false;
         const selected = () => fields ? coordinates(fields[0].value,fields[1].value) : point;
-        function place(position, write = false) {
+        function place(position, source = null, accuracy = null) {
             if (!map) return;
             if (!position) { marker?.remove(); marker = null; return; }
             if (!marker) {
-                marker = L.marker(position,{icon:icon(),draggable:!!fields,autoPan:true,title:markerTitle}).addTo(map);
-                marker.on('dragend', () => { cancelLocate(); const p=marker.getLatLng().wrap(); place([p.lat,p.lng],true); });
+                marker = L.marker(position,{icon:icon(suggested ? 'suggestion' : ''),draggable:!!fields,autoPan:true,title:markerTitle}).addTo(map);
+                marker.on('dragend', () => { cancelLocate(); const p=marker.getLatLng().wrap(); place([p.lat,p.lng],'manual'); });
             } else marker.setLatLng(position);
-            if (write) {
+            if (source) {
+                onSource(source,accuracy);
                 help.textContent = instructions;
                 fields.forEach((field,i) => { field.value = position[i].toFixed(7); field.dispatchEvent(new Event('input',{bubbles:true})); });
             }
         }
-        const cancelLocate = locate(button,help,() => !disposed && !!map, position => {
-            map.setView(position,16,{animate:false}); place(position,true);
+        const cancelLocate = locate(button,help,() => !disposed && !!map, (position,accuracy) => {
+            map.setView(position,16,{animate:false}); place(position,'gps',accuracy);
             help.textContent = 'Puedes ajustar el punto antes de guardar.';
         });
         function manual() {
+            onSource('manual');
             cancelLocate();
             help.textContent = instructions;
             const position = selected();
@@ -93,20 +178,20 @@
         }
         fields?.forEach(field => field.addEventListener('change',manual));
         async function load() {
-            if ((fields && !details.open) || disposed || loading) return;
+            if ((accordion && !details.open) || disposed || loading) return;
             if (map) { map.invalidateSize(); return; }
             loading = true; button.disabled = true;
             try {
                 const config = organization && !selected()
                     ? Promise.resolve(identityRequest(`organizations/${organization}/person-map`,'get')).then(r=>r.data,()=>fallback)
-                    : fallback;
+                    : center;
                 const [,defaults] = await Promise.all([import(library),config]);
                 if (disposed) return;
                 const position = selected();
                 map = create(canvas,position || [defaults.latitude,defaults.longitude],position ? 14 : defaults.zoom);
                 place(position);
                 if (fields) {
-                    map.on('click', e => { cancelLocate(); const p=e.latlng.wrap(); place([p.lat,p.lng],true); });
+                    map.on('click', e => { cancelLocate(); const p=e.latlng.wrap(); place([p.lat,p.lng],'manual'); });
                     map.on('resize', () => {
                         const position = marker?.getLatLng();
                         if (position && canvas.clientWidth && !map.getBounds().contains(position)) map.panTo(position,{animate:false});
@@ -116,9 +201,9 @@
             } catch { help.textContent = 'No fue posible cargar el mapa.'; }
             finally { loading = false; }
         }
-        if (fields) {
+        if (accordion) {
             details.ontoggle = load;
-            details.open = true;
+            details.open = Boolean(fields);
         } else load();
         return () => {
             disposed = true; cancelLocate(); map?.remove(); details.remove();
@@ -140,7 +225,8 @@
         if (location && !position) controls.append(node('p','Ubicación registrada anteriormente: '+location,'ux-full ux-help'));
         return mount(parent,{fields,controls,id,markerTitle:'Ubicación de la casilla'});
     }
-    window.SicratPersonMap = {ready:()=>import(library), create, mount, mountBooth, icon, coordinates};
+    window.SicratMaps = {ready:()=>import(library), create, choropleth, publishedCoverage, mount, mountBooth, icon, coordinates, locate};
+    window.SicratPersonMap = window.SicratMaps;
 
     document.addEventListener('DOMContentLoaded', () => {
         const dialog = document.getElementById('person-map-settings');

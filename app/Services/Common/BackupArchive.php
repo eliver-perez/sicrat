@@ -37,11 +37,27 @@ class BackupArchive
 		finally { fclose($stream); }
 		return ['hash'=>hash_final($hash),'size'=>$size];
 	}
+	// MySQL cambia el orden de los objetos al guardar JSON. Los arreglos y los tipos mantienen su significado.
+	private function canonicalManifest(mixed $value): mixed
+	{
+		if (is_object($value)) {
+			$properties = get_object_vars($value);
+			ksort($properties,SORT_STRING);
+			return (object) array_map($this->canonicalManifest(...),$properties);
+		}
+		return is_array($value) ? array_map($this->canonicalManifest(...),$value) : $value;
+	}
+
 	public function verify(string $path,array $manifest): void
 	{
 		$zip=new \ZipArchive(); if ($zip->open($path,\ZipArchive::RDONLY)!==true) throw new ServiceFailure('Respaldo ZIP inválido.',false);
 		try {
-			$encoded=$zip->getFromName('manifest.json'); if (!is_string($encoded) || $encoded!==Values::json($manifest)) throw new ServiceFailure('Manifiesto inválido o alterado.',false);
+			$encoded = $zip->getFromName('manifest.json');
+			$embedded = is_string($encoded) ? json_decode($encoded) : null;
+			$expectedManifest = json_decode(Values::json($manifest),false,512,JSON_THROW_ON_ERROR);
+			if (!$embedded instanceof \stdClass || Values::json($this->canonicalManifest($embedded))!==Values::json($this->canonicalManifest($expectedManifest))) {
+				throw new ServiceFailure('Manifiesto inválido o alterado.',false);
+			}
 			$expected=['manifest.json'=>true];
 			foreach ($manifest['files'] as $relative=>$metadata) $this->files->path($relative);
 			foreach ($manifest['deleted'] as $relative) $this->files->path($relative);
@@ -55,7 +71,11 @@ class BackupArchive
 				if ($actual['size']!==$manifest['database']['size'] || !hash_equals($manifest['database']['hash'],$actual['hash'])) throw new ServiceFailure('Hash del respaldo de BD incorrecto.',false);
 			}
 			if ($zip->numFiles!==count($expected)) throw new ServiceFailure('Entradas ajenas al manifiesto.',false);
-			for ($index=0;$index<$zip->numFiles;$index++) { $entry=$zip->getNameIndex($index); if (!isset($expected[$entry])) throw new ServiceFailure('Entrada ZIP no autorizada.',false); }
+		for ($index=0;$index<$zip->numFiles;$index++) {
+			$entry=$zip->getNameIndex($index);
+			if (!isset($expected[$entry])) throw new ServiceFailure('Entrada ZIP no autorizada o duplicada.',false);
+			unset($expected[$entry]);
+		}
 		} finally { $zip->close(); }
 	}
 	public function extract(string $path,array $manifest,PrivateStorage $target,?string $dumpTarget = null): void

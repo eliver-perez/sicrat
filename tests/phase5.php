@@ -54,7 +54,7 @@ phase5Api('encuestas/'.$phase5Survey,'PUT',['questions'=>$questions], 'admin',40
 phase5Api('encuestas/'.$phase5Survey.'/responses/'.$response,'PUT',['answers'=>[...$answers,'texto'=>'Dato corregido'],'reason'=>'Corrección justificada']);
 verify(phase5Api('encuestas/'.$phase5Survey.'/responses/'.$response)['revision']==2,'Corrección preserva revisión e historial.');
 $newVersion=phase5Api('encuestas/'.$phase5Survey.'/version','POST',[])['uuid']; verify(phase5Api('encuestas/'.$newVersion)['numero_version']==2,'Nueva versión conserva la anterior.');
-$results=phase5Api('encuestas/'.$phase5Survey.'/results'); verify($results['responses']===1 && $results['questions'][1]['values'][0]['percent']==100,'Resultados operativos agregados.');
+$results=phase5Api('encuestas/'.$phase5Survey.'/results'); verify($results['responses']===0 && !$results['released'],'Una sola respuesta queda reservada en resultados.');
 $manualGoal=phase5Api('metas','POST',['title'=>'Meta manual','origin'=>'manual','mode'=>'general','quantity'=>100,'start'=>date('Y-m-d'),'end'=>date('Y-m-d',strtotime('+1 month')),'indicator'=>'Gestiones'])['uuid'];
 $childGoal=phase5Api('metas','POST',['title'=>'Distribución Ana','origin'=>'manual','mode'=>'individual','responsible'=>$phase5People[0],'quantity'=>50,'start'=>date('Y-m-d'),'end'=>date('Y-m-d',strtotime('+1 month')),'indicator'=>'Gestiones','parent'=>$manualGoal])['uuid'];
 phase5Api('metas/'.$childGoal.'/progress','POST',['progress'=>12,'reason'=>'Conteo manual verificado']);
@@ -62,6 +62,7 @@ verify(phase5Api('metas/'.$manualGoal)['progress']===12,'Meta padre suma distrib
 phase5Api('metas/'.$manualGoal.'/progress','POST',['progress'=>12,'reason'=>'Duplicado'],'admin',422);
 $automaticGoal=phase5Api('metas','POST',['title'=>'Interacciones del periodo','origin'=>'automatica','mode'=>'general','quantity'=>10,'start'=>date('Y-m-d'),'end'=>date('Y-m-d',strtotime('+1 month')),'indicator'=>'interacciones_realizadas'])['uuid'];
 verify(phase5Api('metas/'.$automaticGoal)['progress']===3,'Meta automática cuenta interacciones reales una vez.');
+verify(array_column(phase5Api('metas?search=Interacciones')['rows'],'progress','uuid')[$automaticGoal]===3,'La lista y el detalle calculan el mismo avance automático.');
 phase5Api('metas/'.$automaticGoal.'/progress','POST',['progress'=>9,'reason'=>'No autorizado'],'admin',422);
 phase5Api('event-types','POST',['name'=>'Brigada de preparación']);
 $eventType=phase5Api('event-types')['rows'][0]['uuid'];
@@ -87,6 +88,23 @@ verify(phase5Api('incidencias/'.$incident)['estado']==='correccion','Rechazo dev
 phase5Api('transporte/'.$phase5People[0],'PUT',['need'=>'requiere','coordinator'=>$phase5People[1],'provider'=>$phase5People[4],'notes'=>'Coordinación voluntaria']);
 verify(phase5Api('transporte/'.$phase5People[0])['confirmado_en']===null,'Coordinación no confirma traslado.');
 phase5Api('transporte/'.$phase5People[0].'/confirm','POST',['confirmed'=>1,'notes'=>'Confirmación voluntaria']);
+$timedTransport=phase5Api('transporte/'.$phase5People[0]);
+verify(str_ends_with($timedTransport['fecha_utc'] ?? '','Z') && str_ends_with($timedTransport['confirmado_utc'] ?? '','Z')
+	&& $timedTransport['fecha_utc']<=$timedTransport['confirmado_utc'],'Coordinación y confirmación de transporte tienen instantes explícitos.');
+$effectiveTransport = '2024-02-29 23:45:00';
+phase5Api('transporte/'.$phase5People[0].'/confirm','POST',['confirmed'=>1,'date'=>$effectiveTransport,'notes'=>'Registro posterior al traslado']);
+$transportDetail = phase5Api('transporte/'.$phase5People[0]);
+$transportList = array_column(phase5Api('transporte')['rows'],null,'uuid')[$phase5People[0]];
+$transportHistory = $phase5Repository->one("SELECT fecha_utc FROM operaciones_historial
+	WHERE entidad='transporte' AND registro=? AND accion='confirmar_traslado' ORDER BY id DESC LIMIT 1",[$transportDetail['id']]);
+$transportAudit = $phase5Repository->one("SELECT fecha_utc,datos_nuevos FROM auditoria
+	WHERE entidad='transporte' AND entidad_id=? AND accion='confirmar_traslado' ORDER BY id DESC LIMIT 1",[$transportDetail['id']]);
+verify($transportList['confirmado_utc']===$transportDetail['confirmado_utc']
+	&& $transportDetail['confirmado_en']===$effectiveTransport
+	&& App\Services\Operations\OperationalTime::iso($transportHistory['fecha_utc'])>$transportDetail['confirmado_utc']
+	&& $transportHistory['fecha_utc']===$transportAudit['fecha_utc']
+	&& json_decode($transportAudit['datos_nuevos'],true)['confirmado_utc']===$transportDetail['confirmado_utc'],
+	'Transporte separa el instante efectivo del alta en listado, detalle, historial y auditoría.');
 phase5Api('transporte/'.$phase5People[1],'PUT',['need'=>'propio']);
 $transportSummary=phase5Api('transport-summary'); verify(!str_contains(json_encode($transportSummary),'penalizacion'),'Resumen no utiliza ausencia de confirmación como desempeño.');
 require __DIR__.'/transport-map.php';

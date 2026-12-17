@@ -5,46 +5,53 @@ function InitializeValues(url) {
 	window.SicratPhase3.base=(url || '').replace(/\/$/,''); const app=window.SicratOperations;app.entity=app.node('operations-root').dataset.entity;app.definition=app.handlers[app.entity];app.filters={};
 	window.SicratPhase3.closeButtons();document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('close',()=>dialog.querySelector('[data-operation-message]')?.remove()));
 	if(!app.node('operation-filter'))return;
+    const pageQuery=new URLSearchParams(location.search);
+    const quickCreate=pageQuery.get('new')==='1' && pageQuery.get('return')==='dashboard';
 	window.SicratOperationCreate(app,async (result,entity,editing)=>{
-		await app.list.reset();
-		if (result.uuid) await app.open(result.uuid);
+        if (quickCreate && !editing) {
+            location.assign(window.homeURL+'/');
+            return;
+        }
+		if (app.records) {
+            await app.records.saved(result);
+        } else if (app.workspace) {
+            await app.workspace.saved(result,editing);
+        } else if (app.events) {
+            await app.list.load();
+            if (result.uuid) await app.events.select(result.uuid);
+        } else {
+            await app.list.reset();
+            if (result.uuid) await app.open(result.uuid);
+        }
 		if (entity!=='conversaciones') app.notice(editing ? 'Borrador guardado.' : 'Registro guardado.');
 	});
-	app.editSurvey=async row=> {
-		const target=app.node('operation-create-fields'), form=app.node('operation-create-form');
-		const submit=form.querySelector('[type=submit]');
-		target.replaceChildren();
-		app.createDTO=null;
-		submit.disabled=true;
-		app.node('operation-create-title').textContent='Editar borrador de encuesta';
-		app.node('operation-create-dialog').showModal();
-		app.createDTO=await window.SicratOperationForms.survey(app,target,row);
-		app.editingSurvey=row;
-		submit.disabled=false;
-	};
+
 	if(app.entity!=='conversaciones') app.node('operation-new').addEventListener('click',app.guard(()=>app.create()));
 	app.node('operation-filter').addEventListener('submit',app.guard(async event=>{
 		app.filters=app.values(event.currentTarget);
 		if(app.transport) {
 			app.filters={...app.filters,search:app.filters.search.trim(),...app.transport.filter()};
 			await app.transport.refresh(true);
-		} else await app.list.reset();
+		} else if (app.records) await app.records.search();
+        else if (app.workspace) await app.workspace.search();
+        else await app.list.reset();
 	}));
 	app.node('operation-refresh').addEventListener('click',app.guard(async()=>{
 		if(app.transport) await app.transport.refresh();
-		else await app.list.load();
+		else if (app.records) await app.records.refresh();
+        else if (app.workspace) await app.workspace.refresh();
+        else await app.list.load();
 		if(app.entity==='conversaciones') await app.messagePager?.load();
 	}));
 	app.node('operation-export').addEventListener('click',app.guard(()=>app.exportDialog()));
 	app.node('operation-settings').addEventListener('click',app.guard(async()=> {
 		const target=app.node('operation-settings-content');target.replaceChildren();app.node('operation-settings-title').textContent=app.entity==='eventos' ? 'Tipos de evento' : 'Política de comunicación';
 		if(app.entity==='eventos') {
-			const list=app.text('div');target.append(list);const pager=app.pager(list,'operations/event-types',[['Tipo','nombre']]);await pager.load();
-			app.form(target,'Agregar tipo configurable',form=>app.field(form,'name','Nombre del tipo','text','',true),async data=>{await app.api('operations/event-types','POST',data);await pager.reset();app.notice('Tipo de evento creado.');});
+            return app.events.types();
 		}else if(['peticiones','incidencias'].includes(app.entity)) {
 			app.node('operation-settings-title').textContent='Categorías de '+app.definition.title.toLowerCase();let editing=null;let form;
-			const list=app.text('div');target.append(list);const pager=app.pager(list,'operations/case-categories/'+app.entity,[['Categoría','nombre'],['Estado',row=>Number(row.activo) ? 'Activa' : 'Inactiva']],(cell,row)=>cell.append(app.button('Editar',()=>{editing=row.uuid;form.elements.name.value=row.nombre;form.elements.active.value=String(row.activo);form.elements.name.focus();})));
-			form=app.form(target,'Agregar o editar categoría',fields=>{app.field(fields,'name','Nombre','text','',true).maxLength=100;app.field(fields,'active','Estado','select','1',true,{'1':'Activa','0':'Inactiva'});},async data=>{await app.api('operations/case-categories/'+app.entity+(editing ? '/'+editing : ''),editing ? 'PUT' : 'POST',data);editing=null;form.reset();await pager.reset();app.notice('Categoría guardada correctamente.');});await pager.load();
+			const list=app.text('div');target.append(list);const pager=app.pager(list,'operations/case-categories/'+app.entity,[['Categoría','nombre'],['Estado',row=>Number(row.activo) ? 'Activa' : 'Inactiva'],['Registros','asociados']],(cell,row)=>cell.append(app.button('Editar',()=>{editing=row.uuid;form.elements.name.value=row.nombre;form.elements.active.value=String(row.activo);form.elements.description.value=row.descripcion || '';form.elements.name.focus();})));
+			form=app.form(target,'Agregar o editar categoría',fields=>{app.field(fields,'name','Nombre','text','',true).maxLength=100;app.field(fields,'description','Descripción','textarea').maxLength=500;app.field(fields,'active','Estado','select','1',true,{'1':'Activa','0':'Inactiva'});},async data=>{await app.api('operations/case-categories/'+app.entity+(editing ? '/'+editing : ''),editing ? 'PUT' : 'POST',data);editing=null;form.reset();await pager.reset();app.notice('Categoría guardada correctamente.');});await pager.load();
 		}else {
 			const policy=await app.api('operations/message-policy');app.form(target,'Contacto directo en esta elección',form=>app.field(form,'policy','Política','select',policy.policy,true,{coordinacion:'Línea de coordinación: superiores y equipo propio',equipo:'Equipo o ámbito territorial',todos:'Todas las cuentas autorizadas de la elección'}),async data=>{await app.api('operations/message-policy','PUT',data);app.notice('Política de comunicación guardada.');});
 			if(app.can('notificaciones.administrar') && app.can('mensajes.enviar')) {
@@ -53,6 +60,9 @@ function InitializeValues(url) {
 		}app.node('operation-settings-dialog').showModal();
 	}));
 	async function initialize() {
+		if (app.entity === 'conversaciones') {
+			window.addEventListener('sicrat:csrf-invalid', () => window.SicratMessaging.sessionChanged(app));
+		}
 		app.me=await app.api('auth/me');app.modules=(await app.api('operations/capabilities')).modules;app.node('operation-help').textContent=app.definition.help;
 		const canCreate=app.entity==='conversaciones' ? ['mensajes.enviar','mensajes.crear_grupos','mensajes.crear_grupos_estructura'].some(permission=>app.can(permission)) : !!app.definition.create && app.can(app.definition.permission+'.crear');
 		app.node('operation-new').hidden=!canCreate;window.SicratUI.labeledAction(app.node('operation-new'),app.definition.newLabel || 'Nuevo registro','plus');
@@ -61,7 +71,44 @@ function InitializeValues(url) {
 		const transport=app.entity==='transporte' ? window.SicratTransport : null;
 		const state=app.node('operation-filter').elements.state;
 		app.definition.states.forEach(value=>window.SicratPhase3.option(state,value,transport?.needs[value] || app.label(value)));
+        const contextualStates = {
+            eventos: {upcoming:'Próximos siete días'},
+            tareas: {open:'Pendientes de cierre'},
+            metas: {activa:'Activa'},
+            peticiones: {open:'Abiertas y en trámite'},
+            incidencias: {open:'Abiertas y en trámite'},
+            encuestas: {active:'Publicadas y vigentes'}
+        }[app.entity] || {};
+        for (const [value,label] of Object.entries(contextualStates)) {
+            if (![...state.options].some(option=>option.value===value)) window.SicratPhase3.option(state,value,label);
+        }
+        const linkedState = new URLSearchParams(location.search).get('state');
+        app.linkedFilters = Object.hasOwn(contextualStates,linkedState) ? {state:linkedState} : null;
 		app.node('operation-state-filter').hidden=!app.definition.states.length;
+        if (app.entity==='eventos') {
+            app.events = window.SicratEvents(app);
+            app.list = app.events.list;
+            await app.events.start();
+            if (quickCreate && canCreate) await app.create();
+            return;
+        }
+        if (app.node('records-workspace')) {
+            app.records=window.SicratRecords(app);
+            app.list=app.records.list;
+            app.open=app.records.open;
+            await app.records.start();
+            if (quickCreate && canCreate) await app.create();
+            return;
+        }
+        if (app.node('work-workspace')) {
+            app.workspace = window.SicratWorkWorkspace(app);
+            app.list = app.workspace.list;
+            app.open = app.workspace.open;
+            app.afterSurveySaved = app.workspace.refresh;
+            await app.workspace.start();
+            if (quickCreate && canCreate) await app.create();
+            return;
+        }
 		if(app.entity==='conversaciones') window.SicratMessaging.layout(app);
 		const columns=transport ? transport.columns(app) : [
 			['Registro',row=>row.folio ? row.folio+' · '+row.titulo : row.titulo],
@@ -82,6 +129,7 @@ function InitializeValues(url) {
 			app.transport=transport.init(app);
 			await app.transport.refresh();
 		} else await app.list.load();
+        if (quickCreate && canCreate) await app.create();
 		const params=new URLSearchParams(location.search);
 		if(params.get('record'))await app.open(params.get('record'));
 		if(app.entity==='eventos' && params.get('event')) { const event=await app.api('operations/eventos/'+params.get('event'));if(Number(event.proceso)!==Number(app.me.process_id))app.notice('Selecciona la elección del evento en el encabezado para registrar asistencia.');else{await app.open(params.get('event'));app.notice('QR reconocido. Revisa al participante y registra la asistencia mediante la acción autorizada.');} }

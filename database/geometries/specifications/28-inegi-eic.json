@@ -1,0 +1,149 @@
+{
+  "source": "INEGI",
+  "state": "28",
+  "version": "mg-eic-2025-edicion-2026",
+  "cutoff": "2025-11-14",
+  "downloaded": "2026-12-15",
+  "attribution": "INEGI, Marco Geoestadístico, Encuesta Intercensal 2025, edición 2026",
+  "reference": "https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=794551196649",
+  "originals": {
+    "28_tamaulipas.zip": "https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/marcogeo/794551196649/28_tamaulipas.zip"
+  },
+  "layers": {
+    "estado": {
+      "inputs": [
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "conjunto_de_datos/28ent.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "catalogos/áreas_geoestadísticas_estatales.csv",
+          "encoding": "latin1",
+          "skip": 2,
+          "state_field": "Clave Geoestadística Estatal",
+          "key": "Clave Geoestadística Estatal",
+          "name": "Nombre del Estado"
+        }
+      ],
+      "tolerance": 0.00022
+    },
+    "municipio": {
+      "inputs": [
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "conjunto_de_datos/28mun.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "catalogos/áreas_geoestadísticas_municipales.csv",
+          "encoding": "latin1",
+          "skip": 2,
+          "state_field": "Clave Geoestadística Estatal",
+          "key": [
+            [
+              "Clave Geoestadística Estatal",
+              2
+            ],
+            [
+              "Clave Geoestadística Municipal",
+              3
+            ]
+          ],
+          "name": "Nombre del Municipio"
+        }
+      ]
+    },
+    "localidad": {
+      "inputs": [
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "conjunto_de_datos/28l.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "allow_repair": true
+        },
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "conjunto_de_datos/28lpr.shp",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "name": "NOMGEO",
+          "point_fallback": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "catalogos/localidades_urbanas_y_rurales_amanzanadas.csv",
+          "encoding": "latin1",
+          "skip": 2,
+          "state_field": "Clave Geoestadística Estatal",
+          "key": [
+            [
+              "Clave Geoestadística Estatal",
+              2
+            ],
+            [
+              "Clave Geoestadística Municipal",
+              3
+            ],
+            [
+              "Clave Geoestadística de Localidad",
+              4
+            ]
+          ],
+          "name": "Nombre de Localidad ",
+          "distinct": true,
+          "relations": {
+            "municipio": [
+              [
+                "Clave Geoestadística Estatal",
+                2
+              ],
+              [
+                "Clave Geoestadística Municipal",
+                3
+              ]
+            ]
+          }
+        },
+        {
+          "file": "28_tamaulipas.zip",
+          "member": "conjunto_de_datos/28lpr.dbf",
+          "encoding": "latin1",
+          "key": "CVEGEO",
+          "state_field": "CVE_ENT",
+          "distinct": true,
+          "name": "NOMGEO",
+          "relations": {
+            "municipio": [
+              [
+                "CVE_ENT",
+                2
+              ],
+              [
+                "CVE_MUN",
+                3
+              ]
+            ]
+          }
+        }
+      ],
+      "tolerance": 0
+    }
+  }
+}
