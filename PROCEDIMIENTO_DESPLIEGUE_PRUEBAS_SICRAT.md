@@ -9,8 +9,33 @@ Aplicar sólo después de aprobar el cierre local de Etapa 7B y obtener la autor
 3. Preparar el release en un directorio separado. Instalar con `composer install --no-dev --prefer-dist --optimize-autoloader` a partir de `composer.lock`. Ejecutar `composer check-platform-reqs --no-dev` con el intérprete PHP 8.3. Verificar PDO MySQL, Sodium, GD con WebP, EXIF, ZIP, cURL, DOM, XMLReader y mbstring, y los clientes de MySQL para respaldo. Verificar HEIC por separado si ese formato se habilita.
 4. Configurar `APP_URL`, `APP_ENV`, `APP_DEBUG=false`, `APP_TIMEZONE`, la conexión MySQL, los directorios privados y el indicador `SICRAT_MAINTENANCE_FILE`. Conservar el valor de las claves requeridas para leer el material cifrado y las copias existentes. Guardar las claves de aplicación, proveedores, cifrado de respaldos y DB en el mecanismo privado de administración de secretos, con acceso de recuperación probado. Verificar propietario y grupos del pool, CLI y workers. El release y las copias son de acceso restringido. Sólo PHP y trabajos autorizados requieren escritura en almacenamiento, temporales y respaldos. Mantener los paquetes de cartografía y el directorio de sesiones fuera del webroot.
 5. Activar mantenimiento en el enrutamiento público y mediante el archivo configurado. Pausar el scheduler y esperar el fin de los workers en ejecución. Registrar trabajos pendientes y su estado. Generar un respaldo completo con los mecanismos de Servicios. Conservar también el release anterior, configuración de infraestructura y los paquetes originales identificados en su manifiesto. Exportar su inventario y SHA-256 a un destino separado y verificar una restauración en otra base del mismo motor. Registrar el ID del respaldo, su hash, el motor y las comprobaciones antes de iniciar DDL.
-6. Comprobar que la base configurada es la de pruebas. Ejecutar `php database/preflight.php` con el entorno del release y conservar su salida. Para instalación limpia se importa una vez `database/database.sql` sobre una base vacía, se aplican las migraciones y se configura la cuenta administrativa mientras el acceso sigue restringido. Una actualización parte del esquema de la instancia existente. Ejecutar `php database/migrate.php`, verificar huellas y repetir para confirmar que queda sin pendientes. Comparar recuentos, IDs y relaciones representativos, en particular movimientos, saldos, archivos y versiones territoriales.
+6. Comprobar que la base configurada es la de pruebas. Seguir el flujo de instalación limpia o actualización de la sección siguiente. Comparar recuentos, IDs y relaciones representativos, en particular movimientos, saldos, archivos y versiones territoriales.
 7. Mantener la zona de sesión SQL anterior. Revisar los trabajos pendientes y vencimientos heredados antes de liberar los workers. Las migraciones 027–045 incorporan referencias UTC anulables, índices y anclajes de zona para nuevas programaciones de Eventos, Tareas y Encuestas. Reanudar web, workers y scheduler desde la misma compilación tras verificar sus huellas y completar las migraciones. [Política temporal](POLITICA_TEMPORAL_SICRAT.md)
+
+## Cuenta de superadministración inicial
+
+### Instalación limpia
+
+1. Importar `database/database.sql` una vez en la base vacía con el cliente del motor. Ejecutar `php database/preflight.php` y comprobar que el contador `usuarios` es cero.
+2. Ejecutar `php database/migrate.php` con la configuración del release. Repetirlo para confirmar que quedan cero migraciones pendientes y ejecutar de nuevo el preflight. Confirmar que `usuarios` sigue en cero. El SQL base crea el catálogo de roles y permisos para SICRAT.
+3. Mantener restringido el acceso web y ejecutar `php bin/provision-admin.php create` desde una terminal interactiva y privada con Bash y `stty` disponibles. Confirmar el destino impreso, introducir usuario, nombre y correo, y capturar dos veces una contraseña única generada en el gestor de secretos. La CLI oculta la captura y admite hasta 72 bytes, con un mínimo de 16 al descontar los espacios de los extremos. Usar una terminal sin grabación de entrada y guardar la contraseña sólo en el gestor autorizado. Registrar el UUID devuelto y la ventana de aprovisionamiento.
+4. Abrir acceso por el canal restringido y comprobar en HTTPS que la cuenta inicia sesión y puede acceder a una operación de administración global. Conservar ese resultado con el preflight. La CLI de alta inicial requiere que la tabla de cuentas esté vacía.
+
+### Actualización de una instalación existente
+
+1. Partir de la base existente y su respaldo verificado. Ejecutar `php database/preflight.php` y `php database/migrate.php` con la configuración del release. Verificar las huellas de las migraciones y repetir para comprobar que queda al día. Comparar los IDs y UUID de cuentas, roles y asociaciones con la línea base de la ventana.
+2. Si hay indicios de que se instaló la cuenta semilla, confirmar con la persona responsable de la instancia su UUID, rol, titularidad y autorización para la rotación. Usar una consulta de lectura por UUID mediante un cliente autorizado. Comparar con el inventario privado de la instalación y mantener los valores de identidad y credenciales en sus canales autorizados.
+
+   ```sql
+   SELECT HEX(u.uuid) AS uuid_hex, u.id, t.codigo AS rol, u.activo
+   FROM usuarios AS u
+   JOIN usuarios_tipos AS t ON t.id = u.tipo_usuario
+   WHERE u.uuid = UNHEX(REPLACE('UUID_VERIFICADO', '-', ''));
+   ```
+
+3. Cuando corresponda rotarla, mantener el archivo de mantenimiento activo en el entorno que comparten web y CLI. Bloquear el tráfico externo y esperar a que terminen las solicitudes en curso, los workers y el scheduler. Ejecutar `php bin/provision-admin.php rotate UUID_VERIFICADO` desde una terminal privada. Confirmar el destino y el UUID solicitados. Introducir dos veces una nueva contraseña única del gestor autorizado. La sustitución del hash, el cierre de las sesiones anteriores de esa cuenta y el asiento de auditoría se confirman en una sola transacción.
+4. Registrar el UUID de la cuenta, las sesiones revocadas y la referencia de la ventana. Comparar estado, roles, permisos, relaciones e historial con la línea base. Con acceso restringido, comprobar primero que una cookie previa ya no abre la sesión y que la contraseña sustituida es rechazada. Verificar luego el inicio de sesión con la nueva contraseña. El cierre se hace efectivo en el servidor desde la rotación. Una instalación PWA desconectada conserva su concesión local hasta el siguiente contacto con el servidor o su vencimiento, con un máximo vigente de 12 horas.
+5. Si falla una comprobación, mantener restringido el acceso e investigar desde el respaldo verificado. Si se restaura una copia anterior a la rotación, repetir la rotación antes de habilitar el acceso.
 
 ## Cartografía y activos
 

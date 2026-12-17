@@ -7,6 +7,8 @@ function resumeMigrationCheck(bool $condition,string $message): void {global $ch
 function resumeMigrationReject(callable $work): void {try{$work();}catch(RuntimeException $error){resumeMigrationCheck(str_contains($error->getMessage(),'incompatible'),'Conflicto reconocido antes del DDL.');return;}throw new RuntimeException('Se aceptó un conflicto.');}
 try{
  $db->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');$db->exec('USE `'.$name.'`');foreach(explode(';',file_get_contents(dirname(__DIR__).'/database/database.sql')) as $sql)if(trim($sql)!=='')$db->exec($sql);
+ require_once __DIR__ . '/account-fixtures.php';
+ insertTestAdministrator($db);
  $db->exec('CREATE TABLE esquema_migraciones(nombre VARCHAR(190) PRIMARY KEY,checksum CHAR(64),aplicada_en DATETIME)');$runner=new App\Core\Migrations($db);$file=dirname(__DIR__).'/database/migrations/20261014_010_padron_tipos_casilla.php';
  foreach(glob(dirname(__DIR__).'/database/migrations/*.php') as $old)if($old<$file){(require $old)($db,$runner);$db->prepare('INSERT INTO esquema_migraciones VALUES(?,?,NOW())')->execute([basename($old),hash_file('sha256',$old)]);}
  $db->prepare("INSERT INTO organizaciones(uuid,organizacion,f_registro) VALUES(?,'Histórica',NOW())")->execute([random_bytes(16)]);

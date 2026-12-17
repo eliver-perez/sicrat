@@ -8,6 +8,8 @@ $check=static function(bool $condition,string $message)use(&$checks){if(!$condit
 try {
     $db->exec("CREATE DATABASE `$name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");$db->exec("USE `$name`");
     foreach(explode(';',file_get_contents(dirname(__DIR__).'/database/database.sql')) as $sql)if(trim($sql)!=='')$db->exec($sql);
+    require_once __DIR__ . '/account-fixtures.php';
+    insertTestAdministrator($db);
     $db->exec('SET @localidad_miguel_aleman=1');
     $seed=file_get_contents(dirname(__DIR__).'/database/colonias mysql.sql');
     for($i=0;$i<2;$i++)foreach(explode(';',$seed) as $sql)if(preg_match('/INSERT INTO (estados|municipios|localidades|colonias)\s*\(/i',$sql,$match,PREG_OFFSET_CAPTURE))$db->exec(substr($sql,$match[0][1]));

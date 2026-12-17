@@ -94,9 +94,8 @@ try {
     }
     $password = ' legacy secret ';
     $legacyHash = password_hash(trim($password), PASSWORD_BCRYPT, ['cost' => 4]);
-    $statement = $connection->prepare("UPDATE usuarios SET password_hash = :hash, email = 'admin@example.test',
-        nombre = 'Administración', paterno = 'Ficticia', materno = NULL WHERE id = 1");
-    $statement->execute(['hash' => $legacyHash]);
+    require_once __DIR__ . '/account-fixtures.php';
+    insertTestAdministrator($connection, $legacyHash);
     $uuidService = new App\Services\AuthService();
     $organizationIds = [];
     foreach (['Cliente A', 'Cliente B'] as $name) {

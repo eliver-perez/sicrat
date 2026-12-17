@@ -13,6 +13,8 @@ function migrationReject(callable $work, string $message): void { try { $work();
 try {
     $db->exec('CREATE DATABASE `' . $name . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'); $db->exec('USE `' . $name . '`');
     foreach (explode(';',file_get_contents(dirname(__DIR__) . '/database/database.sql')) as $sql) if (trim($sql)!=='') $db->exec($sql);
+    require_once __DIR__ . '/account-fixtures.php';
+    insertTestAdministrator($db);
     $runner = new App\Core\Migrations($db);
     $db->exec('CREATE TABLE esquema_migraciones (nombre VARCHAR(190) PRIMARY KEY,checksum CHAR(64) NOT NULL,aplicada_en DATETIME NOT NULL) ENGINE=InnoDB');
     foreach (glob(dirname(__DIR__) . '/database/migrations/20261011_*.php') as $file) {

@@ -7,6 +7,8 @@ function revisionMigrationCheck(bool $condition,string $message): void {global $
 function revisionMigrationReject(callable $work): void {try{$work();}catch(RuntimeException $error){revisionMigrationCheck(str_contains($error->getMessage(),'incompatible'),'Conflicto diagnosticado antes de DDL.');return;}throw new RuntimeException('Se aceptó un conflicto.');}
 try {
  $db->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');$db->exec('USE `'.$name.'`');foreach(explode(';',file_get_contents(dirname(__DIR__).'/database/database.sql')) as $sql)if(trim($sql)!=='')$db->exec($sql);
+ require_once __DIR__ . '/account-fixtures.php';
+ insertTestAdministrator($db);
  $db->exec('CREATE TABLE esquema_migraciones(nombre VARCHAR(190) PRIMARY KEY,checksum CHAR(64),aplicada_en DATETIME)');$runner=new App\Core\Migrations($db);$file=dirname(__DIR__).'/database/migrations/20261013_009_revision_post_fase7.php';
  foreach(glob(dirname(__DIR__).'/database/migrations/*.php') as $old)if($old<$file){(require $old)($db,$runner);$db->prepare('INSERT INTO esquema_migraciones VALUES(?,?,NOW())')->execute([basename($old),hash_file('sha256',$old)]);}
  $db->prepare("INSERT INTO organizaciones(uuid,organizacion,f_registro) VALUES(?,'Histórica',NOW())")->execute([random_bytes(16)]);foreach([1,2] as $n)$db->prepare("INSERT INTO procesos_electorales(uuid,organizacion,proceso,tipo,caracter,registro,f_registro) VALUES(?,1,?,1,1,1,NOW())")->execute([random_bytes(16),'Histórica '.$n]);

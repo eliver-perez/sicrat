@@ -114,8 +114,6 @@ CREATE TABLE usuarios (
 ALTER TABLE organizaciones ADD CONSTRAINT FK_organizaciones_registro FOREIGN KEY(registro) REFERENCES usuarios(id);
 ALTER TABLE procesos_electorales ADD CONSTRAINT FK_procesoselectorales_registro FOREIGN KEY (registro) REFERENCES usuarios(id);
 
-INSERT INTO usuarios(uuid, usuario, email, nombre, paterno, materno, password_hash, tipo_usuario, activo, f_registro) 
-                VALUES(X'C475E751FD1547DDA8500D566F200F24', 'administrador', 'eliverperez90@gmail.com', 'Eliver', 'Perez', 'Villegas', '$2y$11$0zrw9InCEmkiJAKYKcrBo.Y.MQ6eoy60E8sdO/bcdltHcsaa54W4u', 1, 1, NOW());
 
 CREATE TABLE usuarios_procesos (
     id                              INT AUTO_INCREMENT PRIMARY KEY,
@@ -175,7 +173,6 @@ CREATE TABLE permisos_usuarios (
     CONSTRAINT FK_permisosusuarios_sucursal FOREIGN KEY(organizacion) REFERENCES organizaciones(id)
 );
 
-INSERT INTO permisos_usuarios(permiso, usuario, uuid, valor, f_actualizacion) VALUES('superadmin', 1, X'A8DA1C3FF8EB4F4C9AD57350B8984EE1', 1, NOW());
 
 CREATE TABLE permisos_usuarios_tipo (
     uuid                            BINARY(16) NOT NULL UNIQUE,

@@ -13,6 +13,8 @@ function migration5Reject(callable $work,string $message): void { try{$work();}c
 try {
 	$db->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4');$db->exec('USE `'.$name.'`');
 	foreach(explode(';',file_get_contents(dirname(__DIR__).'/database/database.sql')) as $sql)if(trim($sql)!=='')$db->exec($sql);
+	require_once __DIR__ . '/account-fixtures.php';
+	insertTestAdministrator($db);
 	$db->exec('CREATE TABLE esquema_migraciones (nombre VARCHAR(190) PRIMARY KEY,checksum CHAR(64),aplicada_en DATETIME)');$runner=new App\Core\Migrations($db);
 	foreach(glob(dirname(__DIR__).'/database/migrations/*.php') as $file){if(basename($file)>='20261012_006_operaciones.php')continue;(require $file)($db,$runner);$db->prepare('INSERT INTO esquema_migraciones VALUES (?,?,NOW())')->execute([basename($file),hash_file('sha256',$file)]);}
 	foreach(['Uno','Dos'] as $organization)$db->prepare('INSERT INTO organizaciones (uuid,organizacion,f_registro) VALUES (?,?,NOW())')->execute([random_bytes(16),$organization]);

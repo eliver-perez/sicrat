@@ -10,6 +10,8 @@ function migration6Reject(callable $work,string $description): void {try{$work()
 try {
 	$db->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'); $db->exec('USE `'.$name.'`');
 	foreach(explode(';',file_get_contents(dirname(__DIR__).'/database/database.sql')) as $sql)if(trim($sql)!=='')$db->exec($sql);
+	require_once __DIR__ . '/account-fixtures.php';
+	insertTestAdministrator($db);
 	$db->exec('CREATE TABLE esquema_migraciones (nombre VARCHAR(190) PRIMARY KEY,checksum CHAR(64),aplicada_en DATETIME)');$runner=new App\Core\Migrations($db);$file=dirname(__DIR__).'/database/migrations/20261012_007_finanzas_inventario.php';
 	$runner->run('20261012_006_operaciones.php');
 	foreach(['Histórica A','Histórica B'] as $organization)$db->prepare('INSERT INTO organizaciones (uuid,organizacion,f_registro) VALUES (?,?,NOW())')->execute([random_bytes(16),$organization]);

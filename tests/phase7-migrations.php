@@ -9,6 +9,8 @@ function migration7Reject(callable $work): void {try{$work();throw new LogicExce
 try {
     $db->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');$db->exec('USE `'.$name.'`');
     foreach(explode(';',file_get_contents(dirname(__DIR__).'/database/database.sql')) as $sql)if(trim($sql)!=='')$db->exec($sql);
+    require_once __DIR__ . '/account-fixtures.php';
+    insertTestAdministrator($db);
     $runner=new App\Core\Migrations($db);$file=dirname(__DIR__).'/database/migrations/20261013_008_jornada_resultados.php';
     $db->exec('CREATE TABLE esquema_migraciones(nombre VARCHAR(190) PRIMARY KEY,checksum CHAR(64),aplicada_en DATETIME)');
     foreach(glob(dirname(__DIR__).'/database/migrations/*.php') as $migration)if($migration<$file){(require $migration)($db,$runner);$db->prepare('INSERT INTO esquema_migraciones VALUES(?,?,NOW())')->execute([basename($migration),hash_file('sha256',$migration)]);}

@@ -36,6 +36,10 @@ foreach ([null,22,26] as $from) {
     try {
         $db->exec("USE `$name`");
         $db->exec(file_get_contents($directory.'/database.sql'));
+        if ($from !== null) {
+            require_once __DIR__ . '/account-fixtures.php';
+            insertTestAdministrator($db);
+        }
         $runner = new Migrations($db);
         if ($from === 22) {
             $db->exec('CREATE TABLE esquema_migraciones (nombre VARCHAR(190) PRIMARY KEY, checksum CHAR(64) NOT NULL, aplicada_en DATETIME NOT NULL) ENGINE=InnoDB');
@@ -87,7 +91,9 @@ foreach ([null,22,26] as $from) {
         $verify(count(array_filter($all,static fn(array $row): bool => $row['aplicada_utc']!==null))===count($applied),
             'El libro registra en UTC exclusivamente las migraciones observadas durante la ejecución actual.');
         $verify($runner->run()===[],'Reejecución idempotente y huellas verificadas.');
-        $verify((int)$db->query('SELECT COUNT(*) FROM usuarios WHERE tipo_usuario=1')->fetchColumn()===1,'Instalación conserva el administrador inicial.');
+        $expectedAdministrators = $from === null ? 0 : 1;
+        $verify((int)$db->query('SELECT COUNT(*) FROM usuarios WHERE tipo_usuario=1')->fetchColumn() === $expectedAdministrators,
+            'La instalación limpia inicia sin cuentas y la actualización conserva la cuenta histórica.');
         if ($from !== null) {
             $verify(array_slice($all,0,count($prior))===$prior,'Integridad de las huellas de migraciones previas.');
             $queue = $db->query('SELECT fecha,disponible_en,fecha_utc,disponible_utc FROM trabajos')->fetch(PDO::FETCH_ASSOC);
