@@ -14,6 +14,7 @@
                         <div class="card">
                             <div class="card-header person-list-header">
                                 <h6 class="card-title">Personas</h6>
+                                <button id="persons-return-territory" class="btn" type="button" hidden>Volver al mapa</button>
 
                                 <div class="flex gap-3 items-center person-filters">
                                     <div class="relative">

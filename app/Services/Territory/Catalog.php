@@ -226,11 +226,11 @@ final class Catalog
         return ['type'=>'FeatureCollection','features'=>$features,'truncated'=>count($rows)>$limit,'metadata'=>$this->metadata($release)];
     }
 
-    public function item(array $release, string $type, string $code): array
+    public function item(array $release, string $type, string $code, ?int $personProcess = null): array
     {
         $this->assertType($release,$type);
         if (!self::validCode($code)) throw new InvalidArgumentException('Clave oficial inválida.');
-        $area = $this->db->one('SELECT id,clave code,nombre name FROM geo_territorial_areas WHERE version=? AND tipo=? AND clave=?',
+        $area = $this->db->one('SELECT id,clave code,nombre name,seccion FROM geo_territorial_areas WHERE version=? AND tipo=? AND clave=?',
             [$release['id'],$type,$code]) ?? throw new HttpError('Área territorial no disponible.',404);
         $relations = $this->db->rows('SELECT r.tipo_destino type,r.clave_destino code,d.nombre name,r.evidencia evidence
             FROM geo_territorial_relaciones r LEFT JOIN geo_territorial_areas d ON d.id=r.destino WHERE r.origen=? ORDER BY r.tipo_destino',[$area['id']]);
@@ -239,8 +239,14 @@ final class Catalog
             LEFT JOIN geo_territorial_areas a ON a.id=e.destino WHERE e.origen=? ORDER BY v.fuente,v.version,e.clave_destino',[$area['id']]);
         $sections = $this->db->one("SELECT COUNT(*) total FROM geo_territorial_relaciones r
             JOIN geo_territorial_areas a ON a.id=r.origen AND a.tipo='seccion' WHERE r.destino=?",[$area['id']]);
-        return ['code'=>$area['code'],'name'=>$area['name'],'type'=>$type,'relations'=>$relations,'equivalences'=>$equivalences,
+        $item = ['code'=>$area['code'],'name'=>$area['name'],'type'=>$type,'relations'=>$relations,'equivalences'=>$equivalences,
             'sections'=>(int)$sections['total'] ?: null,'metadata'=>$this->metadata($release)];
+        if ($type==='seccion' && $area['seccion']!==null && $personProcess!==null) {
+            $section = $this->db->one('SELECT se.uuid FROM secciones_electorales se JOIN secciones_procesos sp ON sp.seccion=se.id
+                WHERE se.id=? AND se.seccion=? AND sp.proceso=? AND sp.activo=1',[$area['seccion'],(int)$code,$personProcess]);
+            if ($section) $item['personsSection'] = Values::uuidText($section['uuid']);
+        }
+        return $item;
     }
 
     public function link(int $release): void

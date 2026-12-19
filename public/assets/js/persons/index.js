@@ -32,6 +32,12 @@ function InitializeValues(home) {
 	GetGenders();
 	$('#btn-filter-search').on('click', () => { personsPagination.reset(); GetPersons(true); });
 	window.SicratPersonsOverview.init();
+	const returnToTerritory = document.getElementById('persons-return-territory');
+	if (new URLSearchParams(location.search).get('return')==='territory' && history.length>1 &&
+		document.referrer && new URL(document.referrer).origin===location.origin) {
+		returnToTerritory.hidden=false;
+		returnToTerritory.onclick=()=>history.back();
+	}
 	InitializePersonIdentity(() => GetPersons(true));
 	InitializePersonImport();
     if (personFromDashboard() && personCan('create')) NewPerson();
@@ -204,7 +210,12 @@ function GetSections() {
 						text: v.section
 					}));
 				});
-				$('#select-filter-section').val('N/A');
+				const requestedSection = new URLSearchParams(location.search).get('section');
+				const availableSection = response.data.sections.find(row=>row.id===requestedSection);
+				if (requestedSection && !availableSection) {
+					$('#select-filter-section').prepend(new Option('Sección no disponible','',true,true));
+				}
+				$('#select-filter-section').val(requestedSection ? (availableSection?.id ?? '') : 'N/A');
 				$('#select-persons-section').val('');
 				$('#select-filter-section').trigger('change');
 				$('#select-persons-section').trigger('change');
@@ -221,7 +232,16 @@ function GetSections() {
 	}, 'sections');
 }
 
+function territorySectionFilter(section) {
+	const query = new URLSearchParams(location.search);
+	return query.get('from')==='territory' && query.get('section')===section ? {territory:'1'} : {};
+}
+
 function GetPersons(force = false) {
+	if (!$('#select-filter-section').val()) {
+		$('#table-persons tbody').html('<tr><td colspan="9" class="p-4">La sección seleccionada no está disponible en este contexto.</td></tr>');
+		return;
+	}
 	if (window.SicratPersonsOverview?.active) { window.SicratPersonsOverview.refresh(); return; }
 	if(!searching && (force === true || lastSearchText != $('#field-filter-search').val() || lastSearchSection != $('#select-filter-section').val())) {
 		searching = true;
@@ -234,7 +254,8 @@ function GetPersons(force = false) {
 			data: {
 				...personsPagination.params(),
 				search: $('#field-filter-search').val(),
-				section: $('#select-filter-section').val()
+				section: lastSearchSection,
+				...territorySectionFilter(lastSearchSection)
 			},
 			dataType: "json",
 			success: function(response) {

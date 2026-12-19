@@ -70,6 +70,7 @@ class PersonsController extends Controller
 
             $persons = $service->getAll([
                 'section'                       => $section,
+                'territory'                     => $request->query('territory') === '1',
                 'search'                        => $search,
                 'limit'                         => $limit + 1,
                 'offset'                        => $offset,

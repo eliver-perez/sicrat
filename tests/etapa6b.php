@@ -85,6 +85,14 @@ foreach (['19','28','01'] as $state) {
 }
 $electoralPath = $downloads.'/package-19-ine';
 if (is_dir($electoralPath)) {
+    $territoryDb->execute("INSERT INTO estados(estado) VALUES ('Nuevo León')");
+    $nl = (int)$connection->lastInsertId();
+    $territoryDb->execute("INSERT INTO municipios(estado,clave,municipio) VALUES (?,'019','San Pedro Garza García')",[$nl]);
+    $municipality = (int)$connection->lastInsertId();
+    $historicalSectionUuid = App\Services\Common\Values::uuid();
+    $territoryDb->execute('INSERT INTO secciones_electorales(uuid,estado,municipio,seccion,distrito_local,distrito_federal,registro,f_registro)
+        VALUES (?,?,?,356,18,1,1,NOW())',[App\Services\Common\Values::binary($historicalSectionUuid),$nl,$municipality]);
+    $sectionId = (int)$connection->lastInsertId();
     $historical = new App\Services\Territory\Package($electoralPath);
     $summary = $historical->validate($territoryDb,true);
     $historicalName = 'ieepcnl-pe-2023-2024';
@@ -96,6 +104,10 @@ if (is_dir($electoralPath)) {
     }
     $territory->activate('19','INE',$historicalName,true);
     $release = $territory->release('19','INE',$historicalName);
+    $nlCatalog = array_column(request('admin','GET',$public)['json']['data']['states'],null,'code')['19'];
+    $electoralRelease = array_column($nlCatalog['versions'],null,'version')[$historicalName];
+    verify($electoralRelease['status']==='histórica' && $electoralRelease['layers']['seccion']['count']===2912,
+        'Etapa 6B: la edición histórica publicada anuncia sus 2,912 secciones.');
     foreach ($summary['layers'] as $type=>$totals) {
         verify(count($territory->areas($release,$type))===$totals['expected'],'Etapa 6B: valida catálogo electoral histórico '.$type);
         $bbox = $type==='seccion' ? '&bbox=-100.4,25.6,-100.2,25.8' : '';
@@ -110,6 +122,29 @@ if (is_dir($electoralPath)) {
     $relationships = array_column($selectedSection['relations'],'code','type');
     verify($relationships['distrito_federal']==='01' && $relationships['distrito_local']==='18' && $relationships['municipio_electoral']==='019',
         'Etapa 6B: sección 0356 conserva los vínculos oficiales de su corte.');
+    $infoUrl = $public.'/layer?state=19&source=INE&version='.$historicalName.'&type=seccion&mode=info&code=0356';
+    $sectionFilter = '/api/persons?territory=1&section='.$historicalSectionUuid;
+    verify(!isset(request('admin','GET',$infoUrl)['json']['data']['personsSection']),
+        'Etapa 6B: una sección fuera de la elección no ofrece la consulta.');
+    $territoryDb->execute('INSERT INTO secciones_procesos(proceso,seccion,activo,registrado_por,fecha) VALUES (?,?,1,1,NOW())',[$dashboardProcess,$sectionId]);
+    $territoryDb->execute('UPDATE personas SET seccion=? WHERE id IN (?,?,?)',[$sectionId,$personA,$personC,1]);
+    $territoryDb->execute('UPDATE personas SET seccion=? WHERE organizacion=2',[$sectionId]);
+    verify(request('admin','GET',$infoUrl)['json']['data']['personsSection']===$historicalSectionUuid,
+        'Etapa 6B: la ficha entrega el UUID verificado de la sección de la elección.');
+    $listed = request('admin','GET',$sectionFilter)['json']['data']['persons'];
+    verify(count($listed)===2 && array_diff(array_column($listed,'id'),[$dashboardPeople['a'],$dashboardPeople['c']])===[],
+        'Etapa 6B: el listado territorial filtra por sección, organización y participación activa.');
+    verify(!isset(request('c','GET',$infoUrl)['json']['data']['personsSection']) && request('c','GET',$sectionFilter)['status']===403,
+        'Etapa 6B: el usuario sin permiso conserva la ficha territorial y no puede consultar Personas.');
+    $setRead = "UPDATE permisos_usuarios SET valor=? WHERE usuario=? AND proceso=? AND permiso='personas.ver'";
+    $territoryDb->execute($setRead,[1,$dashboardIds['c'],$dashboardProcess]);
+    try {
+        $scoped = request('c','GET',$sectionFilter);
+        verify($scoped['status']===200 && array_column($scoped['json']['data']['persons'],'id')===[$dashboardPeople['c']],
+            'Etapa 6B: el listado territorial conserva el alcance propio.');
+    } finally {
+        $territoryDb->execute($setRead,[0,$dashboardIds['c'],$dashboardProcess]);
+    }
 }
 verify($before===$territoryDb->rows('SELECT * FROM geo_municipios_vinculos ORDER BY version,clave'),
     'Etapa 6B: activación e importación conservan todos los vínculos heredados.');

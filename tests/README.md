@@ -219,7 +219,7 @@ php tests/integration.php --etapa6 --etapa6b
 php tests/integration.php --etapa6 --etapa6b --etapa6b-browser
 ```
 
-Se verifican importación transaccional, activación diferenciada, vínculos históricos, fuentes, relaciones, precisión, ETag y compresión. Chrome usa datos ficticios y mide la interfaz en cinco anchos y ambos temas. Los archivos `6b-*.png`, `etapa6b-api.json` y `etapa6b-browser.json` quedan en el directorio privado que imprime el ejecutor.
+Se verifican importación transaccional, activación diferenciada, vínculos históricos, fuentes, relaciones, precisión, ETag y compresión. Chrome comprueba la selección sobre el mapa base, la consulta de Personas y el regreso con la selección y el zoom guardados. La prueba usa datos ficticios en cinco anchos y ambos temas. Usa teselas de prueba por defecto. Define `SICRAT_TERRITORY_LIVE_TILES=1` para consultar OpenStreetMap durante la prueba. Los archivos `6b-*.png`, `etapa6b-api.json` y `etapa6b-browser.json` quedan en el directorio privado que imprime el ejecutor.
 
 ## Etapa 7 · Consolidación
 

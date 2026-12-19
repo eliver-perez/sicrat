@@ -352,8 +352,8 @@ window.SicratStatistics = (() => {
             finally {submit.disabled=false;}
         };
         window.addEventListener('sicrat:theme',()=>{for(const chart of rendered)chart.updateOptions(chartTheme(),false,false);});
-        window.addEventListener('pagehide',()=>{request?.abort();dispose();});
-        activate('overview');
+        window.addEventListener('pagehide',event=>{if (!event.persisted) {request?.abort();dispose();}});
+        activate(history.state?.territory && metadata.sections.some(part=>part.id==='territory') ? 'territory' : 'overview');
     }
     return {start:()=>init().catch(error=>flash(error.message))};
 })();

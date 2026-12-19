@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Auth\Authorization;
 use App\Core\{Auth,Controller,Database,HttpError,Request,Response};
 use App\Repositories\CommonRepository;
 use App\Services\Common\Access;
@@ -49,7 +50,7 @@ final class TerritoryController extends Controller
         }
         $result = match ($mode) {
             'list'=>['areas'=>$this->catalog->areas($release,$type)],
-            'info'=>$this->catalog->item($release,$type,$code ?? ''),
+            'info'=>$this->catalog->item($release,$type,$code ?? '',Authorization::canAny(['personas.ver']) ? Auth::processId() : null),
             'view','detail'=>$this->catalog->shapes($release,$type,$bbox,$code,$mode==='detail'),
             default=>throw new InvalidArgumentException('Modo territorial inválido.'),
         };

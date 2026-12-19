@@ -43,6 +43,7 @@ class PersonsService extends Service
             $persons_data = $this->personsRepository->getAll([
                 'search'                        => $search,
                 'section'                       => $sectionId,
+                'territory'                     => $data['territory'] ?? false,
                 'limit'                         => $limit,
                 'offset'                        => $offset
             ]);

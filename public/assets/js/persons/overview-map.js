@@ -20,6 +20,7 @@ window.SicratPersonsOverview = (() => {
                 if(showMap) overview.open();
                 else { overview.close(); GetPersons(true); }
             });
+            if (history.state?.territory) el('persons-map-toggle').click();
             el('field-filter-search').addEventListener('input',()=>overview.refresh());
             el('person-detail').addEventListener('close',()=>overview.resume());
         }

@@ -3,7 +3,7 @@ const structureState = {id: null, member: null, offset: 0, members: [], election
 function InitializeValues(url) {
     homeURL = url; const ui = window.SicratPhase3; ui.base = url; ui.closeButtons();
     const query = new URLSearchParams(location.search);
-    structureState.id = query.get('structure');
+    structureState.id = history.state?.territory?.structure ?? query.get('structure');
     const element = id => document.getElementById(id);
     const action = (id, work) => element(id).addEventListener('click', event => ui.run(work,event.currentTarget));
     const submit = (id, work) => element(id).addEventListener('submit', event => { event.preventDefault();const values=new FormData(event.target); ui.run(() => work(values),event.currentTarget); });
@@ -95,6 +95,7 @@ function InitializeValues(url) {
         element('structure-clone').hidden = element('structure-create').hidden; element('structure-associate').hidden = element('structure-create').hidden;
         element('structure-add').hidden = !ui.allowed(structureState.me,'estructura.formar');
         await loadStructures();
+        if (history.state?.territory) structureMap?.launch.click();
         if (query.get('member') && structureState.id === query.get('structure')) await openMember(query.get('member'));
         if (query.get('person') && structureState.id && ui.allowed(structureState.me,'estructura.formar')) await addDialog(query.get('person'));
     }

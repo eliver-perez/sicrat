@@ -8,9 +8,13 @@ use App\Services\Operations\OperationalTime;
 
 use PDO;
 use App\Auth\Authorization;
+use App\Core\Auth;
 
 class PersonsRepository
 {
+    private const ACTIVE_IN_PROCESS = '(EXISTS (SELECT 1 FROM personas_procesos pp WHERE pp.persona=p.id AND pp.proceso=? AND pp.activo=1)
+        OR EXISTS (SELECT 1 FROM estructura_integrantes_procesos ep WHERE ep.persona=p.id AND ep.proceso=? AND ep.activo=1))';
+
     public function __construct(private PDO $db) {
     }
 
@@ -44,6 +48,13 @@ class PersonsRepository
 
         $params = [];
         $sql .= $this->filters($data, $params);
+        if (!empty($data['territory'])) {
+            $process = Auth::processId();
+            if ($process===null || $data['section']===null) return [];
+            $sql .= ' AND EXISTS (SELECT 1 FROM secciones_procesos sp JOIN procesos_electorales pe ON pe.id=sp.proceso
+                WHERE sp.seccion=se.id AND sp.proceso=? AND sp.activo=1 AND pe.organizacion=p.organizacion) AND '.self::ACTIVE_IN_PROCESS;
+            array_push($params,$process,$process,$process);
+        }
         $stmt = $this->db->prepare($sql . ' ORDER BY p.paterno,p.nombre,p.id LIMIT ' . (int)$data['limit'] . ' OFFSET ' . (int)$data['offset']);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -51,7 +62,7 @@ class PersonsRepository
 
     private function filters(array $data, array &$params, bool $nameOnly = false): string
     {
-        [$condition, $params] = (new ScopeRepository($this->db))->predicate('personas.ver', \App\Core\Auth::processId());
+        [$condition, $params] = (new ScopeRepository($this->db))->predicate('personas.ver', Auth::processId());
         $sql = " AND ($condition)";
         $organization = Authorization::scopeOrganizationId();
         if ($organization !== null) {
@@ -110,8 +121,7 @@ class PersonsRepository
             $from .= ' AND ' . $structure['where'];
             $params = [$structure['params'][0],...$area,...array_slice($structure['params'],1),...$params];
         } else {
-            $from .= ' AND (EXISTS (SELECT 1 FROM personas_procesos pp WHERE pp.persona=p.id AND pp.proceso=? AND pp.activo=1)
-                OR EXISTS (SELECT 1 FROM estructura_integrantes_procesos ep WHERE ep.persona=p.id AND ep.proceso=? AND ep.activo=1))';
+            $from .= ' AND '.self::ACTIVE_IN_PROCESS;
             $params = [...$area,$process,$process,...$params];
         }
         $from .= $filters;

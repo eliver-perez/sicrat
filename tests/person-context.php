@@ -42,8 +42,12 @@ verify(count($page['candidates'])===1 && $page['pagination']['has_more'],'Raíce
 $next=phase3Ok('/api/structures/'.$contextStructure.'/assignment-options?parent=roots&limit=1&offset='.$page['pagination']['next_offset'],'GET',null,'context');
 verify(count($next['candidates'])===1 && $next['candidates'][0]['id']!==$page['candidates'][0]['id'],'Cursor entrega siguiente candidato sin duplicar');
 $settingsPath='/api/organizations/'.$organizationIds[0].'/person-map';
-phase3Ok($settingsPath,'PUT',['latitude'=>26.39,'longitude'=>-99.03,'zoom'=>13]);
-$settings=phase3Ok($settingsPath,'GET',null,'context');verify($settings===['latitude'=>26.39,'longitude'=>-99.03,'zoom'=>13],'Configuración de mapa por organización');
+$mapView=['latitude'=>26.39,'longitude'=>-99.03,'zoom'=>13];
+$savedMap=phase3Ok($settingsPath,'PUT',$mapView);
+$settings=phase3Ok($settingsPath,'GET',null,'context');
+verify($settings===($mapView+['updated_at_utc'=>$savedMap['updated_at_utc'] ?? null])
+    && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?Z$/D',$settings['updated_at_utc'] ?? '')===1,
+    'Configuración de mapa por organización con fecha UTC persistida');
 phase3Status(403,$settingsPath,'PUT',['latitude'=>0,'longitude'=>0,'zoom'=>1],'context');
 phase3Status(404,'/api/organizations/'.$organizationIds[1].'/person-map','GET',null,'context');
 foreach([['latitude'=>91,'longitude'=>0,'zoom'=>1],['latitude'=>0,'longitude'=>-181,'zoom'=>1],['latitude'=>0,'longitude'=>0,'zoom'=>20],['latitude'=>0,'longitude'=>0,'zoom'=>1.5],['latitude'=>'','longitude'=>0,'zoom'=>1]] as $invalidMap)phase3Status(422,$settingsPath,'PUT',$invalidMap);

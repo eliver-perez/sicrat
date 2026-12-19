@@ -83,7 +83,11 @@ async function main() {
         return;
     }
     if (process.argv.includes('--only-etapa6b')) {
-        checks += await require('./etapa6b-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
+        const on = (method,listener)=>socket.addEventListener('message',event=>{
+            const message=JSON.parse(event.data);
+            if (message.method===method) listener(message.params);
+        });
+        checks += await require('./etapa6b-browser.js')({directory,call,on,evaluate,waitFor,navigate,pause});
         assert.deepEqual(failures,[]);
         console.log(`Etapa 6B: ${checks} comprobaciones Chrome sin excepciones.`);
         return;
