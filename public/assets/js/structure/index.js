@@ -108,6 +108,9 @@ function InitializeValues(url) {
         element('structure-member-pages').hidden = true;
         element('structure-add').disabled=!structureState.id;
         if (structureMap) structureMap.launch.disabled = !structureState.id;
+        for (const id of ['structure-territorial-map-open','structure-territorial-history-open']) {
+            if (element(id)) element(id).disabled = !structureState.id;
+        }
         ['structure-hierarchy','structure-mine','structure-roots','structure-all','structure-previous','structure-next','structure-history','structure-requests'].forEach(id=>element(id).disabled=!structureState.id);
         if (structureState.id) {
             if(structureState.loadedStructure && structureState.loadedStructure!==structureState.id){structureState.parent='mine';structureState.trail=[];structureState.view='hierarchy';structureState.flatSearch='';element('structure-flat-search').value='';}
@@ -226,6 +229,7 @@ function InitializeValues(url) {
     }
     function levelFields(id, member) {
         const container = element(id); container.replaceChildren();
+        structureState.territorialLevelEditors = new Map();
         structureState.elections.forEach(election => {
             const options=member.level_options[election.id];if(!options)return;
             const label=ui.text('label',`Nivel en ${election.name}`),select=document.createElement('select');select.className='form-input';select.dataset.election=election.id;select.required=!!member.active;
@@ -234,9 +238,49 @@ function InitializeValues(url) {
             if(options.some(level=>level.id===member.levels[election.id]))select.value=member.levels[election.id];
             else if(!options.length&&member.active){ui.option(select,'','No hay niveles válidos disponibles');select.options[0].disabled=true;}
             label.append(select);container.append(label);
+            const canEdit = ['estructura.territorio_asignar','estructura.territorio_modificar'].some(permission=>ui.allowed(structureState.me,permission));
+            if (!canEdit || !(options.some(level=>level.territorial?.enabled) ||
+                structureState.levels[election.id]?.some(level=>level.id===member.levels[election.id] && level.territorial?.enabled))) return;
+            const details = document.createElement('details');
+            details.className = 'ux-section';
+            details.append(ui.text('summary',`Resolver responsabilidades territoriales en ${election.name}`));
+            const target = ui.text('div');
+            details.append(target); container.append(details);
+            const rule = () => options.find(level=>level.id===select.value)?.territorial ?? {enabled:false,types:[]};
+            let editor, loading = false;
+            select.addEventListener('change',()=>editor?.setRule(rule()));
+            details.addEventListener('toggle',()=>{
+                if (!details.open || editor || loading) return;
+                loading = true;
+                target.textContent = 'Cargando responsabilidades…';
+                ui.run(async ()=>{
+                    try {
+                        const endpoint = `structures/${structureState.id}/members/${member.id}/territorial`;
+                        const params = new URLSearchParams({election:election.id,mode:'editor'});
+                        const {data} = await ui.request(endpoint + '?' + params);
+                        if (!target.isConnected) return;
+                        editor = new SicratTerritorialAssignment.Assignment(target,{
+                            ...data,structure:structureState.id,election:election.id,
+                            request:path=>ui.request(path),rule:rule(),canWrite:data.can_write
+                        });
+                        structureState.territorialLevelEditors.set(election.id,editor);
+                    } catch (error) {target.textContent = error.message;}
+                    finally {loading = false;}
+                });
+            });
         });
     }
-    function selectedLevels(id) { return Object.fromEntries(Array.from(element(id).querySelectorAll('select')).map(select => [select.dataset.election,select.value || null])); }
+    function selectedLevels(id) {
+        return Object.fromEntries(Array.from(element(id).querySelectorAll('select[data-election]')).map(select=>[select.dataset.election,select.value || null]));
+    }
+    function selectedTerritories() {
+        const result = {};
+        for (const [election,editor] of structureState.territorialLevelEditors) {
+            const change = editor.payload();
+            if (change) result[election] = change;
+        }
+        return result;
+    }
     async function containerDialog(mode) {
         structureState.mode = mode; element('structure-container-form').reset(); element('structure-container-title').textContent = mode === 'clone' ? 'Clonar estructura completa' : mode === 'associate' ? 'Asociar elección' : 'Nueva estructura';
         element('structure-container-form').elements.name.hidden = mode === 'associate'; element('structure-container-form').elements.name.required = mode !== 'associate';
@@ -384,9 +428,9 @@ function InitializeValues(url) {
         ui.message(form.get('responsible') ? 'Persona incorporada a la estructura con el responsable seleccionado.' : 'Persona incorporada como raíz de la estructura, sin responsable directo.');
         if (structureState.members.some(member=>member.id===added.data.id)) await openMember(added.data.id);
     });
-    submit('structure-level-form',async () => { await ui.request(`structures/${structureState.id}/members/${structureState.member.id}/level`,'PUT',{levels:selectedLevels('structure-member-levels')}); element('structure-member-dialog').close(); await loadMembers(); });
+    submit('structure-level-form',async () => { await ui.request(`structures/${structureState.id}/members/${structureState.member.id}/level`,'PUT',{levels:selectedLevels('structure-member-levels'),territories:selectedTerritories()}); element('structure-member-dialog').close(); await loadMembers(); });
     submit('structure-transfer-form',async form => { const result = (await ui.request(`structures/${structureState.id}/members/${structureState.member.id}/transfers`,'POST',Object.fromEntries(form))).data; element('structure-member-dialog').close(); await loadMembers(); ui.message(result.state === 'pendiente' ? 'Solicitud enviada para aprobación.' : 'Transferencia aplicada.'); });
-    submit('structure-state-form',async form => { await ui.request(`structures/${structureState.id}/members/${structureState.member.id}/state`,'PUT',{...Object.fromEntries(form),levels:selectedLevels('structure-member-levels')}); element('structure-member-dialog').close(); await loadMembers(); });
+    submit('structure-state-form',async form => { await ui.request(`structures/${structureState.id}/members/${structureState.member.id}/state`,'PUT',{...Object.fromEntries(form),levels:selectedLevels('structure-member-levels'),territories:form.get('active') === '1' ? selectedTerritories() : {}}); element('structure-member-dialog').close(); await loadMembers(); });
     action('structure-create-account', async () => {
         const response = await ui.request(
             `structures/${structureState.id}/members/${structureState.member.id}`
@@ -463,5 +507,6 @@ function InitializeValues(url) {
             if (selected) await selectPreview(selected, structureState.previewOffset);
         }), 100);
     });
+    window.SicratTerritorialStructure.connect(structureState,loadMembers);
     ui.run(initialize);
 }

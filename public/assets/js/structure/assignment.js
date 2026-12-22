@@ -27,7 +27,7 @@ window.SicratAssignment = class {
         this.back.onclick=()=>ui.run(()=>this.load(this.offsets.pop() || 0));
         this.search.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();event.stopPropagation();if(!event.repeat&&!event.isComposing)this.find.click();}};
     }
-    async open(id) {this.id=id;this.parent='mine';this.offsets=[];this.search.value='';this.candidates.clear();this.select.replaceChildren();this.panel.hidden=true;this.change.setAttribute('aria-expanded','false');await this.load(0,true);}
+    async open(id) {this.id=id;this.territories=new Map();this.parent='mine';this.offsets=[];this.search.value='';this.candidates.clear();this.select.replaceChildren();this.panel.hidden=true;this.change.setAttribute('aria-expanded','false');await this.load(0,true);}
     browse(parent){if(this.busy)return;this.parent=parent;this.search.value='';this.offsets=[];window.SicratPhase3.run(()=>this.load(0));}
     async load(offset=0,initial=false) {
         if(this.busy&&!initial)return;
@@ -72,9 +72,38 @@ window.SicratAssignment = class {
             allowed.forEach(level=>ui.option(select,level.id,level.name));
             const next=allowed.find(level=>!rule||level.order>rule.order) || allowed[0];if(next)select.value=next.id;
             label.append(select);this.levels.append(label);
+            if (allowed.some(level=>level.territorial?.enabled)) {
+                const area = ui.text('fieldset','','ux-full');
+                area.append(ui.text('legend',`Responsabilidad territorial en ${election.name}`));
+                const target = ui.text('div');
+                area.append(target);this.levels.append(area);
+                let editor = this.territories.get(election.id)?.editor;
+                if (editor) area.replaceChild(editor.target,target);
+                const update = () => {
+                    const rule = allowed.find(level=>level.id===select.value)?.territorial;
+                    area.hidden = !rule?.enabled;
+                    if (!rule) return;
+                    if (!election.can_assign_territory) {
+                        area.hidden = !rule.required;
+                        target.textContent = 'El nivel requiere un territorio. La incorporación requiere permiso para asignar responsabilidades.';
+                    } else if (!editor && rule.enabled) {
+                        editor = new SicratTerritorialAssignment.Assignment(target,{request:this.request,structure:this.id,election:election.id,rule});
+                    } else editor?.setRule(rule);
+                    if (editor) this.territories.set(election.id,{editor,area});
+                };
+                select.addEventListener('change',update);
+                update();
+            }
         }
     }
-    values(){if(this.busy)throw new Error('Espera a que termine la consulta de responsables.');if(!this.select.value&&!this.data.can_root)throw new Error('Selecciona un responsable permitido.');return {responsible:this.select.value||null,levels:Object.fromEntries(Array.from(this.levels.querySelectorAll('select')).map(select=>[select.dataset.election,select.value||null]))};}
+    values(){if(this.busy)throw new Error('Espera a que termine la consulta de responsables.');if(!this.select.value&&!this.data.can_root)throw new Error('Selecciona un responsable permitido.');const territories = {};
+        for (const [election,{editor,area}] of this.territories) {
+            if (area.isConnected && !area.hidden) {
+                const values = editor.payload(editor.rule.required);
+                if (values) territories[election] = values;
+            }
+        }
+        return {responsible:this.select.value||null,territories,levels:Object.fromEntries(Array.from(this.levels.querySelectorAll('select')).map(select=>[select.dataset.election,select.value||null]))};}
 };
 window.SicratStructureBreadcrumb = function(target,ancestors,current,navigate) {
     const ui=window.SicratPhase3;target.replaceChildren();target.classList.add('structure-breadcrumb');target.setAttribute('aria-label','Jerarquía de responsables');

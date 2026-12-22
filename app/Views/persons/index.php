@@ -176,6 +176,7 @@
 <script src="<?= escape_html(asset('js/persons/index.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <link rel="stylesheet" href="<?= escape_html(asset('css/structure-assignment.css')); ?>">
+<script src="<?= escape_html(asset('js/structure/territorial-assignment.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/assignment.js')); ?>"></script>
 <?php require __DIR__ . '/detail.php'; ?>
 <?php require_once __DIR__.'/../persons/map-assets.php'; ?>

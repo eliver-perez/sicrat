@@ -9,6 +9,12 @@
     <?php if (\App\Auth\Authorization::canAny(['personas.ver'])): ?>
     <button id="structure-map-open" class="btn ux-secondary-action" type="button" disabled><i data-lucide="map" class="size-4" aria-hidden="true"></i>Mapa de mi estructura</button>
     <?php endif; ?>
+    <?php if (\App\Auth\Authorization::canAny(['estructura.territorio_mapa']) && \App\Auth\Authorization::canAny(['estructura.territorio_ver'])): ?>
+    <button id="structure-territorial-map-open" class="btn ux-secondary-action" type="button" disabled><i data-lucide="map" class="size-4" aria-hidden="true"></i>Mapa territorial</button>
+    <?php endif; ?>
+    <?php if (\App\Auth\Authorization::canAny(['estructura.territorio_historial'])): ?>
+    <button id="structure-territorial-history-open" class="btn" type="button" disabled>Historial territorial</button>
+    <?php endif; ?>
     </div>
     <nav class="ux-tabs" aria-label="Modo de consulta"><button id="structure-hierarchy" class="btn" type="button" aria-pressed="true">Estructura</button><button id="structure-all" class="btn" type="button" aria-pressed="false">Todos los integrantes</button></nav>
     <nav id="structure-breadcrumb" aria-label="Ruta de la estructura" class="structure-breadcrumb"></nav>
@@ -35,6 +41,9 @@
     <details id="structure-quick-person" data-accordion-icon="user-round" class="ux-full"><summary>Registrar una persona nueva</summary><div class="ux-form-grid mt-3"><label>Nombre<input name="new_name" class="form-input" maxlength="80"></label><label>Apellido<input name="new_last_name" class="form-input" maxlength="80"></label><label>Teléfono<input name="new_phone" class="form-input" maxlength="20"></label><div id="structure-duplicates" class="ux-full"></div><label class="ux-full"><input name="confirm_duplicate" type="checkbox"> Confirmo que esta persona aún no se encuentra registrada.</label></div></details>
     <div id="structure-responsible-search" class="ux-full"></div><label>Responsable directo<select name="responsible" class="form-input"></select></label><div id="structure-add-levels" class="ux-full ux-form-grid"></div><p class="ux-full">Participaciones electorales que se registrarán:</p><div id="structure-participations" class="ux-full"></div><button class="btn bg-primary text-white ux-labeled-action"><i data-lucide="plus" aria-hidden="true"></i>Incorporar persona</button><button type="button" data-close class="btn">Cerrar</button></form></dialog>
 <dialog id="structure-member-dialog" class="card p-5 w-full max-w-2xl" aria-labelledby="structure-member-name"><h6 id="structure-member-name" class="mb-3"></h6><p id="structure-member-summary"></p><div id="structure-line" class="ux-section"></div><div id="structure-team" class="ux-section"></div><div id="structure-member-participations"></div>
+    <?php if (\App\Auth\Authorization::canAny(['estructura.territorio_ver','estructura.territorio_asignar','estructura.territorio_modificar'])): ?>
+    <button id="structure-territorial-editor-open" class="btn" type="button">Responsabilidades territoriales</button>
+    <?php endif; ?>
     <button id="structure-coordination-more" class="btn" type="button" hidden>Ver más</button>
     <details id="structure-administration" data-accordion-icon="settings" class="ux-section"><summary>Operaciones administrativas</summary>
     <form id="structure-level-form" class="grid gap-3 mt-4"><div id="structure-member-levels"></div><button class="btn bg-primary text-white ux-labeled-action"><i data-lucide="save" aria-hidden="true"></i>Guardar niveles</button></form>
@@ -147,6 +156,7 @@
     </div>
 </dialog>
 <?php require __DIR__ . '/../persons/detail.php'; ?>
+<?php require __DIR__.'/territorial.php'; ?>
 <?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <script src="<?= escape_html(asset('js/persons/points-map.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/map-branches.js')); ?>"></script>
@@ -155,6 +165,8 @@
 <link rel="stylesheet" href="<?= escape_html(asset('css/structure.css')); ?>">
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <link rel="stylesheet" href="<?= escape_html(asset('css/structure-assignment.css')); ?>">
+<script src="<?= escape_html(asset('js/structure/territorial-assignment.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/assignment.js')); ?>"></script>
+<script src="<?= escape_html(asset('js/structure/territorial.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/index.js')); ?>"></script>
 <script>var currentLink = <?= json_script(base_url('structure')); ?>;</script>

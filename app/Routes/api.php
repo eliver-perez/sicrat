@@ -154,6 +154,11 @@ $router->post('/api/structures/{id}/members/{member}/transfers', [\App\Controlle
 $router->get('/api/structures/{id}/transfers', [\App\Controllers\StructureController::class,'requests'], 'structure.read');
 $router->put('/api/structures/{id}/transfers/{transfer}', [\App\Controllers\StructureController::class,'resolve'], 'structure.approve');
 $router->get('/api/structures/{id}/history', [\App\Controllers\StructureController::class,'history'], 'structure.admin');
+$router->get('/api/structures/{id}/territorial/{action}', [\App\Controllers\StructureController::class,'territorialQuery']);
+$router->get('/api/structures/{id}/members/{member}/territorial', [\App\Controllers\StructureController::class,'territorialMember']);
+$router->put('/api/structures/{id}/members/{member}/territorial', [\App\Controllers\StructureController::class,'territorialSave']);
+$router->post('/api/structures/{id}/members/{member}/territorial/reassign', [\App\Controllers\StructureController::class,'territorialReassign']);
+$router->post('/api/structures/{id}/territorial/zones', [\App\Controllers\StructureController::class,'territorialZone']);
 $router->get('/api/structure-level-roles', [\App\Controllers\AdministrationController::class,'levelRoles'], 'levels.admin');
 $router->get('/api/structure-levels', [\App\Controllers\AdministrationController::class,'levels'], 'levels.read');
 $router->post('/api/structure-levels', [\App\Controllers\AdministrationController::class,'level'], 'levels.admin');

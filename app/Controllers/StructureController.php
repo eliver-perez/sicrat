@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Core\Controller;
 use App\Core\Database;
+use App\Core\HttpError;
 use App\Core\Pagination;
 use App\Core\Request;
 use App\Core\Response;
@@ -38,4 +39,52 @@ class StructureController extends Controller
     public function resolve(Request $request, Response $response): void { $this->service()->resolveTransfer($request->route('id'),$request->route('transfer'),$request->input()); $response->success(null,'Solicitud resuelta.'); }
     public function requests(Request $request, Response $response): void { $page=$this->page($request); $this->paged($response,$this->service()->requests($request->route('id'),$page),$page); }
     public function history(Request $request, Response $response): void { $page=$this->page($request); $this->paged($response,$this->service()->history($request->route('id'),$page),$page); }
+    private function territorialFilters(Request $request): array
+    {
+        $filters = $request->query();
+        foreach (['mode','election','type','state','search','unassigned','member','level','reach','ref','exclude'] as $name) {
+            if (isset($filters[$name]) && !is_string($filters[$name])) {
+                throw new \InvalidArgumentException('Filtro territorial inválido.');
+            }
+        }
+        return $filters;
+    }
+
+    public function territorialQuery(Request $request, Response $response): void
+    {
+        $action = $request->route('action');
+        if (!in_array($action,['options','members','reach','summary','territory','history'],true)) {
+            throw new HttpError('Consulta territorial no disponible.',404);
+        }
+        $service = $this->service();
+        $filters = $this->territorialFilters($request);
+        if ($action === 'history') {
+            $page = $this->page($request);
+            $this->paged($response,$service->territorialQuery($request->route('id'),$action,$filters,$page,$filters['member'] ?? null),$page);
+            return;
+        }
+        $response->success($service->territorialQuery($request->route('id'),$action,$filters,$this->page($request)));
+    }
+
+    public function territorialMember(Request $request, Response $response): void
+    {
+        $response->success($this->service()->territorialQuery($request->route('id'),'member',$this->territorialFilters($request),[],$request->route('member')));
+    }
+
+    public function territorialSave(Request $request, Response $response): void
+    {
+        $this->service()->territorialUpdate($request->route('id'),'save',$request->input(),$request->route('member'));
+        $response->success(null,'Responsabilidades guardadas.');
+    }
+
+    public function territorialReassign(Request $request, Response $response): void
+    {
+        $this->service()->territorialUpdate($request->route('id'),'reassign',$request->input(),$request->route('member'));
+        $response->success(null,'Responsabilidades reasignadas.');
+    }
+
+    public function territorialZone(Request $request, Response $response): void
+    {
+        $response->success($this->service()->territorialUpdate($request->route('id'),'zone',$request->input()),'Zona registrada.',201);
+    }
 }

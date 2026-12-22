@@ -30,6 +30,20 @@
         <input name="id" type="hidden"><label>Nombre del nivel<input name="name" class="form-input" maxlength="128" required></label><label>Orden jerárquico<input name="order" type="number" class="form-input" min="1" max="32767" required></label>
         <label>Rol asociado<select name="associated_role" class="form-input"><option value="">Sin configurar</option></select><small class="ux-help block">Se asigna al crear una cuenta o cambiar el nivel. No modifica los cambios manuales de rol ya realizados.</small></label>
         <label><input name="active" type="checkbox" checked> Nivel activo</label><label><input name="can_recruit" type="checkbox"> Puede incorporar integrantes</label><label><input name="same_level" type="checkbox"> Permite responsables del mismo nivel</label>
+        <fieldset class="ux-full ux-section">
+            <legend>Responsabilidades territoriales</legend>
+            <label><input name="territory_enabled" type="checkbox"> Permitir asignaciones territoriales</label>
+            <div id="level-territory-rules" class="ux-form-grid mt-3" hidden>
+                <label><input name="territory_required" type="checkbox"> Exigir al menos un territorio</label>
+                <label><input name="territory_multiple" type="checkbox"> Permitir varios territorios</label>
+                <label><input name="territory_shared" type="checkbox"> Permitir compartir un territorio</label>
+                <fieldset class="ux-full"><legend>Tipos permitidos</legend>
+                    <?php foreach (\App\Services\Structure\TerritorialCatalog::TYPES as $type=>$label): ?>
+                        <label class="inline-block mr-4"><input name="territory_types" type="checkbox" value="<?= escape_html($type) ?>"> <?= escape_html($label) ?></label>
+                    <?php endforeach; ?>
+                </fieldset>
+            </div>
+        </fieldset>
         <div class="ux-actions"><button class="btn bg-primary text-white">Guardar nivel</button><button id="level-new" type="button" class="btn">Nuevo nivel</button></div>
     </form>
     <form id="structure-config-form" class="ux-form-grid ux-section">

@@ -140,3 +140,17 @@
 @media(max-width:360px) {
     .structure-branch-controls { grid-template-columns:minmax(0,1fr) }
 }
+
+#structure-territorial-map {
+    width: min(1200px, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+}
+#territorial-map-content .territorial-polygons { opacity: .55; }
+#territorial-map-content .territorial-vacant { display: flex; gap: .45rem; align-items: center; }
+#territorial-map-content .territorial-vacant[hidden] { display: none; }
+#territorial-map-content .territory-legend span { display: inline-block; width: .85rem; height: .85rem; margin-inline-end: .4rem; }
+#territorial-map-content .territorial-counts table { width: 100%; }
+#territorial-map-content .territorial-counts th,
+#territorial-map-content .territorial-counts td { padding: .35rem .55rem; text-align: start; }
+#territorial-map-content .territory-list { max-height: 19rem; overflow: auto; }

@@ -58,6 +58,12 @@ async function main() {
         }
         await waitFor('document.readyState === "complete"');
     }
+    if (process.argv.includes('--only-structure-territorial')) {
+        checks += await require('./structure-territorial-browser.js')({directory,call,evaluate,waitFor,navigate});
+        assert.deepEqual(failures,[]);
+        console.log(`Responsabilidades territoriales: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
+        return;
+    }
     if (process.argv.includes('--only-etapa5')) {
         checks += await require('./etapa5-browser.js')({base,directory,call,evaluate,waitFor,navigate,pause});
         assert.deepEqual(failures,[]);

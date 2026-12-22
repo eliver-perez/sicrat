@@ -12,6 +12,8 @@ if ($releaseUpgrade && (!$previousRelease || !is_file($previousRelease.'/public/
     || !is_file($previousRelease.'/vendor/autoload.php') || $previousRelease === dirname(__DIR__))) {
     throw new RuntimeException('Indica una compilación anterior independiente en SICRAT_PWA_PREVIOUS.');
 }
+if (in_array('--structure-territorial-browser',$argv,true)) $argv[]='--structure-territorial';
+if (in_array('--structure-territorial',$argv,true) && !in_array('--phase3',$argv,true)) $argv[]='--phase3';
 if (in_array('--etapa6b',$argv,true) && !in_array('--etapa6',$argv,true)) $argv[]='--etapa6';
 if (in_array('--etapa7-restore',$argv,true)) {
     foreach (['--phase4','--etapa2','--etapa6','--etapa6b'] as $dependency) {
@@ -51,7 +53,7 @@ function verify(bool $condition, string $description): void {
     $checks++;
 }
 
-function request(string $client, string $method, string $path, ?array $data = null, ?string $csrf = null, array $extraHeaders = []): array {
+function request(string $client, string $method, string $path, ?array $data = null, ?string $csrf = null, array $extraHeaders = [], bool $asJson = false): array {
     global $baseUrl, $temporaryDirectory;
     $headers=[];
     $curl = curl_init($baseUrl . $path);
@@ -64,8 +66,8 @@ function request(string $client, string $method, string $path, ?array $data = nu
         CURLOPT_HEADERFUNCTION => static function ($handle,$line) use (&$headers) { if (str_contains($line,':')) { [$key,$value]=explode(':',$line,2); $headers[strtolower(trim($key))]=trim($value); } return strlen($line); },
     ];
     if ($data !== null) {
-        $options[CURLOPT_POSTFIELDS] = http_build_query($data);
-        $options[CURLOPT_HTTPHEADER] = ['Content-Type: application/x-www-form-urlencoded'];
+        $options[CURLOPT_POSTFIELDS] = $asJson ? json_encode($data,JSON_THROW_ON_ERROR) : http_build_query($data);
+        $options[CURLOPT_HTTPHEADER] = [$asJson ? 'Content-Type: application/json' : 'Content-Type: application/x-www-form-urlencoded'];
     }
     if ($csrf !== null) $options[CURLOPT_HTTPHEADER][] = 'X-CSRF-Token: ' . $csrf;
     if ($extraHeaders) $options[CURLOPT_HTTPHEADER] = [...($options[CURLOPT_HTTPHEADER] ?? []),...$extraHeaders];
@@ -383,6 +385,7 @@ try {
     $connection->exec('RENAME TABLE generos_test_error TO generos');
     if (in_array('--phase2', $argv, true) || (in_array('--phase3', $argv, true) || in_array('--phase4', $argv, true))) require __DIR__ . '/phase2.php';
     if ((in_array('--phase3', $argv, true) || in_array('--phase4', $argv, true))) require __DIR__ . '/phase3.php';
+    if (in_array('--structure-territorial',$argv,true)) require __DIR__.'/structure-territorial.php';
     if (in_array('--phase4', $argv, true)) require __DIR__ . '/phase4.php';
     if (in_array('--ux', $argv, true)) {
         if (!in_array('--phase4',$argv,true)) throw new RuntimeException('--ux requiere --phase4.');
@@ -416,6 +419,12 @@ try {
     if (in_array('--etapa7b-formatos', $argv, true)) require __DIR__.'/etapa7b-formatos.php';
     // Los navegadores pueden reemplazar la única sesión activa de las cuentas ficticias.
     // Completar primero las comprobaciones HTTP que comparten esas cuentas.
+    if (in_array('--structure-territorial-browser',$argv,true)) {
+        $browser = proc_open(['node',__DIR__.'/phase3-browser.js',$baseUrl,$temporaryDirectory,'--only-structure-territorial'],
+            [0=>['pipe','r'],1=>STDOUT,2=>STDERR],$browserPipes,dirname(__DIR__),$environment);
+        fclose($browserPipes[0]);
+        verify(proc_close($browser)===0,'Cartografía de responsabilidades de Estructura en Chrome.');
+    }
     if (in_array('--etapa6-browser',$argv,true)) {
             $browser=proc_open(['node',__DIR__.'/phase3-browser.js',$baseUrl,$temporaryDirectory,'--only-etapa6'],
                 [0=>['pipe','r'],1=>STDOUT,2=>STDERR],$browserPipes,dirname(__DIR__),$environment);

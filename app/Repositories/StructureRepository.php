@@ -79,6 +79,10 @@ class StructureRepository
     {
         $instant ??= OperationalTime::now();
         $this->execute('INSERT INTO estructura_historial (estructura,integrante,proceso,accion,usuario,antes,despues,motivo,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?)',[$container,$member,$process,$action,\App\Core\Auth::id(),$before === null ? null : json_encode($before,JSON_THROW_ON_ERROR),$after === null ? null : json_encode($after,JSON_THROW_ON_ERROR),$reason,OperationalTime::local($instant),$instant]);
+        if (str_starts_with($action,'territorial_')) {
+            $this->execute('UPDATE estructuras_organizacionales SET version=version+1 WHERE id=?',[$container]);
+            return;
+        }
         $organization = (int) $this->rows('SELECT organizacion FROM estructuras_organizacionales WHERE id=?',[$container])[0]['organizacion'];
         $elections = array_map('intval',array_column($this->elections($container),'id'));
         (new \App\Services\Common\AuditService(new CommonRepository($this->db)))->record($organization,$process,$action,'estructura',$member ?? $container,$before,$after,['contenedor'=>$container,'elecciones'=>$elections,'motivo'=>$reason],instant:$instant);
