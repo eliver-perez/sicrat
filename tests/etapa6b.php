@@ -43,8 +43,7 @@ foreach (['19','28','01'] as $state) {
     $measurement[$state]['import_ms'] = (hrtime(true)-$started)/1e6;
     verify($package->summary($territoryDb)['existing'],'Etapa 6B: el paquete existente se detecta.');
     $package->validate($territoryDb,true);
-    $beforeActivation = request('admin','GET',$public)['json']['data']['states'];
-    verify(!array_filter($beforeActivation,fn ($item)=>$item['code']===$state && in_array($version,array_column($item['versions'],'version'),true)),
+    verify(!array_filter($territory->index(null)['states'],fn ($item)=>$item['code']===$state && in_array($version,array_column($item['versions'],'version'),true)),
         'Etapa 6B: la importación requiere activación explícita.');
     $territory->activate($state,'INEGI',$version);
     $territorialRelease = $territory->release($state,'INEGI',$version);
@@ -57,24 +56,20 @@ foreach (['19','28','01'] as $state) {
         'La reactivación de la misma versión conserva su procedencia y las fechas del manifiesto.');
     foreach ($summary['layers'] as $layer=>$totals) {
         $started = hrtime(true);
-        $path = $public.'/layer?'.http_build_query(['state'=>$state,'source'=>'INEGI','version'=>$version,'type'=>$layer,'mode'=>'list']);
-        $response = request('admin','GET',$path);
+        $areas = $territory->areas($territorialRelease,$layer);
         $measurement[$state][$layer]['list_ms'] = (hrtime(true)-$started)/1e6;
-        verify($response['status']===200 && count($response['json']['data']['areas'])===$totals['expected'],
-            'Etapa 6B: claves importadas coinciden con el catálogo, '.$state.'/'.$layer.': '.substr($response['body'],0,300));
-        $viewPath = str_replace('&mode=list','',$path);
-        $bbox = '';
+        verify(count($areas)===$totals['expected'],'Etapa 6B: claves importadas coinciden con el catálogo, '.$state.'/'.$layer);
+        $bbox = null;
         if ($layer==='localidad') {
-            verify(request('admin','GET',$viewPath)['status']===422,'Etapa 6B: capa densa exige área visible.');
-            $first = $response['json']['data']['areas'][0];
-            $bbox = '&bbox='.implode(',',[$first['west']-.03,$first['south']-.03,$first['east']+.03,$first['north']+.03]);
+            $first = $areas[0];
+            $bbox = [$first['west']-.03,$first['south']-.03,$first['east']+.03,$first['north']+.03];
         }
         $started = hrtime(true);
-        $view = request('admin','GET',$viewPath.$bbox);
-        $measurement[$state][$layer] += ['view_ms'=>(hrtime(true)-$started)/1e6,'features'=>count($view['json']['data']['features'] ?? []),
-            'json_bytes'=>strlen($view['body']),'gzip_bytes'=>strlen(gzencode($view['body']))];
-        verify($view['status']===200 && $view['json']['data']['features'] && isset($view['headers']['etag']),
-            'Etapa 6B: GeoJSON y ETag por versión, '.$state.'/'.$layer.': '.substr($view['body'],0,300));
+        $shape = $territory->shapes($territorialRelease,$layer,$bbox);
+        $encoded = json_encode($shape,JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $measurement[$state][$layer] += ['view_ms'=>(hrtime(true)-$started)/1e6,'features'=>count($shape['features']),
+            'json_bytes'=>strlen($encoded),'gzip_bytes'=>strlen(gzencode($encoded))];
+        verify($shape['features']!==[],'Etapa 6B: geometría importada '.$state.'/'.$layer);
     }
     if ($state==='19') {
         $inside = $territory->locatePublic($territorialRelease,'municipio',-100.31,25.67,5);
@@ -104,38 +99,34 @@ if (is_dir($electoralPath)) {
     }
     $territory->activate('19','INE',$historicalName,true);
     $release = $territory->release('19','INE',$historicalName);
-    $nlCatalog = array_column(request('admin','GET',$public)['json']['data']['states'],null,'code')['19'];
+    $nlCatalog = array_column($territory->index(null)['states'],null,'code')['19'];
     $electoralRelease = array_column($nlCatalog['versions'],null,'version')[$historicalName];
     verify($electoralRelease['status']==='histórica' && $electoralRelease['layers']['seccion']['count']===2912,
         'Etapa 6B: la edición histórica publicada anuncia sus 2,912 secciones.');
     foreach ($summary['layers'] as $type=>$totals) {
         verify(count($territory->areas($release,$type))===$totals['expected'],'Etapa 6B: valida catálogo electoral histórico '.$type);
-        $bbox = $type==='seccion' ? '&bbox=-100.4,25.6,-100.2,25.8' : '';
-        $url = $public.'/layer?state=19&source=INE&version='.$historicalName.'&type='.$type.$bbox;
+        $bbox = $type==='seccion' ? [-100.4,25.6,-100.2,25.8] : null;
         $start = hrtime(true);
-        $view = request('admin','GET',$url);
-        verify($view['status']===200 && $view['json']['data']['features'],'Etapa 6B: geometrías históricas disponibles a la escala solicitada.');
-        $measurement['19-INE'][$type] = ['view_ms'=>(hrtime(true)-$start)/1e6,'features'=>count($view['json']['data']['features']),
-            'json_bytes'=>strlen($view['body']),'gzip_bytes'=>strlen(gzencode($view['body']))];
+        $view = $territory->shapes($release,$type,$bbox);
+        verify($view['features']!==[],'Etapa 6B: geometrías históricas disponibles a la escala solicitada.');
+        $encoded = json_encode($view,JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $measurement['19-INE'][$type] = ['view_ms'=>(hrtime(true)-$start)/1e6,'features'=>count($view['features']),
+            'json_bytes'=>strlen($encoded),'gzip_bytes'=>strlen(gzencode($encoded))];
     }
     $selectedSection = $territory->item($release,'seccion','0356');
     $relationships = array_column($selectedSection['relations'],'code','type');
     verify($relationships['distrito_federal']==='01' && $relationships['distrito_local']==='18' && $relationships['municipio_electoral']==='019',
         'Etapa 6B: sección 0356 conserva los vínculos oficiales de su corte.');
-    $infoUrl = $public.'/layer?state=19&source=INE&version='.$historicalName.'&type=seccion&mode=info&code=0356';
     $sectionFilter = '/api/persons?territory=1&section='.$historicalSectionUuid;
-    verify(!isset(request('admin','GET',$infoUrl)['json']['data']['personsSection']),
-        'Etapa 6B: una sección fuera de la elección no ofrece la consulta.');
+    verify(request('admin','GET',$sectionFilter)['json']['data']['persons']===[],
+        'Etapa 6B: la consulta nominal exige una sección activa en la elección.');
     $territoryDb->execute('INSERT INTO secciones_procesos(proceso,seccion,activo,registrado_por,fecha) VALUES (?,?,1,1,NOW())',[$dashboardProcess,$sectionId]);
     $territoryDb->execute('UPDATE personas SET seccion=? WHERE id IN (?,?,?)',[$sectionId,$personA,$personC,1]);
     $territoryDb->execute('UPDATE personas SET seccion=? WHERE organizacion=2',[$sectionId]);
-    verify(request('admin','GET',$infoUrl)['json']['data']['personsSection']===$historicalSectionUuid,
-        'Etapa 6B: la ficha entrega el UUID verificado de la sección de la elección.');
     $listed = request('admin','GET',$sectionFilter)['json']['data']['persons'];
     verify(count($listed)===2 && array_diff(array_column($listed,'id'),[$dashboardPeople['a'],$dashboardPeople['c']])===[],
         'Etapa 6B: el listado territorial filtra por sección, organización y participación activa.');
-    verify(!isset(request('c','GET',$infoUrl)['json']['data']['personsSection']) && request('c','GET',$sectionFilter)['status']===403,
-        'Etapa 6B: el usuario sin permiso conserva la ficha territorial y no puede consultar Personas.');
+    verify(request('c','GET',$sectionFilter)['status']===403,'Etapa 6B: Personas conserva el permiso para la consulta nominal.');
     $setRead = "UPDATE permisos_usuarios SET valor=? WHERE usuario=? AND proceso=? AND permiso='personas.ver'";
     $territoryDb->execute($setRead,[1,$dashboardIds['c'],$dashboardProcess]);
     try {
@@ -164,10 +155,6 @@ verify($activeInventory['cutoff']===$activeRelease['corte'] && $activeInventory[
     && $activeInventory['publicado_utc']===$timeClass::iso($activeRelease['publicado_utc'])
     && $activeInventory['activado_utc']===$timeClass::iso($activeRelease['activado_utc']),
     'El inventario administrativo presenta tres instantes distintos de los días civiles del original.');
-$publicDetail = request('admin','GET',$public.'/layer?state=19&source=INEGI&version='.$version.'&type=municipio&mode=info&code=19039');
-verify($publicDetail['status']===200 && $publicDetail['json']['data']['metadata']['cutoff']===$activeInventory['cutoff']
-    && $publicDetail['json']['data']['metadata']['downloaded']===$activeInventory['downloaded'],
-    'La ficha del mapa y el inventario administrativo presentan los mismos días documentales.');
 if (is_dir($electoralPath)) {
     $territoryDb->execute("UPDATE geo_territorial_versiones SET importado=?,importado_utc=NULL WHERE id=?",
         ['2024-02-29 23:59:00',$release['id']]);
@@ -182,8 +169,12 @@ if (is_dir($electoralPath)) {
             [$release['importado'],$release['importado_utc'],$release['id']]);
     }
 }
-$cacheUrl = $public.'/layer?state=19&source=INEGI&version='.$version.'&type=municipio';
+$cacheUrl = $public.'/layer?state=19&type=municipio';
+$territoryDb->execute("INSERT INTO modulos_organizaciones (organizacion,modulo,autorizado,seleccionado,fecha)
+    VALUES (1,'territorio',1,1,NOW())");
+$territory->setPolicy(1,null,['19'=>[],'28'=>[]]);
 $uncompressed = request('admin','GET',$cacheUrl);
+verify($uncompressed['status']===200 && isset($uncompressed['headers']['etag']),'La API resuelve la versión activa y emite ETag.');
 $tag = ['If-None-Match: '.$uncompressed['headers']['etag']];
 verify(request('admin','GET',$cacheUrl,null,null,$tag)['status']===304,'Etapa 6B: la revalidación condicional reutiliza la geometría.');
 $compressed = request('admin','GET',$cacheUrl,null,null,['Accept-Encoding: gzip']);
@@ -193,11 +184,10 @@ $measurement['19']['municipio']['http_gzip_bytes'] = strlen($compressed['body'])
 $csrfTerritory = request('admin','GET','/api/auth/me')['json']['data']['csrf_token'];
 verify(request('admin','PUT',$public.'/administration?organization=1',['selection'=>['28'=>['INEGI'=>$version]]],$csrfTerritory)['status']===200,
     'Etapa 6B: guarda la configuración con CSRF.');
-verify(count($territory->index($territory->policy(1,1))['states'])===1,'Etapa 6B: el contexto electoral hereda su organización.');
+verify(array_keys($territory->effectivePolicy(1,$dashboardProcess))===[28],'Etapa 6B: el contexto electoral hereda su organización.');
 verify(request('admin','GET',$cacheUrl,null,null,$tag)['status']===404,'Etapa 6B: verifica el contexto antes de responder 304.');
-verify($territory->index($territory->policy(2,2))['states'][0]['code']!==null,'Etapa 6B: el contexto de otra organización no cambia.');
-$territory->setPolicy(1,1,[]);
-verify($territory->index($territory->policy(1,1))['states']===[],'Etapa 6B: lista explícitamente vacía.');
-$territory->setPolicy(1,1,null);
-$territory->setPolicy(1,null,null);
+verify($territory->effectivePolicy(2,2)===[],'Etapa 6B: el contexto de otra organización no cambia.');
+$territory->setPolicy(1,$dashboardProcess,[]);
+verify($territory->effectivePolicy(1,$dashboardProcess)===[],'Etapa 6B: lista explícitamente vacía.');
+$territory->setPolicy(1,$dashboardProcess,null);
 file_put_contents($temporaryDirectory.'/etapa6b-api.json',json_encode($measurement,JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));

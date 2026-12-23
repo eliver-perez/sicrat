@@ -44,7 +44,6 @@
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/operations/core.js')); ?>"></script>
 <link rel="stylesheet" href="<?= escape_html(asset('css/jornada.css')); ?>">
-<div data-territory-panel></div>
 <?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <script src="<?= escape_html(asset('js/jornada/presentation.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/jornada/index.js')); ?>"></script>

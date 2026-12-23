@@ -18,7 +18,11 @@
         const reach = select(reachLabels);
         const type = select({'':'Todos los tipos'});
         const level = select({'':'Todos los niveles'});
-        const state = select({'':'Todas las entidades'});
+        const state = select({'':'Todos los estados'});
+        const stateField = field('Estado',state);
+        const explorerLink = target.closest('dialog').querySelector('[data-structure-territory-link]');
+        const stateReference = ui.text('span','','territory-state-name');
+        stateReference.hidden=true;
         const term = search('Clave o nombre');
         const vacant = document.createElement('input');
         vacant.type = 'checkbox';
@@ -30,7 +34,7 @@
         const submit = ui.text('button','Buscar','btn bg-primary text-white');
         submit.type = 'submit';
         form.append(field('Consulta',mode),field('Alcance',reach),field('Tipo de territorio',type),
-            field('Nivel jerárquico',level),field('Entidad',state),field('Buscar',term),submit,vacantField);
+            field('Nivel jerárquico',level),stateField,stateReference,field('Buscar',term),submit,vacantField);
         const message = status();
         const canvas = ui.text('div','','territory-canvas');
         canvas.setAttribute('aria-label','Polígonos de responsabilidad territorial');
@@ -40,6 +44,8 @@
         const counts = ui.text('div','','territorial-counts');
         const reachList = ui.text('div');
         const attribution = ui.text('p','','ux-help');
+        const historical = ui.text('p','','territory-history');
+        historical.hidden=true;
         const legend = ui.text('ul','','territory-legend');
         for (const [style,label] of Object.entries({direct:'Responsabilidad directa',indirect:'Responsabilidad indirecta',unassigned:'Sin responsable'})) {
             const marker = ui.text('span','');
@@ -55,17 +61,19 @@
         const previous = button('Anterior',()=>loadResults(offset - 25));
         const next = button('Siguiente',()=>loadResults(offset + 25));
         navigation.append(previous,next);
-        mapPane.append(canvas,legend,attribution,counts,reachList,detail);
+        mapPane.append(canvas,legend,attribution,historical,counts,reachList,detail);
         listPane.append(selected,listing,navigation);
         workspace.append(mapPane,listPane);
         target.classList.add('territory');
         target.replaceChildren(form,message,workspace);
-        const get = async (action,filters) => (await ui.request(query(path + action,filters))).data;
+        const get = async (action,filters,signal) => (await ui.request(query(path + action,filters),'GET',null,signal)).data;
         let map, boot = true, closed = false, selection, offset = 0, generation = 0, detailGeneration = 0;
         let catalog, overlay, renderer, drawn = new Map(), browseRows = [], highlighted;
+        let request = new AbortController(), detailRequest;
         const boundsOptions = {padding:[20,20],maxZoom:15,animate:false};
         function cleanup() {
             closed = true; generation++; detailGeneration++;
+            request.abort(); detailRequest?.abort();
             map?.remove(); target.replaceChildren();
         }
         target.closest('dialog').addEventListener('close',cleanup,{once:true});
@@ -91,10 +99,14 @@
             }).addTo(map);
             if (fit && overlay.getBounds().isValid()) map.fitBounds(overlay.getBounds(),boundsOptions);
             attribution.textContent = [...new Set(rows.map(item=>item.attribution).filter(Boolean))].join(' · ');
+            const periods = [...new Set(rows.map(item=>item.historical).filter(Boolean))];
+            historical.hidden=!periods.length;
+            historical.textContent=periods.length ? `Cartografía histórica · ${periods.join(' · ')}` : '';
         }
 
         function clear() {
             detailGeneration++;
+            detailRequest?.abort();
             detail.replaceChildren(); counts.replaceChildren(); reachList.replaceChildren();
             drawn.clear(); browseRows = []; highlighted = undefined;
             paint([],false);
@@ -102,11 +114,12 @@
 
         async function pickTerritory(item, fit = false, directoryOffset = 0) {
             const token = ++detailGeneration;
+            detailRequest?.abort(); detailRequest=new AbortController();
             highlighted = key(item);
             detail.replaceChildren(ui.text('strong',title(item)),ui.text('p','Consultando responsables…','ux-help'));
             try {
                 const response = await get('territory',{type:item.type,ref:item.id,level:level.value,reach:reach.value,
-                    limit:25,offset:directoryOffset});
+                    limit:25,offset:directoryOffset},detailRequest.signal);
                 if (closed || token !== detailGeneration) return;
                 const territory = response.territory;
                 const relation = drawn.get(key(territory));
@@ -147,11 +160,13 @@
         async function drawPerson() {
             if (!selection || closed) return;
             const token = ++generation;
+            request.abort(); request=new AbortController();
+            const {signal}=request;
             clear();
             message.textContent = 'Cargando alcance territorial…';
-            const filters = {member:selection.id,type:type.value,state:type.value,reach:reach.value,level:level.value,limit:100};
+            const filters = {member:selection.id,type:type.value,state:type.value==='zona' || stateField.hidden ? '' : state.value,reach:reach.value,level:level.value,limit:100};
             try {
-                const page = await get('reach',filters);
+                const page = await get('reach',filters,signal);
                 if (closed || token !== generation) return;
                 showCounts(page.counts);
                 page.items.forEach(item=>drawn.set(key(item),item));
@@ -159,7 +174,7 @@
                 const total = Object.values(page.counts).reduce((sum,row)=>sum + row[reach.value],0);
                 const additional = Array.from({length:Math.max(0,Math.ceil(total/100)-1)},()=>{const nextOffset = position;position += 100;return nextOffset;});
                 while (additional.length) {
-                    const pages = await Promise.all(additional.splice(0,3).map(offset=>get('reach',{...filters,offset})));
+                    const pages = await Promise.all(additional.splice(0,3).map(offset=>get('reach',{...filters,offset},signal)));
                     if (closed || token !== generation) return;
                     for (const entry of pages) entry.items.forEach(item=>drawn.set(key(item),item));
                 }
@@ -193,6 +208,8 @@
         async function loadResults(start = 0) {
             if (boot || closed) return;
             const token = ++generation;
+            request.abort(); request=new AbortController();
+            const {signal}=request;
             offset = start;
             listing.replaceChildren();
             navigation.hidden = true;
@@ -204,7 +221,7 @@
                 const response = await get(byPerson ? 'members' : 'options',{
                     type:byPerson ? '' : territoryType,state:byPerson || territoryType === 'zona' ? '' : state.value,
                     search:term.value,limit:25,offset,unassigned:vacant.checked ? 1 : ''
-                });
+                },signal);
                 if (closed || token !== generation) return;
                 message.textContent = response.items.length ? '' : 'No se encontraron resultados.';
                 for (const row of response.items) {
@@ -243,9 +260,19 @@
             state.disabled = false;
             term.value = '';
             clear();
+            updateExplorerLink();
             loadResults();
         }
+        function updateExplorerLink() {
+            if (!explorerLink) return;
+            const url=new URL(explorerLink.href);
+            url.search='';
+            if (state.value) url.searchParams.set('state',state.value);
+            if (type.value && type.value!=='zona') url.searchParams.set('type',type.value);
+            explorerLink.href=url.href;
+        }
         function refresh() {
+            updateExplorerLink();
             state.disabled = type.value === 'zona';
             if (mode.value === 'person' && selection) drawPerson();
             else loadResults();
@@ -263,10 +290,17 @@
         type.onchange = state.onchange = vacant.onchange = refresh;
         message.textContent = 'Cargando cartografía…';
         try {
-            [catalog] = await Promise.all([get('options',{}),window.SicratMaps.ready()]);
+            [catalog] = await Promise.all([get('options',{},request.signal),window.SicratMaps.ready()]);
             if (closed) return;
             type.append(...Object.entries(catalog.types).map(([id,label])=>new Option(label,id)));
             state.append(...catalog.states.map(row=>new Option(row.name,row.code)));
+            stateField.hidden=catalog.states.length<2;
+            if (catalog.states.length===1) {
+                state.value=catalog.states[0].code;
+                stateReference.textContent=catalog.states[0].name;
+                stateReference.hidden=false;
+            }
+            if (!catalog.states.length) workspace.before(ui.text('p','No hay estados autorizados para este contexto.','territory-muted'));
             level.append(...catalog.levels.map(row=>new Option(row.name,row.id)));
             map = window.SicratMaps.create(canvas,[23.6345,-102.5528],5);
             const pane = map.createPane('responsibilities');

@@ -121,8 +121,10 @@ function InitializeValues(url) {
         });
         ['modules','levels','permissions'].forEach(key => element('administration-tab-' + key).hidden = !ui.allowed(state.me,{modules:'modulos.seleccionar',levels:'niveles.administrar',permissions:'permisos.administrar'}[key]));
         window.SicratGeocoding?.initialize(state.organizations);
-        const initial = element('administration-tabs').querySelector('button:not([hidden])'); if (initial) activate(initial);
-        if (new URLSearchParams(location.search).get('tab')==='geocoding') element('administration-tab-geocoding')?.click();
+        const requestedTab = new URLSearchParams(location.search).get('tab');
+        const requestedButton = ['geocoding','territory'].includes(requestedTab) ? element('administration-tab-'+requestedTab) : null;
+        const initial = requestedButton ?? element('administration-tabs').querySelector('button:not([hidden])');
+        if (initial) activate(initial);
         if (!state.election) { ui.state('Selecciona una elección de trabajo para configurar niveles y permisos electorales.'); return; }
         if (ui.allowed(state.me,'niveles.administrar')) {
             const capabilities=(await ui.request('operations/capabilities')).data;

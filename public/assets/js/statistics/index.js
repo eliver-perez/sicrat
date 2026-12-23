@@ -26,8 +26,7 @@ window.SicratStatistics = (() => {
     const result = id('results');
     const rendered = new Set();
     const sectionFilters = new Map();
-    let section, metadata, payload, request, generation=0, maps=[], chartLibrary, territoryCleanup;
-    const territoryContext = {statistics:true};
+    let section, metadata, payload, request, generation=0, maps=[], chartLibrary;
     const chartText = value => String(value).replace(/[<>&]/g,char=>({'<':'‹','>':'›','&':'＆'}[char]));
     const flash = message => { id('status').textContent = message; };
 
@@ -42,8 +41,6 @@ window.SicratStatistics = (() => {
     const filters = () => Object.fromEntries([...new FormData(form)].filter(([_,value])=>value!==''));
     const query = data => new URLSearchParams(data).toString();
     function dispose() {
-        territoryCleanup?.();
-        territoryCleanup=undefined;
         for (const chart of rendered) chart.destroy();
         rendered.clear();
         maps.forEach(map=>map.remove());
@@ -239,9 +236,6 @@ window.SicratStatistics = (() => {
             result.append(block);
             drawMap(data.map,canvas,ticket).catch(()=>{if(ticket===generation)canvas.textContent='No fue posible cargar el mapa. Consulta la tabla territorial.';});
         }
-        if (section==='territory' && window.SicratTerritory) {
-            territoryCleanup=window.SicratTerritory.panel(result,territoryContext);
-        }
         for (const item of data.tables) result.append(table(item));
         if (data.links.length) {
             const block=panel('Herramientas de revisión');
@@ -353,7 +347,7 @@ window.SicratStatistics = (() => {
         };
         window.addEventListener('sicrat:theme',()=>{for(const chart of rendered)chart.updateOptions(chartTheme(),false,false);});
         window.addEventListener('pagehide',event=>{if (!event.persisted) {request?.abort();dispose();}});
-        activate(history.state?.territory && metadata.sections.some(part=>part.id==='territory') ? 'territory' : 'overview');
+        activate('overview');
     }
     return {start:()=>init().catch(error=>flash(error.message))};
 })();

@@ -13,7 +13,6 @@ use App\Repositories\PermissionRepository;
 use App\Repositories\ScopeRepository;
 use App\Repositories\StructureRepository;
 use App\Services\Operations\OperationalTime;
-use App\Services\Territory\Catalog;
 use App\Services\Territory\Geometry;
 use InvalidArgumentException;
 
@@ -367,7 +366,7 @@ final class TerritorialResponsibilities extends Service
             $this->mapScope($container,$process);
             $full = $this->broad('estructura.ver',$process) && $this->broad(self::READ,$process) && $this->broad(self::MAP,$process);
         } else throw new InvalidArgumentException('Modo de consulta inválido.');
-        $catalog = new TerritorialCatalog($this->db,$process,(int)$container['organizacion']);
+        $catalog = new TerritorialCatalog($this->db,$process,(int)$container['organizacion'],$mode==='map');
         if (empty($filters['type'])) {
             return ['types'=>TerritorialCatalog::TYPES,'states'=>$catalog->states(),'can_unassigned'=>$full,
                 'levels'=>$mode === 'map' ? array_map(fn($row)=>['id'=>$this->uuidBinaryToString($row['uuid']),'name'=>$row['nombre']],
@@ -449,13 +448,17 @@ final class TerritorialResponsibilities extends Service
         $mode = $filters['reach'] ?? 'total';
         if (!in_array($mode,['total','direct','indirect'],true)) throw new InvalidArgumentException('Alcance territorial inválido.');
         $state = $filters['state'] ?? '';
-        if ($state !== '' && !Catalog::validState($state)) throw new InvalidArgumentException('Entidad inválida.');
+        $catalog = new TerritorialCatalog($this->db,$process,(int)$container['organizacion'],$withMap);
+        $catalog->assertState($state);
         $geographicJoins = '';
-        if ($state !== '') {
+        if ($withMap || $state !== '') {
             $geographicJoins = 'LEFT JOIN municipios m ON m.id=a.municipio LEFT JOIN secciones_electorales s ON s.id=a.seccion
                 LEFT JOIN geo_territorial_areas area ON area.id=a.area LEFT JOIN geo_territorial_versiones v ON v.id=area.version';
-            $where .= ' AND CAST(COALESCE(a.estado,m.estado,s.estado,v.entidad) AS UNSIGNED)=?';
-            $params[] = (int)$state;
+            $official = 'COALESCE(v.entidad,'.$catalog->stateCode('COALESCE(a.estado,m.estado,s.estado)').')';
+            $states = $state !== '' ? [$state] : $catalog->authorizedStates();
+            $where .= ' AND ('.($state === '' ? "a.tipo='zona' OR " : '').($states ?
+                "$official IN (".implode(',',array_fill(0,count($states),'?')).')' : '1=0').')';
+            array_push($params,...$states);
         }
         $rows = $this->db->rows("SELECT a.tipo type,a.referencia id,MAX(r.profundidad=0) direct,MAX(r.profundidad>0) indirect
             FROM estructura_relaciones r JOIN estructura e ON e.id=r.descendiente
@@ -474,7 +477,6 @@ final class TerritorialResponsibilities extends Service
             $counts[$type]['total']++;
             if ($mode === 'total' || $row[$mode]) $filtered[] = $row;
         }
-        $catalog = new TerritorialCatalog($this->db,$process,(int)$container['organizacion']);
         $selected = array_slice($filtered,$page['offset'],$page['limit']-1);
         $items = $this->describe($catalog,$selected,$withMap);
         return ['items'=>array_map(static fn($row)=>[...$items[$row['type'].':'.$row['id']], 'direct'=>(bool)$row['direct'],
@@ -487,7 +489,7 @@ final class TerritorialResponsibilities extends Service
         $process = $this->process($container);
         [$scope,$args] = $this->mapScope($container,$process);
         $selected = array_values($this->keys([['type'=>$filters['type'] ?? null,'id'=>$filters['ref'] ?? null]]))[0];
-        $catalog = new TerritorialCatalog($this->db,$process,(int)$container['organizacion']);
+        $catalog = new TerritorialCatalog($this->db,$process,(int)$container['organizacion'],true);
         $item = $catalog->items($selected['type'],[$selected['id']],true,true)[$selected['id']] ?? null;
         if (!$item) throw new HttpError('Territorio no disponible.',404);
         $params = [$container['id'],$process,...$args,$process,$selected['type'],$selected['id']];

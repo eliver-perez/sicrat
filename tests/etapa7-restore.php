@@ -101,7 +101,7 @@ try {
     $servedPhoto=request('restored-admin','GET',$media);
     verify($servedPhoto['status']===200 && hash_equals($restoredPhoto['sha256'],hash('sha256',$servedPhoto['body'])),
         'La aplicación restaurada entrega la miniatura autorizada con la misma huella.');
-    $territoryResponse=request('restored-admin','GET','/api/territory/layer?state=28&source=INEGI&version=mg-eic-2025-edicion-2026&type=municipio');
+    $territoryResponse=request('restored-admin','GET','/api/territory/layer?state=28&type=municipio');
     verify($territoryResponse['status']===200 && isset($territoryResponse['headers']['etag']),
         'La aplicación restaurada entrega la geometría autorizada con su validador.');
     $evidence['http_verified']=['login','election','restricted_administration','protected_thumbnail','municipal_geometry'];

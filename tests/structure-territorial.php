@@ -22,9 +22,11 @@ $json = static function (string $path,string $method,array $data) use ($adminTok
 $polygon = ['type'=>'Polygon','coordinates'=>[[[-100,25],[-99,25],[-99,26],[-100,26],[-100,25]]]];
 $zone = $json($map.'zones','POST',['code'=>'QA-01','name'=>'Zona de prueba','geometry'=>$polygon]);
 $catalog = new App\Repositories\CommonRepository($connection);
+$catalog->execute("UPDATE estados SET estado='Aguascalientes' WHERE id=1");
+(new App\Services\Territory\Catalog($catalog))->setPolicy(1,null,['01'=>[]]);
 $geoId = $catalog->insert("INSERT INTO geo_territorial_versiones
     (fuente,entidad,nombre_entidad,version,atribucion,referencia,huella,manifiesto,bytes,publicado)
-    VALUES ('INE','01','Estado de prueba','qa-territorial','Cartografía QA','https://example.test/qa',?,'{}',0,NOW())",[str_repeat('0',64)]);
+    VALUES ('INE','01','Aguascalientes','qa-territorial','Cartografía QA','https://example.test/qa',?,'{}',0,NOW())",[str_repeat('0',64)]);
 $catalog->execute("INSERT INTO geo_territorial_activas (fuente,entidad,version) VALUES ('INE','01',?)",[$geoId]);
 $section = (int)$connection->query('SELECT id FROM secciones_electorales WHERE estado=1 AND seccion=100')->fetchColumn();
 $municipality = (int)$connection->query('SELECT municipio FROM secciones_electorales WHERE id='.$section)->fetchColumn();
@@ -58,6 +60,8 @@ phase3Status(409,$base.'/members','POST',['person'=>$requiredPerson['id'],'respo
     'territories'=>[$election=>['items'=>[$sectionRef]]]]);
 $direct = phase3Ok($map.'reach?member='.$leaf);
 verify($direct['counts']['seccion']===['direct'=>1,'indirect'=>0,'total'=>1],'Alcance directo sin subordinados.');
+phase3Status(404,$map.'reach?member='.$parent.'&state=28');
+phase3Status(404,$map.'options?type=municipio&state=28');
 $total = phase3Ok($map.'reach?member='.$parent.'&state=01');
 verify($total['counts']['seccion']===['direct'=>1,'indirect'=>1,'total'=>1],'Deduplicación exacta en todo el cierre transitivo.');
 $total = phase3Ok($map.'reach?member='.$parent);
@@ -135,6 +139,11 @@ $plain = phase3Ok($map.'summary?member='.$branch,'GET',null,'territorial-alcance
 verify(count($plain['items'])===1 && !isset($plain['items'][0]['geometry']),'El permiso de consulta permite el alcance sin cartografía.');
 phase3Status(403,$map.'reach?member='.$branch,'GET',null,'territorial-alcance');
 phase3Grant($scoped,'estructura.territorio_mapa',$election,'directos');
+phase3Grant($scoped,'personas.ver',$election,'directos',0);
+$scopedPage = request('territorial-alcance','GET','/structure/');
+verify($scopedPage['status']===200 && str_contains($scopedPage['body'],'id="structure-territorial-map"')
+    && !str_contains($scopedPage['body'],'id="structure-map-dialog"'),
+    'La interfaz de responsabilidades se monta con sus permisos y mantiene separado el mapa nominal.');
 $visible = phase3Ok($map.'members?limit=100','GET',null,'territorial-alcance');
 verify(array_column($visible['items'],'id')===[$branch],'La búsqueda se limita al equipo directo autorizado.');
 phase3Status(404,$map.'reach?member='.$root2,'GET',null,'territorial-alcance');

@@ -25,7 +25,6 @@
         input.addEventListener('change',action);
         return [input,field(label,input)];
     };
-    const simplify = text => text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
     async function api(path, {signal, data} = {}) {
         const options = {credentials:'same-origin',signal};
         if (data) Object.assign(options,{method:'PUT',headers:{'Content-Type':'application/json',
@@ -36,378 +35,400 @@
         return body.data;
     }
     const params = values => new URLSearchParams(values).toString();
-    const choice = (state,release,type) => ({state,source:release.source,version:release.version,type});
-    const identity = release => `${release.source}/${release.version}`;
-    const grids = ['municipio','municipio_electoral','distrito_local','distrito_federal','seccion','localidad','estado'];
-    const numbered = type => ['distrito_local','distrito_federal','seccion'].includes(type);
-    const dense = type => type==='seccion' || type==='localidad';
-    const alphabetical = new Intl.Collator('es-MX',{sensitivity:'base'}).compare;
-    const numerical = new Intl.Collator('es-MX',{numeric:true}).compare;
-    const name = (row,type) => type==='seccion' ? `Sección ${row.code}`
-        : type==='distrito_local' ? `Distrito local ${row.code}`
-        : type==='distrito_federal' ? `Distrito federal ${row.code}` : row.name;
-    const releaseStatus = release => release.status==='histórica' ? 'Histórica' : 'Vigente';
-    const labelZoom = {estado:5,municipio:8,municipio_electoral:8,distrito_local:9,distrito_federal:8,seccion:13,localidad:13};
-    const colors = ['#0e7490','#d18413','#8857b2'];
 
-    function mount(target, context = {}) {
-        let restored = context.restored;
-        delete context.restored;
-        let map, state, release, types, entities, primary, outline, detailFeature, viewRequest, changeRequest, detailRequest;
-        let disposed = false, page = 0, view = [], records = new Map(), revision = 0, selected = new Set();
-        const secondary = new Map();
-        const selectState = node('select'), selectType = node('select'), selectVersion = node('select');
-        selectState.name='territory-state'; selectType.name='territory-type'; selectVersion.name='territory-version';
-        const search = node('input'); search.type = 'search'; search.placeholder = 'Clave o nombre oficial';
-        const opacity = node('input'); Object.assign(opacity,{type:'range',min:'5',max:'85',value:'34'});
-        const canvas = node('div',null,'territory-canvas'); canvas.setAttribute('aria-label','Mapa de cartografía territorial');
-        const workspace = node('div',null,'territory-workspace');
-        const settings = node('div',null,'territory-controls');
-        const pane = node('div',null,'territory-map-pane');
-        const table = node('div',null,'territory-results');
-        const list = node('ul',null,'territory-list'); list.setAttribute('aria-label','Resultados de búsqueda territorial');
-        const chips = node('ul',null,'territory-chips'); chips.setAttribute('aria-label','Selección territorial');
-        const status = node('p',null,'territory-muted'); status.setAttribute('role','status');
-        const total = node('strong'); total.setAttribute('aria-live','polite');
-        const legal = node('p',null,'territory-muted');
-        const info = node('div',null,'territory-info'); info.setAttribute('aria-live','polite');
-        const layers = node('fieldset',null,'territory-overlays');
-        const layerLegend = node('legend','Capas complementarias');
-        const legend = node('ul',null,'territory-legend');
-        const contextNote = context.statistics ? node('p','Consulta cartográfica. Los intervalos publicados se muestran en su mapa municipal.','territory-muted') : null;
-        const [labels,labelField] = check('Etiquetas',false,refreshLabels);
-        const [visible,visibleField] = check('Capa principal',true,draw);
-        const nav = node('div',null,'territory-actions');
-        const previous = button('Anterior',()=>{page--; renderList();});
-        const next = button('Siguiente',()=>{page++; renderList();});
-        const pageLabel = node('span');
-        const all = button('Seleccionar todos',()=>{for (const row of view) selected.add(row.code); synchronize();});
-        const clear = button('Limpiar',()=>{
-            selected.clear(); detailRequest?.abort(); info.replaceChildren(); delete info.dataset.code;
-            if (detailFeature) { detailFeature=null; draw(); }
-            synchronize();
+    const divisions = {municipio:'Municipio',estado:'Estado',distrito_federal:'Distrito federal',
+        distrito_local:'Distrito local',seccion:'Sección',localidad:'Localidad'};
+    const numbered = type => ['distrito_federal','distrito_local','seccion'].includes(type);
+    const title = (row,type) => numbered(type) ? `${divisions[type]} ${row.code}` : row.name;
+    const palette = ['#159294','#3478c9','#c3488a','#b37322','#6459bf','#4e8839','#bf514a','#2978a5','#8a618c','#5f7b29'];
+    const fitOptions = {padding:[22,22],maxZoom:15,animate:false};
+    const hash = code => [...code].reduce((value,letter)=>Math.imul(value,31)+letter.charCodeAt(0),0) >>> 0;
+
+    function polygonColors(features) {
+        const assigned = new Map();
+        const vertices = new Map();
+        for (const {geometry,properties:{code}} of features) {
+            const adjacent = new Set();
+            const touched = new Set();
+            const visit = coordinates => {
+                if (typeof coordinates[0] !== 'number') {
+                    coordinates.forEach(visit);
+                    return;
+                }
+                const key = coordinates.slice(0,2).join(',');
+                if (touched.has(key)) return;
+                touched.add(key);
+                const neighborColors = vertices.get(key);
+                if (neighborColors) neighborColors.forEach(color=>adjacent.add(color));
+            };
+            if (geometry.type !== 'Point') visit(geometry.coordinates);
+            const start = hash(code) % palette.length;
+            const alternatives = palette.map((_,index)=>(start+index)%palette.length);
+            const color = palette[alternatives.find(index=>!adjacent.has(index)) ?? start];
+            assigned.set(code,color);
+            for (const key of touched) {
+                if (!vertices.has(key)) vertices.set(key,new Set());
+                vertices.get(key).add(palette.indexOf(color));
+            }
+        }
+        return assigned;
+    }
+
+    async function mount(root) {
+        const target = root.querySelector('[data-territory-content]');
+        const scope = `sicrat:territory:state:${root.dataset.context}`;
+        const status = node('p','Consultando estados autorizados…','territory-muted territory-status');
+        status.setAttribute('role','status');
+        const boot = new AbortController();
+        target.append(status);
+        let map, state, type, parent, selection, primary, boundary, highlight, colors = new Map();
+        let stateRequest, viewportRequest, listRequest, selectionRequest, typing, pagination;
+        let stateView, boundaryCredits, mainCredits, parentCredits, fitState;
+        let resumed = false;
+        const cancel = () => {
+            clearTimeout(typing);
+            for (const request of [boot,stateRequest,viewportRequest,listRequest,selectionRequest]) request?.abort();
+        };
+        window.addEventListener('pagehide',event=>{
+            cancel();
+            if (!event.persisted) map?.remove();
         });
-        const entityFit = button('Centrar entidad',fitEntity);
-        const selectedFit = button('Centrar selección',fitSelected);
-        const reset = button('Restablecer vista',()=>{labels.checked=false; visible.checked=true; opacity.value='34'; secondary.clear();
-            renderOverlays(); fitEntity(); loadViewport();});
+        window.addEventListener('pageshow',event=>{if (event.persisted) location.reload();});
+
+        let catalog;
+        try { catalog = await api('',{signal:boot.signal}); }
+        catch (error) { if (!boot.signal.aborted) status.textContent=error.message; return; }
+        if (!catalog.states.length) {
+            status.textContent='No hay estados autorizados para este contexto.';
+            return;
+        }
+
+        const stateSelect = node('select'), divisionSelect = node('select');
+        stateSelect.name='territory-state'; divisionSelect.name='territory-type';
+        const stateField = field('Estado',stateSelect);
+        stateField.hidden = catalog.states.length === 1;
+        stateSelect.replaceChildren(...catalog.states.map(row=>option(row.code,row.name)));
+        const controls = node('div',null,'territory-controls territory-explorer-controls');
+        controls.append(stateField,field('División territorial',divisionSelect));
+        const trail = node('nav',null,'territory-trail');
+        trail.setAttribute('aria-label','Ruta territorial');
+        const historyNote = node('p',null,'territory-history');
+        historyNote.hidden=true;
+
+        const workspace = node('div',null,'territory-workspace');
+        const mapPane = node('div',null,'territory-map-pane');
+        const canvas = node('div',null,'territory-canvas');
+        canvas.setAttribute('aria-label','Mapa de Territorio');
+        const opacity = node('input');
+        Object.assign(opacity,{type:'range',min:'8',max:'70',value:'36'});
+        const [labels,labelField] = check('Etiquetas',false,refreshLabels);
+        const center = button('Centrar mapa',()=>fit(parent ? boundary : highlight ?? boundary ?? primary));
         const fullscreen = button('Pantalla completa',async ()=>{
-            try { if (document.fullscreenElement) await document.exitFullscreen(); else await pane.requestFullscreen(); }
-            catch { status.textContent='La pantalla completa no está disponible en este navegador.'; }
+            try {
+                if (document.fullscreenElement) await document.exitFullscreen();
+                else await mapPane.requestFullscreen();
+            } catch { status.textContent='No fue posible abrir el mapa en pantalla completa.'; }
         });
         fullscreen.hidden = !document.fullscreenEnabled;
-        nav.append(previous,pageLabel,next);
-        settings.append(field('Entidad federativa',selectState),field('Versión territorial',selectVersion),field('División territorial',selectType));
-        const selection = node('div',null,'territory-actions'); selection.append(all,clear,total);
-        table.append(field('Buscar territorios',search),selection,list,nav,chips);
-        const mapActions = node('div',null,'territory-actions'); mapActions.append(entityFit,selectedFit,reset,fullscreen);
-        const appearance = node('div',null,'territory-actions'); appearance.append(visibleField,labelField,field('Opacidad',opacity));
-        pane.append(mapActions,canvas,appearance,info,legend,layers,legal);
-        workspace.append(pane,table);
-        target.classList.add('territory');
-        target.append(settings,status,workspace);
-        if (contextNote) target.append(contextNote);
-        selectState.onchange = () => configure();
-        selectType.onchange = () => startLayer();
-        selectVersion.onchange = () => configureTypes();
-        search.oninput = () => {page=0; renderList();};
-        opacity.oninput = () => primary?.setStyle(style);
-        const overlays = new Map();
-        let currentFeatures = [];
+        const appearance = node('div',null,'territory-actions territory-map-controls');
+        appearance.append(labelField,field('Opacidad',opacity),center,fullscreen);
+        const credits = node('p',null,'territory-muted territory-credits');
+        mapPane.append(canvas,appearance,credits);
 
-        function configure() {
-            state = entities.find(entity=>entity.code===selectState.value);
-            if (!state) return;
-            const versions = state.versions;
-            selectVersion.replaceChildren(...versions.map(entry=>option(identity(entry),`${releaseStatus(entry)} · ${entry.source} · ${entry.version}`)));
-            selectVersion.value = versions.some(entry=>identity(entry)===context.version) ? context.version
-                : identity(versions.find(entry=>entry.preferred && entry.layers[context.type ?? 'municipio'])
-                    ?? versions.find(entry=>entry.preferred && entry.status==='activa') ?? versions.find(entry=>entry.preferred) ?? versions[0]);
-            configureTypes();
+        const aside = node('aside',null,'territory-results');
+        const details = node('div',null,'territory-info');
+        details.setAttribute('aria-live','polite');
+        const listTitle = node('h2');
+        const search = node('input');
+        Object.assign(search,{type:'search',placeholder:'Nombre o clave oficial',maxLength:60});
+        const searchField = field('Buscar',search);
+        const list = node('ul',null,'territory-list');
+        list.setAttribute('aria-label','Resultados territoriales');
+        const listStatus = node('p',null,'territory-muted');
+        listStatus.setAttribute('role','status');
+        const pages = node('div',null,'territory-actions territory-pages');
+        const previous = button('Anterior',()=>loadList(Math.max(0,pagination.offset-pagination.limit)));
+        const next = button('Siguiente',()=>loadList(pagination.offset+pagination.limit));
+        pages.append(previous,next);
+        aside.append(details,listTitle,searchField,listStatus,list,pages);
+        workspace.append(mapPane,aside);
+        target.replaceChildren(controls,trail,historyNote,status,workspace);
+
+        const snapshot = () => ({center:map.getCenter(),zoom:map.getZoom()});
+        const restore = view => map.setView(view.center,view.zoom,{animate:false});
+        const current = () => ({state:state.code,type,...(parent ? {parent_type:parent.type,parent_code:parent.code} : {})});
+        const layer = (query,signal) => api('/layer?'+params(query),{signal});
+
+        function fit(layer) {
+            if (layer?.getBounds().isValid()) map.fitBounds(layer.getBounds(),fitOptions);
         }
-        function configureTypes() {
-            release = state.versions.find(entry=>identity(entry)===selectVersion.value);
-            const available = grids.filter(key=>release.layers[key]?.count>0);
-            selectType.replaceChildren(...available.map(key=>option(key,types[key])));
-            selectType.value = available.includes(context.type) ? context.type : available[0];
-            startLayer();
-        }
-        const layer = (settings, signal) => api('/layer?'+params(settings),{signal});
-        function fitEntity() {
-            if (outline?.getBounds().isValid()) map.fitBounds(outline.getBounds(),{padding:[14,14],animate:false});
-        }
-        function fitSelected() {
-            if (!selected.size || !map) return;
-            const bounds = L.latLngBounds([]);
-            for (const key of selected) {
-                const record = records.get(key);
-                if (record?.west!=null) bounds.extend([[record.south,record.west],[record.north,record.east]]);
-            }
-            primary?.eachLayer(shape=>{
-                if (selected.has(shape.feature.properties.code) && shape.getBounds) bounds.extend(shape.getBounds());
+
+        function updateTrail() {
+            const stateLabel = type==='estado' && !selection ? node('span',state.name) : button(state.name,()=>{
+                const view = parent?.stateView ?? stateView;
+                parent=null;
+                chooseDivision('estado',view);
             });
-            if (bounds.isValid()) map.fitBounds(bounds,{padding:[18,18],maxZoom:15,animate:false});
+            trail.replaceChildren(stateLabel);
+            if (parent) trail.append(node('span','/'),selection ? button(parent.name,backToParent) : node('span',parent.name));
+            if (selection && type!=='estado') trail.append(node('span','/'),node('span',selection.name));
         }
-        function style(feature) {
-            const on = selected.has(feature.properties.code);
-            const dark = document.documentElement.dataset.theme==='dark';
-            return {color:on ? (dark ? '#ffbf67' : '#af4800') : (dark ? '#73cdd4' : '#156875'),
-                weight:on ? 2.5 : 1,fillColor:on ? '#f59e0b' : '#31a7b1',
-                fillOpacity:Math.min(.85,Number(opacity.value)/100+(on ? .22 : 0))};
+
+        function updateCredits() {
+            const sources = [...new Map([mainCredits,boundaryCredits,parentCredits].filter(Boolean)
+                .map(data=>[data.attribution,data])).values()];
+            credits.replaceChildren();
+            for (const data of sources) {
+                if (credits.childNodes.length) credits.append(document.createTextNode(' · '));
+                const link = node('a',data.attribution);
+                const url = new URL(data.reference,location.href);
+                if (url.protocol==='https:' || url.protocol==='http:') link.href=url.href;
+                link.target='_blank'; link.rel='noopener';
+                credits.append(link);
+            }
+            const historical = [...new Set([state.divisions[type]?.historical,...sources.map(data=>data.historical)].filter(Boolean))];
+            historyNote.hidden = !historical.length;
+            historyNote.textContent = historical.length ? `Cartografía histórica · ${historical.join(' · ')}` : '';
         }
+
         function refreshLabels() {
             primary?.eachLayer(shape=>{
                 shape.unbindTooltip();
-                if (labels.checked && map.getZoom()>=labelZoom[selectType.value]) {
-                    const feature = shape.feature.properties;
-                    const label = node('span',numbered(feature.type) ? feature.code : name(feature,feature.type));
-                    shape.bindTooltip(label,{permanent:true,direction:'center',className:'territory-code'});
-                }
+                if (!labels.checked || map.getZoom() < (type==='seccion' || type==='localidad' ? 11 : 6)) return;
+                const row = shape.feature.properties;
+                shape.bindTooltip(node('span',numbered(type) ? row.code : row.name),
+                    {permanent:true,direction:'center',className:'territory-code'});
             });
         }
-        function draw() {
-            if (!map) return;
+
+        function style(feature) {
+            const selected = feature.properties.code === selection?.code;
+            return {color:selected ? '#92400e' : '#344b5e',weight:selected ? 2.5 : 1.15,
+                fillColor:selected ? '#f59e0b' : colors.get(feature.properties.code) ?? palette[0],
+                fillOpacity:Math.min(.85,Number(opacity.value)/100+(selected ? .20 : 0))};
+        }
+
+        function paint(collection) {
             primary?.remove();
-            if (!visible.checked) return;
-            const features = detailFeature
-                ? [...currentFeatures.filter(feature=>feature.properties.code!==detailFeature.properties.code),detailFeature] : currentFeatures;
-            primary = L.geoJSON(features,{style,pointToLayer:(feature,point)=>L.circleMarker(point,{radius:4,...style(feature)}),
-                onEachFeature(feature,shape) { shape.on('click',event=>{ L.DomEvent.stopPropagation(event); toggle(feature.properties.code,true); }); }
+            colors = polygonColors(collection.features);
+            primary = L.geoJSON(collection,{
+                style,
+                pointToLayer:(feature,point)=>L.circleMarker(point,{radius:4,...style(feature)}),
+                onEachFeature(feature,shape) {
+                    shape.on('click',event=>{
+                        L.DomEvent.stopPropagation(event);
+                        selectArea(feature.properties);
+                    });
+                }
             }).addTo(map);
+            if (parent) boundary?.bringToFront();
+            highlight?.bringToFront();
             refreshLabels();
         }
-        function synchronize() {
-            total.textContent = `${selected.size.toLocaleString('es-MX')} ${selected.size===1 ? 'seleccionado' : 'seleccionados'}`;
-            clear.disabled=!selected.size; selectedFit.disabled=!selected.size;
-            primary?.setStyle(style);
-            renderList();
-            const fragment = document.createDocumentFragment();
-            for (const row of [...records.values()].filter(row=>selected.has(row.code)).slice(0,75)) {
-                const item = node('li'); item.append(button(`${name(row,selectType.value)} ×`,()=>toggle(row.code,false)));
-                fragment.append(item);
-            }
-            if (selected.size>75) fragment.append(node('li','Las demás selecciones se pueden retirar desde la lista.','territory-muted'));
-            chips.replaceChildren(fragment);
-        }
-        function renderList() {
-            const query = simplify(search.value.trim());
-            view = [...records.values()].filter(row=>!query || simplify(`${row.code} ${row.name}`).includes(query));
-            const size = 60;
-            const last = Math.max(0,Math.ceil(view.length/size)-1);
-            page = Math.max(0,Math.min(page,last));
-            previous.disabled=page===0; next.disabled=page>=last; all.disabled=!view.length;
-            pageLabel.textContent = view.length ? `${page*size+1}–${Math.min(view.length,(page+1)*size)} de ${view.length}` : 'Sin coincidencias';
-            const fragment = document.createDocumentFragment();
-            for (const record of view.slice(page*size,(page+1)*size)) {
-                const item = node('li');
-                const checkbox = node('input'); checkbox.type='checkbox'; checkbox.checked=selected.has(record.code);
-                checkbox.onchange = ()=>{toggle(record.code,checkbox.checked); list.querySelector(`[data-code="${CSS.escape(record.code)}"]`)?.focus();};
-                checkbox.dataset.code=record.code;
-                const title = name(record,selectType.value);
-                const label = node('label'); label.append(checkbox,node('span',title));
-                const identify = button('Ver',()=>showInfo(record.code,false)); identify.setAttribute('aria-label',`Ver ${title}`);
-                item.append(label,identify); fragment.append(item);
-            }
-            list.replaceChildren(fragment);
-        }
-        function toggle(code, wantInfo) {
-            if (selected.has(code)) { selected.delete(code); if (info.dataset.code===code) {
-                detailRequest?.abort(); info.replaceChildren(); delete info.dataset.code;
-                if (detailFeature) { detailFeature=null; draw(); }
-            } } else {selected.add(code); if (wantInfo) showInfo(code,true);}
-            synchronize();
-        }
-        async function showInfo(code, withDetail) {
-            detailRequest?.abort(); detailRequest = new AbortController();
-            const {signal} = detailRequest;
-            const query = {...choice(state.code,release,selectType.value),code};
-            info.dataset.code=code;
-            info.replaceChildren();
-            if (detailFeature) { detailFeature=null; draw(); }
-            try {
-                const detail = await layer({...query,mode:'info'},signal);
-                if (signal.aborted || disposed) return;
-                const summary = node('dl');
-                const add = (title,data) => {summary.append(node('dt',title),node('dd',data));};
-                add('División',types[detail.type]); add('Entidad',state.name);
-                for (const relationship of detail.relations) {
-                    if (relationship.type==='estado') continue;
-                    add(relationship.type==='municipio_electoral' ? 'Municipio' : types[relationship.type],
-                        relationship.name ? name(relationship,relationship.type) : 'Pendiente de revisión');
-                }
-                if (detail.sections!=null) add('Secciones vinculadas',detail.sections);
-                for (const equivalent of detail.equivalences ?? []) {
-                    add('Correspondencia oficial',equivalent.name ? `${name(equivalent,equivalent.type)} · ${equivalent.source} ${equivalent.version}` : 'Pendiente de revisión');
-                }
-                add('Fuente',detail.metadata.source); add('Versión',`${detail.metadata.version} · ${releaseStatus(release)}`);
-                add('Corte',detail.metadata.cutoff ?? 'Sin fecha de corte vectorial comprobada');
-                if (detail.metadata.catalog_cutoff) add('Corte de catálogo',detail.metadata.catalog_cutoff);
-                if (detail.metadata.process) add('Proceso',detail.metadata.process);
-                info.replaceChildren(node('h4',name(detail,detail.type)),summary);
-                if (detail.personsSection) {
-                    const link = node('a','Consultar personas','btn territory-button');
-                    const url = new URL(base+'persons/');
-                    url.searchParams.set('section',detail.personsSection);
-                    url.searchParams.set('from','territory');
-                    link.href=url.href;
-                    link.addEventListener('click',event=>{
-                        if (event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                        event.preventDefault();
-                        const {lat,lng}=map.getCenter();
-                        history.replaceState({...history.state,territory:{state:state.code,type:selectType.value,version:identity(release),
-                            selection:[...selected],center:[lat,lng],zoom:map.getZoom(),code,labels:labels.checked,visible:visible.checked,
-                            opacity:opacity.value,search:search.value,secondary:[...secondary],
-                            structure:document.getElementById('structure-select')?.value}},'');
-                        url.searchParams.set('return','territory');
-                        location.assign(url.href);
-                    });
-                    info.append(link);
-                }
-                if (!withDetail) return;
-                const detailed = await layer({...query,mode:'detail'},signal);
-                if (signal.aborted || disposed || !selected.has(code)) return;
-                detailFeature = detailed.features[0];
-                if (detailFeature) draw();
-            } catch (error) {
-                if (!signal.aborted && !disposed) info.textContent=error.message;
-            }
-        }
-        function renderOverlays() {
-            layers.replaceChildren(layerLegend);
-            const names = [node('li',types[selectType.value]+' · línea continua','territory-line')];
-            const available = new Set(state.versions.flatMap(version=>Object.keys(version.layers)));
-            for (const [index,type] of ['municipio','distrito_local','distrito_federal'].entries()) {
-                if (!available.has(type) || type===selectType.value) continue;
-                const [input,label] = check(types[type],secondary.has(type),()=>{
-                    if (input.checked) secondary.set(type,index); else secondary.delete(type);
-                    renderOverlays(); loadViewport();
-                });
-                layers.append(label);
-                if (secondary.has(type)) {
-                    const entry = node('li',types[type]+[' · trazos largos',' · trazos cortos',' · puntos'][index],'territory-line territory-line-alt');
-                    entry.style.setProperty('--territory-swatch',colors[index]); names.push(entry);
-                }
-            }
-            legend.replaceChildren(...names);
-            layers.hidden = layers.children.length===1;
-        }
+
         async function loadViewport() {
-            if (disposed || !outline || !release) return;
-            viewRequest?.abort(); viewRequest = new AbortController();
-            const {signal} = viewRequest;
-            const type = selectType.value;
-            const bounds = map.getBounds().pad(.10);
-            const bbox = [Math.max(-180,bounds.getWest()),Math.max(-90,bounds.getSouth()),Math.min(180,bounds.getEast()),Math.min(90,bounds.getNorth())]
-                .map(value=>value.toFixed(5)).join(',');
-            const visibleLayer = !dense(type) || map.getZoom()>=(type==='seccion' ? 9 : 11);
-            const target = choice(state.code,release,type);
+            if (!resumed) return;
+            viewportRequest?.abort();
+            viewportRequest=new AbortController();
+            const {signal}=viewportRequest;
+            const dense = type==='seccion' || type==='localidad';
+            const closely = parent && parent.count <= 450;
+            if (dense && !closely && map.getZoom() < (type==='seccion' ? 10 : 12)) {
+                primary?.remove(); primary=null;
+                status.textContent='Acerca el mapa para ver esta división o busca un territorio.';
+                return;
+            }
+            const bounds=map.getBounds().pad(.1);
+            const bbox = [Math.max(-180,bounds.getWest()),Math.max(-90,bounds.getSouth()),
+                Math.min(180,bounds.getEast()),Math.min(90,bounds.getNorth())].map(value=>value.toFixed(5)).join(',');
             try {
-                const [main,complementary] = await Promise.all([
-                    visibleLayer ? layer(dense(type) ? {...target,bbox} : target,signal) : null,
-                    Promise.all([...secondary].map(async ([key,index])=>{
-                        const versions = state.versions.filter(entry=>entry.layers[key]);
-                        const chosen = versions.find(entry=>identity(entry)===identity(release)) ?? versions.find(entry=>entry.preferred) ?? versions[0];
-                        const collection = await layer(choice(state.code,chosen,key),signal);
-                        return [key,index,collection,chosen];
-                    }))
-                ]);
-                if (signal.aborted || disposed) return;
-                currentFeatures = main?.features ?? [];
-                for (const old of overlays.values()) old.remove();
-                overlays.clear();
-                for (const [key,index,collection] of complementary) {
-                    overlays.set(key,L.geoJSON(collection,{interactive:false,style:{color:colors[index],weight:2,fill:false,
-                        dashArray:['12 6','6 4','2 5'][index]}}).addTo(map));
-                }
-                draw();
-                status.textContent=!visibleLayer ? 'Acerca el mapa para ver esta división. Puedes buscar por clave o nombre.'
-                    : main.truncated ? 'Acerca el mapa para ver todos los territorios de la zona.' : '';
-                const references = [[outline.territoryMetadata,release],...complementary.map(entry=>[entry[2].metadata,entry[3]])];
-                legal.replaceChildren();
-                for (const [data,referenceRelease] of new Map(references.map(entry=>[identity(entry[0]),entry])).values()) {
-                    if (legal.childNodes.length) legal.append(document.createElement('br'));
-                    const link = node('a',data.attribution); link.href=data.reference; link.target='_blank'; link.rel='noopener';
-                    legal.append(link,document.createTextNode(` · ${data.version} · ${releaseStatus(referenceRelease)} · ${data.cutoff ?? 'Corte vectorial sin confirmar'}${data.process ? ' · '+data.process : ''}`));
-                }
-            } catch (error) { if (!signal.aborted && !disposed) status.textContent=error.message; }
+                const collection=await layer({...current(),...(dense && !closely ? {bbox} : {})},signal);
+                if (signal.aborted) return;
+                mainCredits=collection.metadata;
+                paint(collection);
+                if (type==='estado' && fitState) { fit(primary); stateView=snapshot(); fitState=false; }
+                updateCredits();
+                status.textContent=collection.truncated ? 'Acerca el mapa para ver todos los territorios de la zona.' : '';
+            } catch (error) { if (!signal.aborted) status.textContent=error.message; }
         }
-        async function startLayer() {
-            const turn = ++revision;
-            changeRequest?.abort(); viewRequest?.abort(); detailRequest?.abort();
-            changeRequest = new AbortController();
-            const {signal} = changeRequest;
-            context.state=state.code; context.type=selectType.value; context.version=selectVersion.value;
-            if (contextNote) contextNote.textContent=selectType.value==='municipio'
-                ? 'Los intervalos publicados se consultan en el mapa municipal de la publicación.'
-                : 'No hay estadísticas publicadas para esta división territorial.';
-            records.clear(); selected.clear(); secondary.clear(); page=0; search.value=''; currentFeatures=[];
-            outline?.remove(); outline=null; primary?.remove(); detailFeature=null;
-            for (const overlay of overlays.values()) overlay.remove();
-            overlays.clear(); info.replaceChildren(); delete info.dataset.code; legal.replaceChildren(); synchronize(); renderOverlays();
-            status.textContent='Consultando cartografía oficial…';
+
+        async function loadList(offset=0) {
+            listRequest?.abort();
+            listRequest=new AbortController();
+            const {signal}=listRequest;
+            list.replaceChildren();
+            pages.hidden=true;
+            listStatus.textContent='Buscando…';
+            const term=search.value.trim();
             try {
-                const [listing,boundary] = await Promise.all([
-                    layer({...choice(state.code,release,selectType.value),mode:'list'},signal),
-                    layer(choice(state.code,release,'estado'),signal)
-                ]);
-                if (disposed || signal.aborted || turn!==revision) return;
-                const compare = numbered(selectType.value) ? (a,b)=>numerical(a.code,b.code) : (a,b)=>alphabetical(a.name,b.name);
-                records=new Map(listing.areas.sort(compare).map(row=>[row.code,row]));
-                outline=L.geoJSON(boundary,{interactive:false,style:{color:'#52667a',weight:1.5,fill:false}}).addTo(map);
-                outline.territoryMetadata=boundary.metadata;
-                document.dispatchEvent(new CustomEvent('sicrat:territory:ready',{detail:{state:state.code,type:selectType.value}}));
-                if (restored?.state===state.code && restored.type===selectType.value && restored.version===identity(release)) {
-                    selected = new Set(restored.selection.filter(code=>records.has(code)));
-                    labels.checked=restored.labels; visible.checked=restored.visible;
-                    opacity.value=restored.opacity; search.value=restored.search;
-                    for (const [key,index] of restored.secondary) secondary.set(key,index);
-                    renderOverlays();
-                    map.setView(restored.center,restored.zoom,{animate:false});
-                    if (records.has(restored.code)) showInfo(restored.code,selected.has(restored.code));
-                    canvas.scrollIntoView({block:'nearest'});
-                } else fitEntity();
-                restored=null;
-                synchronize(); loadViewport();
-            } catch (error) { if (!signal.aborted && !disposed) status.textContent=error.message; }
+                const result=await layer({...current(),mode:'list',offset,limit:30,...(term ? {search:term} : {})},signal);
+                if (signal.aborted) return;
+                pagination=result.pagination;
+                for (const row of result.areas) {
+                    const item=node('li');
+                    const action=button(title(row,type),()=>selectArea(row));
+                    if (row.code===selection?.code) action.setAttribute('aria-current','true');
+                    item.append(action); list.append(item);
+                }
+                listStatus.textContent=result.areas.length ? '' : 'No hay coincidencias.';
+                pages.hidden=!offset && !pagination.has_more;
+                previous.disabled=!offset;
+                next.disabled=!pagination.has_more;
+            } catch (error) { if (!signal.aborted) listStatus.textContent=error.message; }
         }
-        const boot = new AbortController();
-        const theme = new MutationObserver(()=>primary?.setStyle(style));
-        theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-        status.textContent='Cargando entidades disponibles…';
-        Promise.all([api('',{signal:boot.signal}),window.SicratMaps.ready()]).then(([catalog])=>{
-            if (disposed) return;
-            ({states:entities,types}=catalog);
-            if (!entities.length) {workspace.hidden=true; settings.hidden=true; status.textContent='No hay cartografía habilitada para este contexto.'; return;}
-            entities.sort((a,b)=>alphabetical(a.name,b.name));
-            selectState.replaceChildren(...entities.map(entity=>option(entity.code,entity.name)));
-            if (entities.some(entity=>entity.code===context.state)) selectState.value=context.state;
-            map=window.SicratMaps.create(canvas,[23.6345,-102.5528],5,{preferCanvas:true});
-            map.on('moveend',()=>{if (dense(selectType.value)) loadViewport(); else refreshLabels();});
-            configure();
-        }).catch(error=>{if (!disposed) status.textContent=error.message;});
-        return ()=>{disposed=true;theme.disconnect();boot.abort();changeRequest?.abort();viewRequest?.abort();detailRequest?.abort();map?.remove();target.replaceChildren();};
-    }
-    function panel(target, context = {}) {
-        let cleanup;
-        if (history.state?.territory && !context.open && !context.version) {
-            context.restored=history.state.territory;
-            context.state=context.restored.state; context.type=context.restored.type; context.version=context.restored.version;
-            context.open=true;
+
+        function showDetails(data) {
+            const facts=node('dl');
+            const add=(key,value)=>facts.append(node('dt',key),node('dd',value));
+            add('Estado',state.name);
+            for (const row of data.relations ?? []) {
+                const label=row.type==='municipio_electoral' ? 'Municipio' : divisions[row.type];
+                add(label,row.type==='municipio_electoral' ? row.name : row.code);
+            }
+            if (data.sections != null) add('Secciones',data.sections.toLocaleString('es-MX'));
+            if (data.municipalities?.length) add('Municipios',data.municipalities.join(', '));
+            details.replaceChildren(node('h2',selection.name),facts);
+            if (data.sections) details.append(button('Ver secciones',()=>{
+                parent={type,code:selection.code,name:selection.name,count:data.sections,
+                    geometry:selection.geometry,credits:selection.credits,view:snapshot(),stateView};
+                chooseDivision('seccion',parent.view);
+            }));
         }
-        const details = node('details',null,'territory-panel');
-        const summary = node('summary','Cartografía territorial');
-        if (window.SicratUI?.icon) summary.prepend(window.SicratUI.icon('map'));
-        const content = node('div');
-        details.append(summary,content); target.append(details);
-        if (context.open) details.open=true;
-        target.closest('dialog')?.addEventListener('close',()=>{details.open=false;});
-        details.addEventListener('toggle',()=>{
-            context.open=details.open;
-            if (details.open && !cleanup) cleanup=mount(content,context);
-            else if (!details.open && cleanup) {cleanup();cleanup=null;}
-        });
-        return ()=>{cleanup?.();details.remove();};
+
+        async function selectArea(row, zoom=true, known=null) {
+            selectionRequest?.abort();
+            selectionRequest=new AbortController();
+            const {signal}=selectionRequest;
+            const query={...current(),code:row.code};
+            selection={code:row.code,name:title(row,type)};
+            details.replaceChildren(node('h2',selection.name));
+            highlight?.remove(); highlight=null;
+            primary?.setStyle(style);
+            updateTrail();
+            for (const action of list.querySelectorAll('button')) {
+                if (action.textContent===selection.name) action.setAttribute('aria-current','true');
+                else action.removeAttribute('aria-current');
+            }
+            if (!known) primary?.eachLayer(shape=>{
+                if (shape.feature.properties.code===row.code) known={features:[shape.feature],metadata:mainCredits};
+            });
+            try {
+                const [data,shape]=await Promise.all([layer({...query,mode:'info'},signal),
+                    known ? Promise.resolve(known) : layer({...query,mode:'detail'},signal)]);
+                if (signal.aborted) return;
+                selection.geometry=shape.features[0];
+                selection.credits=shape.metadata;
+                if (selection.geometry) {
+                    highlight=L.geoJSON(selection.geometry,{interactive:false,style:feature=>({...style(feature),fillOpacity:0}),
+                        pointToLayer:(feature,point)=>L.circleMarker(point,{radius:7,...style(feature)})}).addTo(map);
+                    if (zoom) fit(highlight);
+                }
+                showDetails(data);
+            } catch (error) { if (!signal.aborted) details.append(node('p',error.message,'territory-muted')); }
+        }
+
+        function backToParent() {
+            const previous=parent;
+            parent=null;
+            chooseDivision(previous.type,previous.view,{code:previous.code,name:previous.name},previous.geometry && {
+                features:[previous.geometry],metadata:previous.credits
+            });
+        }
+
+        async function chooseDivision(nextType,view=null,selected=null,known=null) {
+            clearTimeout(typing);
+            for (const request of [stateRequest,viewportRequest,listRequest,selectionRequest]) request?.abort();
+            stateRequest=new AbortController();
+            const {signal}=stateRequest;
+            resumed=false;
+            fitState=nextType==='estado' && !view;
+            type=divisionSelect.value=nextType;
+            for (const overlay of [primary,boundary,highlight]) overlay?.remove();
+            primary=boundary=highlight=selection=null;
+            mainCredits=boundaryCredits=parentCredits=null;
+            details.replaceChildren(); list.replaceChildren();
+            updateTrail();
+            updateCredits();
+            const available=Boolean(state.divisions[type]);
+            workspace.hidden=!available;
+            if (!available) {
+                status.textContent='No hay cartografía disponible para este estado.';
+                return;
+            }
+            listTitle.textContent=parent ? `${parent.count.toLocaleString('es-MX')} secciones` : catalog.types[type];
+            searchField.hidden=type==='estado';
+            search.placeholder=numbered(type) ? 'Número oficial' : 'Nombre o clave oficial';
+            search.value='';
+            status.textContent='Consultando cartografía…';
+            try {
+                if (!map) {
+                    await window.SicratMaps.ready();
+                    if (signal.aborted) return;
+                    map=window.SicratMaps.create(canvas,[23.6345,-102.5528],5,{preferCanvas:true});
+                    map.on('moveend',()=>{
+                        if (type==='localidad' || type==='seccion' && (!parent || parent.count>450)) loadViewport();
+                        else refreshLabels();
+                    });
+                }
+                map.invalidateSize({animate:false});
+                // El contorno de sección filtrada proviene del distrito o municipio seleccionado.
+                if (parent?.geometry) {
+                    boundary=L.geoJSON(parent.geometry,{interactive:false,style:{color:'#873c11',weight:2.5,fill:false}}).addTo(map);
+                    parentCredits=parent.credits;
+                } else if (type!=='estado' && state.divisions.estado && (!view || type==='seccion' || type==='localidad')) {
+                    const extent=await layer({state:state.code,type:'estado'},signal);
+                    if (signal.aborted) return;
+                    boundary=L.geoJSON(extent,{interactive:false,style:{color:'#52677c',weight:1.3,fill:false}}).addTo(map);
+                    boundaryCredits=extent.metadata;
+                }
+                if (view) restore(view);
+                else if (boundary) { fit(boundary); if (!parent) stateView=snapshot(); }
+                resumed=true;
+                updateCredits();
+                if (type!=='estado') loadList();
+                else {pages.hidden=true; listStatus.textContent='';}
+                loadViewport();
+                if (selected) selectArea(selected,false,known);
+            } catch (error) { if (!signal.aborted) status.textContent=error.message; }
+        }
+
+        function chooseState(code,requested) {
+            state=catalog.states.find(row=>row.code===code);
+            stateSelect.value=state.code;
+            if (catalog.states.length>1) {
+                try { localStorage.setItem(scope,state.code); } catch {}
+            }
+            parent=null; stateView=null;
+            const options=Object.entries(catalog.types).map(([key,label])=>{
+                const entry=option(key,state.divisions[key] ? label : `${label} · No disponible`);
+                entry.disabled=!state.divisions[key];
+                return entry;
+            });
+            divisionSelect.replaceChildren(...options);
+            divisionSelect.disabled=options.every(entry=>entry.disabled);
+            chooseDivision(state.divisions[requested] ? requested : options.find(entry=>!entry.disabled)?.value ?? 'estado');
+        }
+
+        stateSelect.onchange=()=>chooseState(stateSelect.value);
+        divisionSelect.onchange=()=>{
+            parent=null;
+            chooseDivision(divisionSelect.value,stateView);
+        };
+        opacity.oninput=()=>primary?.setStyle(style);
+        search.oninput=()=>{
+            clearTimeout(typing);
+            listRequest?.abort();
+            typing=setTimeout(()=>loadList(),220);
+        };
+        let saved;
+        try { saved=localStorage.getItem(scope); } catch {}
+        const entry=new URLSearchParams(location.search);
+        const initial=[entry.get('state'),saved].find(code=>catalog.states.some(row=>row.code===code));
+        chooseState(initial ?? catalog.states[0].code,entry.get('type'));
     }
-    window.SicratTerritory = {mount,panel,api,params};
-    document.addEventListener('DOMContentLoaded',()=>document.querySelectorAll('[data-territory-panel]').forEach(target=>panel(target)),{once:true});
+
+    window.SicratTerritory = {api,params,start() {
+        const target=document.querySelector('[data-territory-explorer]');
+        if (target) mount(target);
+    }};
 })();

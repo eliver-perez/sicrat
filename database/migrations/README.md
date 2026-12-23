@@ -161,3 +161,9 @@ Guarda en UTC las nuevas incorporaciones y bajas de integrantes por elección. E
 | 045 | Instante UTC de cada aplicación de esquema observada por el ejecutor. El registro histórico conserva su marca anterior |
 
 Las columnas son anulables. Los registros anteriores mantienen sus horas de origen y sólo se interpretan como instantes verificables donde existe la referencia canónica. El ensayo `php tests/etapa7-migrations.php` aplica el esquema vigente desde la instalación limpia y desde 022 y 026, con comprobación de huellas, relaciones, índices y reejecución. [Política temporal](../../POLITICA_TEMPORAL_SICRAT.md)
+
+## 047 · Módulo Territorio
+
+Registra el módulo opcional `territorio` y el permiso `territorio.ver`. Reutiliza las selecciones de organización y elección de 022 y agrega `geo_territorial_usuario` para restricciones de consulta ligadas a una cuenta y una organización. La actualización conserva los registros previos. Una elección con estados fuera de la lista de su organización queda limitada a la intersección. Sin una lista organizacional explícita, el explorador queda sin estados. La instalación conserva la disponibilidad operativa de los demás módulos y deja Territorio pendiente de habilitación administrativa.
+
+`php tests/integration.php --territory` verifica la transición desde 046, ejecuta las comprobaciones sobre una base desechable y comprueba que la migración se pueda volver a ejecutar.

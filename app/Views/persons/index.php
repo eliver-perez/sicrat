@@ -71,7 +71,6 @@
                             </div>
                             <div id="persons-map-panel" class="p-3" hidden>
                                 <div id="persons-overview-map" aria-label="Personas con ubicación en la elección"></div>
-                                <div data-territory-panel></div>
                                 <p id="persons-map-status" class="ux-help" role="status"></p>
                             </div>
                         </div>
@@ -176,6 +175,7 @@
 <script src="<?= escape_html(asset('js/persons/index.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <link rel="stylesheet" href="<?= escape_html(asset('css/structure-assignment.css')); ?>">
+<link rel="stylesheet" href="<?= escape_html(asset('css/territory.css')) ?>">
 <script src="<?= escape_html(asset('js/structure/territorial-assignment.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/assignment.js')); ?>"></script>
 <?php require __DIR__ . '/detail.php'; ?>

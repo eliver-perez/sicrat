@@ -22,6 +22,17 @@ final class Catalog
         'seccion'=>'Secciones electorales','localidad'=>'Localidades geoestadísticas',
     ];
 
+    // Claves oficiales de entidad. La tabla operativa estados utiliza identificadores internos.
+    public const STATES = [
+        '01'=>'Aguascalientes','02'=>'Baja California','03'=>'Baja California Sur','04'=>'Campeche',
+        '05'=>'Coahuila de Zaragoza','06'=>'Colima','07'=>'Chiapas','08'=>'Chihuahua','09'=>'Ciudad de México',
+        '10'=>'Durango','11'=>'Guanajuato','12'=>'Guerrero','13'=>'Hidalgo','14'=>'Jalisco','15'=>'México',
+        '16'=>'Michoacán de Ocampo','17'=>'Morelos','18'=>'Nayarit','19'=>'Nuevo León','20'=>'Oaxaca',
+        '21'=>'Puebla','22'=>'Querétaro','23'=>'Quintana Roo','24'=>'San Luis Potosí','25'=>'Sinaloa',
+        '26'=>'Sonora','27'=>'Tabasco','28'=>'Tamaulipas','29'=>'Tlaxcala','30'=>'Veracruz de Ignacio de la Llave',
+        '31'=>'Yucatán','32'=>'Zacatecas',
+    ];
+
     public function __construct(private CommonRepository $db) {}
 
     public static function validState(mixed $state): bool
@@ -132,34 +143,115 @@ final class Catalog
         return $row ? json_decode($row['seleccion'],true,512,JSON_THROW_ON_ERROR) : null;
     }
 
+    public function effectivePolicy(int $organization, ?int $process, ?int $user = null): array
+    {
+        $selection = $this->policy($organization,null) ?? [];
+        $election = $process ? $this->policy($organization,$process,false) : null;
+        if ($election !== null) {
+            $selection = array_intersect_key($selection,$election);
+            foreach ($selection as $state=>&$pin) $pin = $election[$state] + $pin;
+            unset($pin);
+        }
+        $individual = $user ? $this->userPolicy($organization,$user) : null;
+        return $individual === null ? $selection : array_intersect_key($selection,array_flip($individual));
+    }
+
+    public function userPolicy(int $organization, int $user): ?array
+    {
+        $row = $this->db->one('SELECT seleccion FROM geo_territorial_usuario WHERE organizacion=? AND usuario=?',[$organization,$user]);
+        return $row ? json_decode($row['seleccion'],true,512,JSON_THROW_ON_ERROR) : null;
+    }
+
+    public function setUserPolicy(int $organization, int $user, ?array $selection): void
+    {
+        if ($selection !== null && (!array_is_list($selection) || array_filter($selection,static fn($state)=>!self::validState($state)))) {
+            throw new InvalidArgumentException('Selección territorial inválida.');
+        }
+        $this->db->transaction(function () use ($organization,$user,$selection) {
+            $this->lockOrganization($organization);
+            if (!$this->db->one('SELECT id FROM usuarios WHERE id=? AND organizacion=? FOR UPDATE',[$user,$organization])) {
+                throw new HttpError('Cuenta no disponible en la organización.',404);
+            }
+            if ($selection === null) {
+                $this->db->execute('DELETE FROM geo_territorial_usuario WHERE organizacion=? AND usuario=?',[$organization,$user]);
+                return;
+            }
+            if (array_diff($selection,array_keys($this->policy($organization,null) ?? []))) {
+                throw new InvalidArgumentException('Selecciona estados autorizados para la organización.');
+            }
+            $this->db->execute('INSERT INTO geo_territorial_usuario (organizacion,usuario,seleccion) VALUES (?,?,?)
+                ON DUPLICATE KEY UPDATE seleccion=VALUES(seleccion)',[$organization,$user,Values::json(array_values(array_unique($selection)))]);
+        });
+    }
+
+    private function lockOrganization(int $organization): void
+    {
+        if (!$this->db->one('SELECT id FROM organizaciones WHERE id=? FOR UPDATE',[$organization])) {
+            throw new HttpError('Organización no disponible.',404);
+        }
+    }
+
     public function setPolicy(int $organization, ?int $process, ?array $selection): void
     {
-        $row = $process ? $this->db->one('SELECT id FROM procesos_electorales WHERE id=? AND organizacion=?',[$process,$organization])
-            : $this->db->one('SELECT id FROM organizaciones WHERE id=?',[$organization]);
-        if (!$row) throw new HttpError('Contexto territorial no disponible.',404);
-        $table = $process ? 'geo_territorial_eleccion' : 'geo_territorial_organizacion';
-        $context = $process ?? $organization;
-        if ($selection===null) {
-            $this->db->execute("DELETE FROM $table WHERE contexto=?",[$context]);
-            return;
-        }
-        foreach ($selection as $state=>$pin) {
-            if (!self::validState((string)$state) || !is_array($pin) || array_diff(array_keys($pin),array_keys(self::TYPES))) {
-                throw new InvalidArgumentException('Selección territorial inválida.');
+        $this->db->transaction(function () use ($organization,$process,$selection) {
+            $this->lockOrganization($organization);
+            if ($process && !$this->db->one('SELECT id FROM procesos_electorales WHERE id=? AND organizacion=?',[$process,$organization])) {
+                throw new HttpError('Contexto territorial no disponible.',404);
             }
-            if (!$this->db->one('SELECT version FROM geo_territorial_activas WHERE entidad=? LIMIT 1',[(string)$state])) {
-                throw new InvalidArgumentException('Entidad territorial sin versiones activas.');
+            $table = $process ? 'geo_territorial_eleccion' : 'geo_territorial_organizacion';
+            $context = $process ?? $organization;
+            if ($selection === null) {
+                $this->db->execute("DELETE FROM $table WHERE contexto=?",[$context]);
+                return;
             }
-            foreach ($pin as $source=>$version) {
-                if (!self::validVersion($version)) throw new InvalidArgumentException('Versión territorial inválida.');
-                $release = $this->release((string)$state,$source,$version);
-                if ($process && $source==='INE' && !$release['evidencia_proceso']) {
-                    throw new InvalidArgumentException('La versión carece de evidencia oficial de proceso electoral.');
+            if ($process && array_diff_key($selection,$this->policy($organization,null) ?? [])) {
+                throw new InvalidArgumentException('Selecciona estados autorizados para la organización.');
+            }
+            foreach ($selection as $state=>$pin) {
+                if (!self::validState((string)$state) || !is_array($pin) || array_diff(array_keys($pin),array_keys(self::TYPES))) {
+                    throw new InvalidArgumentException('Selección territorial inválida.');
+                }
+                foreach ($pin as $source=>$version) {
+                    if (!self::validVersion($version)) throw new InvalidArgumentException('Versión territorial inválida.');
+                    $release = $this->release((string)$state,$source,$version);
+                    if ($process && $source==='INE' && !$release['evidencia_proceso']) {
+                        throw new InvalidArgumentException('La versión carece de evidencia oficial de proceso electoral.');
+                    }
                 }
             }
+            $this->db->execute("INSERT INTO $table (contexto,seleccion) VALUES (?,?) ON DUPLICATE KEY UPDATE seleccion=VALUES(seleccion)",
+                [$context,Values::json((object)$selection)]);
+        });
+    }
+
+    /** Capas publicadas que coinciden con la versión preferida o activa de cada fuente. */
+    public function selectedLayers(array $selection): array
+    {
+        if ($selection === []) return [];
+        $states = implode(',',array_fill(0,count($selection),'?'));
+        $rows = $this->db->rows("SELECT v.id,v.entidad,v.fuente,v.version,v.version_heredada,v.atribucion,v.referencia,
+                v.proceso,v.vigencia_desde,v.vigencia_hasta,v.corte,(active.version=v.id) activa,a.tipo
+            FROM geo_territorial_versiones v
+            LEFT JOIN geo_territorial_activas active ON active.entidad=v.entidad AND active.fuente=v.fuente
+            JOIN (SELECT version,tipo FROM geo_territorial_areas GROUP BY version,tipo) a ON a.version=v.id
+            WHERE v.publicado IS NOT NULL AND v.entidad IN ($states)",array_keys($selection));
+        $layers = [];
+        foreach ($rows as $row) {
+            $pin = $selection[$row['entidad']][$row['fuente']] ?? null;
+            if ($pin === null ? $row['activa'] : $pin === $row['version']) {
+                $layers[$row['entidad']][$row['fuente']][$row['tipo']] = $row;
+            }
         }
-        $this->db->execute("INSERT INTO $table (contexto,seleccion) VALUES (?,?) ON DUPLICATE KEY UPDATE seleccion=VALUES(seleccion)",
-            [$context,Values::json((object)$selection)]);
+        return $layers;
+    }
+
+    public static function historicalPeriod(array $release): ?string
+    {
+        if ($release['activa']) return null;
+        if ($release['proceso']) return $release['proceso'];
+        $start = $release['vigencia_desde'];
+        $end = $release['vigencia_hasta'];
+        return $start && $end ? "$start a $end" : ($start ?? $end ?? $release['corte'] ?? 'Periodo sin confirmar');
     }
 
     public function index(?array $policy): array
@@ -195,12 +287,16 @@ final class Catalog
         if (!in_array($type,self::TYPES[$release['fuente']],true)) throw new InvalidArgumentException('División territorial inválida.');
     }
 
-    public function shapes(array $release, string $type, ?array $bbox = null, ?string $code = null, bool $detail = false): array
+    public function shapes(array $release, string $type, ?array $bbox = null, ?string $code = null, bool $detail = false, array $parents = [], bool $technical = true): array
     {
         $this->assertType($release,$type);
         if (($detail || $code!==null) && !self::validCode($code)) throw new InvalidArgumentException('Clave oficial inválida.');
         $where = ['a.version=?','a.tipo=?'];
         $params = [$release['id'],$type];
+        if ($parents) {
+            $where[] = self::sectionMembership($parents);
+            array_push($params,...$parents);
+        }
         if ($code!==null) {
             $where[] = 'a.clave=?';
             $params[] = $code;
@@ -208,10 +304,10 @@ final class Catalog
             [$west,$south,$east,$north] = $bbox;
             $where[] = '(a.oeste IS NULL OR (a.oeste<=? AND a.este>=? AND a.sur<=? AND a.norte>=?))';
             array_push($params,$east,$west,$north,$south);
-        } elseif (in_array($type,['seccion','localidad'],true)) {
+        } elseif (!$parents && in_array($type,['seccion','localidad'],true)) {
             throw new InvalidArgumentException('Indica el área visible para esta división territorial.');
         }
-        $limit = $code===null && in_array($type,['seccion','localidad'],true) ? 1500 : 1000;
+        $limit = $code===null && in_array($type,['seccion','localidad'],true) ? ($technical ? 1500 : 450) : 1000;
         $field = $detail ? 'COALESCE(a.detalle,old.geometria)' : 'COALESCE(a.vista,a.detalle,old.geometria)';
         $compressed = $detail ? 'a.detalle IS NOT NULL' : 'a.vista IS NULL AND a.detalle IS NOT NULL';
         $rows = $this->db->rows("SELECT a.clave,a.nombre,$field geometria,($compressed) comprimida
@@ -223,14 +319,27 @@ final class Catalog
             $features[] = ['type'=>'Feature','geometry'=>json_decode($geometry,true,512,JSON_THROW_ON_ERROR),
                 'properties'=>['code'=>$row['clave'],'name'=>$row['nombre'],'type'=>$type]];
         }
-        return ['type'=>'FeatureCollection','features'=>$features,'truncated'=>count($rows)>$limit,'metadata'=>$this->metadata($release)];
+        return ['type'=>'FeatureCollection','features'=>$features,'truncated'=>count($rows)>$limit,'metadata'=>$technical ? $this->metadata($release) : self::credits($release)];
     }
 
-    public function item(array $release, string $type, string $code, ?int $personProcess = null): array
+    public static function sectionMembership(array $parents): string
+    {
+        $slots = implode(',',array_fill(0,count($parents),'?'));
+        return "a.id IN (SELECT r.origen FROM geo_territorial_relaciones r
+            WHERE r.destino IN ($slots) AND r.tipo='pertenece' AND r.version=a.version)";
+    }
+
+    public static function credits(array $release): array
+    {
+        return ['attribution'=>$release['atribucion'],'reference'=>$release['referencia'],
+            'historical'=>self::historicalPeriod($release)];
+    }
+
+    public function item(array $release, string $type, string $code): array
     {
         $this->assertType($release,$type);
         if (!self::validCode($code)) throw new InvalidArgumentException('Clave oficial inválida.');
-        $area = $this->db->one('SELECT id,clave code,nombre name,seccion FROM geo_territorial_areas WHERE version=? AND tipo=? AND clave=?',
+        $area = $this->db->one('SELECT id,clave code,nombre name FROM geo_territorial_areas WHERE version=? AND tipo=? AND clave=?',
             [$release['id'],$type,$code]) ?? throw new HttpError('Área territorial no disponible.',404);
         $relations = $this->db->rows('SELECT r.tipo_destino type,r.clave_destino code,d.nombre name,r.evidencia evidence
             FROM geo_territorial_relaciones r LEFT JOIN geo_territorial_areas d ON d.id=r.destino WHERE r.origen=? ORDER BY r.tipo_destino',[$area['id']]);
@@ -241,11 +350,6 @@ final class Catalog
             JOIN geo_territorial_areas a ON a.id=r.origen AND a.tipo='seccion' WHERE r.destino=?",[$area['id']]);
         $item = ['code'=>$area['code'],'name'=>$area['name'],'type'=>$type,'relations'=>$relations,'equivalences'=>$equivalences,
             'sections'=>(int)$sections['total'] ?: null,'metadata'=>$this->metadata($release)];
-        if ($type==='seccion' && $area['seccion']!==null && $personProcess!==null) {
-            $section = $this->db->one('SELECT se.uuid FROM secciones_electorales se JOIN secciones_procesos sp ON sp.seccion=se.id
-                WHERE se.id=? AND se.seccion=? AND sp.proceso=? AND sp.activo=1',[$area['seccion'],(int)$code,$personProcess]);
-            if ($section) $item['personsSection'] = Values::uuidText($section['uuid']);
-        }
         return $item;
     }
 

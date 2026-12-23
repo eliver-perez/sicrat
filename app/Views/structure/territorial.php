@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="<?= escape_html(asset('css/territory.css')) ?>">
 <?php
 $can = static fn(array $permissions): bool => \App\Auth\Authorization::canAny($permissions);
 ?>
@@ -44,6 +45,9 @@ $can = static fn(array $permissions): bool => \App\Auth\Authorization::canAny($p
 <?php if ($can(['estructura.territorio_mapa']) && $can(['estructura.territorio_ver'])): ?>
 <dialog id="structure-territorial-map" class="card p-5" aria-labelledby="territorial-map-title">
     <div class="ux-modal-header"><h6 id="territorial-map-title">Mapa territorial</h6><button type="button" class="btn" data-close>Cerrar</button></div>
+    <?php if ($territoryAvailable ?? false): ?>
+        <a class="btn ux-secondary-action" data-structure-territory-link href="<?= escape_html(base_url('territory/')) ?>">Explorar en Territorio</a>
+    <?php endif; ?>
     <div id="territorial-map-content"></div>
     <?php if ($can(['niveles.administrar'])): ?>
     <details class="ux-section">

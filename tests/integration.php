@@ -6,6 +6,8 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/app/Support/helpers.php';
 loadEnv(dirname(__DIR__) . '/.env');
 date_default_timezone_set(App\Services\Operations\OperationalTime::zone()->getName());
+if (in_array('--etapa6b-browser',$argv,true)) $argv[]='--territory-browser';
+$territoryOnly = in_array('--territory',$argv,true) || in_array('--territory-browser',$argv,true);
 $releaseUpgrade = in_array('--pwa-release-upgrade', $argv, true);
 $previousRelease = $releaseUpgrade ? realpath((string) env('SICRAT_PWA_PREVIOUS')) : null;
 if ($releaseUpgrade && (!$previousRelease || !is_file($previousRelease.'/public/pwa-assets.js')
@@ -147,6 +149,24 @@ try {
         }
         $through = basename(end($previousMigrations));
     }
+    if ($territoryOnly) {
+        $previous = '20261221_046_responsabilidades_territoriales.php';
+        $migration = '20261222_047_modulo_territorio.php';
+        verify(count($migrations->run($previous))===46,'El esquema desechable parte de 046.');
+        $connection->exec("INSERT INTO geo_territorial_organizacion (contexto,seleccion) VALUES (1,'{\"28\":{}}')");
+        // Una elección heredada solicitaba un estado fuera de la lista de su organización.
+        $connection->exec("INSERT INTO geo_territorial_eleccion (contexto,seleccion) VALUES (1,'{\"19\":{},\"28\":{}}')");
+        $before = [];
+        foreach (['organizaciones','procesos_electorales','usuarios','permisos_usuarios','geo_territorial_organizacion',
+            'geo_territorial_eleccion','estructura_responsabilidades'] as $table) {
+            $before[$table] = $connection->query("SELECT * FROM $table")->fetchAll(PDO::FETCH_ASSOC);
+        }
+        verify($migrations->run()===[$migration],'Se aplica únicamente la migración 047.');
+        foreach ($before as $table=>$rows) verify($connection->query("SELECT * FROM $table")->fetchAll(PDO::FETCH_ASSOC)===$rows,
+            'La migración conserva '.$table.'.');
+        verify($connection->query("SELECT COUNT(*) FROM modulos_organizaciones WHERE modulo='territorio'")->fetchColumn()==0,
+            'La migración no habilita el módulo automáticamente.');
+    }
     $migrations->run($through);
     verify($migrations->run($through)===[],'La reejecución conserva las huellas de las migraciones.');
     verify($connection->query('SELECT id,uuid,nombre,paterno,organizacion,seccion FROM personas ORDER BY id')->fetchAll(PDO::FETCH_ASSOC) === $existingPersons, 'Migraciones preservan las personas existentes.');
@@ -182,6 +202,17 @@ try {
         $socket = @stream_socket_client('tcp://' . $address, $errorCode, $errorMessage, 0.1);
         if ($socket) { fclose($socket); break; }
         usleep(100000);
+    }
+    if ($territoryOnly) {
+        require __DIR__.'/territory.php';
+        if (in_array('--territory-browser',$argv,true)) {
+            $browser = proc_open(['node',__DIR__.'/phase3-browser.js',$baseUrl,$temporaryDirectory,'--only-territory'],
+                [0=>['pipe','r'],1=>STDOUT,2=>STDERR],$browserPipes,dirname(__DIR__),$environment);
+            fclose($browserPipes[0]);
+            verify(proc_close($browser)===0,'Territorio y configuración en Chrome.');
+        }
+        echo "Territorio: $checks comprobaciones HTTP/BD (".$connection->query('SELECT VERSION()')->fetchColumn().").\n";
+        return;
     }
     if ($releaseUpgrade) {
         $adminToken = login('admin', 'administrador', $password);
@@ -430,12 +461,6 @@ try {
                 [0=>['pipe','r'],1=>STDOUT,2=>STDERR],$browserPipes,dirname(__DIR__),$environment);
             fclose($browserPipes[0]);
             verify(proc_close($browser)===0,'Etapa 6: Dashboard y Estadísticas en Chrome local.');
-    }
-    if (in_array('--etapa6b-browser',$argv,true)) {
-            $browser=proc_open(['node',__DIR__.'/phase3-browser.js',$baseUrl,$temporaryDirectory,'--only-etapa6b'],
-                [0=>['pipe','r'],1=>STDOUT,2=>STDERR],$browserPipes,dirname(__DIR__),$environment);
-            fclose($browserPipes[0]);
-            verify(proc_close($browser)===0,'Etapa 6B: cartografía en Chrome local.');
     }
     if (in_array('--dashboard', $argv, true) && !in_array('--etapa6', $argv, true)) {
         require __DIR__.'/dashboard.php';

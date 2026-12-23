@@ -55,6 +55,5 @@ require __DIR__.'/../layout/title.php';
     </dialog>
 </div>
 <script src="<?= escape_html(asset('js/persons/map.js')) ?>" data-library="<?= escape_html(base_url('template/assets/maps-leaflet-kSd10Sau.js')) ?>"></script>
-<?php require_once __DIR__.'/../territory/assets.php'; ?>
 <script src="<?= escape_html(asset('js/statistics/index.js')) ?>" defer></script>
 <script>var currentLink=<?= json_script(base_url('statistics')) ?>;</script>

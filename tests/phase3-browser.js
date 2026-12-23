@@ -58,6 +58,12 @@ async function main() {
         }
         await waitFor('document.readyState === "complete"');
     }
+    if (process.argv.includes('--only-territory')) {
+        checks += await require('./territory-browser.js')({directory,call,evaluate,waitFor,navigate});
+        assert.deepEqual(failures,[]);
+        console.log(`Territorio: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
+        return;
+    }
     if (process.argv.includes('--only-structure-territorial')) {
         checks += await require('./structure-territorial-browser.js')({directory,call,evaluate,waitFor,navigate});
         assert.deepEqual(failures,[]);
@@ -86,16 +92,6 @@ async function main() {
         checks += await require('./etapa2-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
         assert.deepEqual(failures,[]);
         console.log(`Etapa 2: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
-        return;
-    }
-    if (process.argv.includes('--only-etapa6b')) {
-        const on = (method,listener)=>socket.addEventListener('message',event=>{
-            const message=JSON.parse(event.data);
-            if (message.method===method) listener(message.params);
-        });
-        checks += await require('./etapa6b-browser.js')({directory,call,on,evaluate,waitFor,navigate,pause});
-        assert.deepEqual(failures,[]);
-        console.log(`Etapa 6B: ${checks} comprobaciones Chrome sin excepciones.`);
         return;
     }
     if (process.argv.includes('--only-etapa6')) {

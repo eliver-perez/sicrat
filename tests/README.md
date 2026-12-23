@@ -212,14 +212,21 @@ Ejecutar con PHP 8.3 y un motor local en loopback. El informe de la suite indica
 
 ### Etapa 6B · Cartografía territorial
 
-Los paquetes locales `package-19` y `package-28` deben estar en `storage/private/cartografia` o en el directorio señalado por `SICRAT_TERRITORY_TEST_PACKAGES`. La suite incorpora también `package-19-ine` y `package-01` si están presentes. El navegador requiere Chrome local.
+Los paquetes locales deben estar en `storage/private/cartografia` o el directorio señalado por `SICRAT_TERRITORY_TEST_PACKAGES`. La regresión de paquetes utiliza `package-19` y `package-28` e incorpora `package-19-ine` y `package-01` si están presentes. Comprueba importación, activación, inventario, vínculos históricos, consultas nominales independientes, ETag y gzip.
 
-```bash
-php tests/integration.php --etapa6 --etapa6b
-php tests/integration.php --etapa6 --etapa6b --etapa6b-browser
+```sh
+php tests/integration.php --etapa6b
 ```
 
-Se verifican importación transaccional, activación diferenciada, vínculos históricos, fuentes, relaciones, precisión, ETag y compresión. Chrome comprueba la selección sobre el mapa base, la consulta de Personas y el regreso con la selección y el zoom guardados. La prueba usa datos ficticios en cinco anchos y ambos temas. Usa teselas de prueba por defecto. Define `SICRAT_TERRITORY_LIVE_TILES=1` para consultar OpenStreetMap durante la prueba. Los archivos `6b-*.png`, `etapa6b-api.json` y `etapa6b-browser.json` quedan en el directorio privado que imprime el ejecutor.
+### Territorio y responsabilidades de Estructura
+
+```sh
+php tests/integration.php --territory
+php tests/integration.php --territory-browser
+php tests/integration.php --structure-territorial-browser
+```
+
+La suite `--territory` actualiza una base desechable desde 046, verifica la jerarquía de permisos y de estados y comprueba la consulta por división con los paquetes locales `package-19` y `package-19-ine`. Los datos de cuentas son ficticios y las geometrías son oficiales. La opción de Chrome reemplaza las pruebas del explorador antiguo y agrega capturas de escritorio, móvil y administración al directorio temporal impreso por la suite. El alias `--etapa6b-browser` ejecuta esta prueba nueva. Consulta [Territorio](../docs/territorio.md) para las reglas de disponibilidad y la ubicación de las consultas nominales.
 
 ## Etapa 7 · Consolidación
 

@@ -11,7 +11,6 @@
 </section>
 <dialog id="booths-dialog" class="card p-5 w-full max-w-2xl" aria-labelledby="booths-title"><div class="ux-modal-header"><h6 id="booths-title">Casilla</h6><button class="btn" data-close="booths-dialog" type="button">Cerrar</button></div><div id="booths-form"></div></dialog>
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
-<div data-territory-panel></div>
 <?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <script src="<?= escape_html(asset('js/operations/core.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/polling-booth/index.js')); ?>"></script>

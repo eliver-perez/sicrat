@@ -32,6 +32,15 @@ if($process){
     }
     if($can(['resultados.ver','resultados.capturar','resultados.validar','jornada.configurar','jornada.asignar_capturistas'])){try{$query=new \App\Services\Jornada\Queries(new \App\Repositories\CommonRepository($db));$visible=$query->context->enabled();$historical=false;if(!$visible){[$where,$parameters]=$query->context->predicate($query->permission());$statement=$db->prepare('SELECT jc.id FROM jornada_casillas jc JOIN jornada_resultados r ON r.casilla=jc.id WHERE ('.$where.') AND r.consecutivo>0 LIMIT 1');$statement->execute($parameters);$visible=$historical=$statement->fetchColumn()!==false;}if($visible)$groups['Jornada'][]=['/jornada','Jornada Electoral'.($historical ? ' · Historial' : ''),'vote'];}catch(\App\Core\HttpError){}}
 }
+$territoryAvailable = false;
+if ($can(['territorio.ver'])) {
+    try {
+        $db ??= (new \App\Core\Database())->getConnection();
+        (new \App\Services\Territory\Explorer(new \App\Repositories\CommonRepository($db)))->context();
+        $territoryAvailable = true;
+        $groups['Estructura'][]=['/territory','Territorio','map'];
+    } catch (\App\Core\HttpError) {}
+}
 if($can(['modulos.seleccionar','permisos.administrar','niveles.administrar']))$groups['Ajustes'][]=['/administration','Configuración electoral','settings'];
 $groups['Ajustes'][]=['/services','Servicios del sistema','bell'];
 ?>

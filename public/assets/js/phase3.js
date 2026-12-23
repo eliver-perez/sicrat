@@ -13,12 +13,12 @@ window.SicratPhase3 = {
             status.textContent = text;
         }
     },
-    async request(path, method = 'GET', data = null) {
+    async request(path, method = 'GET', data = null, signal = undefined) {
         const target = new URL(`${this.base}/api/${path}`, window.location.href);
         if (target.origin !== window.location.origin) throw new Error('La petición debe pertenecer al mismo sitio.');
         const headers = {Accept: 'application/json'};
         if (method !== 'GET') { headers['Content-Type'] = 'application/json'; headers['X-CSRF-Token'] = document.querySelector('meta[name="csrf-token"]').content; }
-        const response = await fetch(target.href, {method, headers, credentials: 'same-origin', body: data === null ? undefined : JSON.stringify(data)});
+        const response = await fetch(target.href, {method, headers, signal, credentials: 'same-origin', body: data === null ? undefined : JSON.stringify(data)});
         const result = await response.json();
         if (!response.ok) { const error = new Error(result.message || 'No se pudo completar la operación.'); error.status = response.status; throw error; }
         return result;

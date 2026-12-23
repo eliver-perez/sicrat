@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Structure;
 
+use App\Core\{Auth,HttpError};
 use App\Repositories\CommonRepository;
 use App\Repositories\StructureRepository;
 use App\Services\Territory\Catalog;
@@ -18,10 +19,32 @@ final class TerritorialCatalog
 
     private ?array $selection;
     private array $releases = [];
+    private array $stateCodes = [];
+    private array $periods = [];
 
-    public function __construct(private StructureRepository $db, private int $process, int $organization)
+    public function __construct(private StructureRepository $db, private int $process, int $organization,
+        private bool $forMap = false)
     {
-        $this->selection = (new Catalog(new CommonRepository($db->connection())))->policy($organization,$process);
+        $catalog = new Catalog(new CommonRepository($db->connection()));
+        if ($forMap) {
+            $this->selection = $catalog->effectivePolicy($organization,$process,Auth::id());
+            foreach ($catalog->selectedLayers($this->selection) as $sources) {
+                foreach ($sources as $source=>$types) {
+                    $release = reset($types);
+                    $this->releases[$source][] = (int)$release['id'];
+                    $this->periods[$release['id']] = Catalog::historicalPeriod($release);
+                }
+            }
+            $names = [];
+            foreach (Catalog::STATES as $code=>$name) $names[self::normalizeStateName($name)] = (string)$code;
+            $names += ['coahuila'=>'05','distrito federal'=>'09','estado de mexico'=>'15','michoacan'=>'16','veracruz'=>'30'];
+            foreach ($db->rows('SELECT id,estado FROM estados') as $row) {
+                $code = $names[self::normalizeStateName($row['estado'])] ?? null;
+                if ($code !== null) $this->stateCodes[(int)$row['id']] = $code;
+            }
+            return;
+        }
+        $this->selection = $catalog->policy($organization,$process);
         $versions = $db->rows("SELECT v.id,v.entidad,v.fuente,v.version,(active.version=v.id) activa
             FROM geo_territorial_versiones v LEFT JOIN geo_territorial_activas active
             ON active.entidad=v.entidad AND active.fuente=v.fuente WHERE v.publicado IS NOT NULL");
@@ -40,6 +63,32 @@ final class TerritorialCatalog
         return $this->selection === null || array_key_exists($state,$this->selection);
     }
 
+    private static function normalizeStateName(string $name): string
+    {
+        return strtr(mb_strtolower(trim($name),'UTF-8'),['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u']);
+    }
+
+    public function authorizedStates(): array
+    {
+        return array_map('strval',array_keys($this->selection ?? []));
+    }
+
+    public function assertState(string $state): void
+    {
+        if ($state !== '' && (!Catalog::validState($state) || !$this->allowed($state))) {
+            throw new HttpError('Estado fuera del ámbito cartográfico.',404);
+        }
+    }
+
+    public function stateCode(string $column): string
+    {
+        if (!$this->forMap) return "LPAD($column,2,0)";
+        if (!$this->stateCodes) return 'NULL';
+        $cases = [];
+        foreach ($this->stateCodes as $id=>$code) $cases[] = "WHEN $id THEN '$code'";
+        return "CASE $column ".implode(' ',$cases).' END';
+    }
+
     public static function column(string $type): string
     {
         return match ($type) {
@@ -56,15 +105,18 @@ final class TerritorialCatalog
 
     public function states(): array
     {
+        if ($this->forMap) {
+            $states = [];
+            foreach ($this->authorizedStates() as $code) $states[] = ['code'=>$code,'name'=>Catalog::STATES[$code]];
+            return $states;
+        }
         $rows = $this->db->rows('SELECT LPAD(id,2,0) code,estado name FROM estados ORDER BY estado');
         return array_values(array_filter($rows,fn(array $row)=>$this->allowed($row['code'])));
     }
 
     public function search(string $type, string $state, string $search, array $page, ?int $unassignedContainer = null, bool $bounding = false): array
     {
-        if ($state !== '' && (!Catalog::validState($state) || !$this->allowed($state))) {
-            throw new InvalidArgumentException('Entidad fuera del ámbito cartográfico.');
-        }
+        $this->assertState($state);
         if (mb_strlen($search)>160) throw new InvalidArgumentException('La búsqueda es demasiado larga.');
         [$sql,$args] = $this->source($type);
         $where = ['1=1'];
@@ -102,8 +154,8 @@ final class TerritorialCatalog
             $slots = implode(',',array_fill(0,count($chunk),'?'));
             array_push($rows,...$this->db->rows("SELECT c.id,c.code,c.name,c.state,c.context FROM ($sql) c WHERE c.id IN ($slots)",[...$args,...$chunk]));
         }
-        if (!$retained) {
-            $rows = array_filter($rows,fn(array $row)=>$row['state'] === null || $this->allowed($row['state']));
+        if (!$retained || $this->forMap) {
+            $rows = array_filter($rows,fn(array $row)=>$type==='zona' || ($row['state'] !== null && $this->allowed($row['state'])));
         }
         return $this->present($type,$rows,$geometry);
     }
@@ -111,15 +163,16 @@ final class TerritorialCatalog
     private function source(string $type, bool $retained = false): array
     {
         $ine = $this->releaseIds('INE');
+        $districtContext = $this->forMap ? 'v.nombre_entidad' : "CONCAT_WS(' · ',v.nombre_entidad,v.version)";
         return match ($type) {
-            'estado'=>["SELECT id,LPAD(id,2,0) code,estado name,LPAD(id,2,0) state,NULL context FROM estados",[]],
+            'estado'=>["SELECT id,{$this->stateCode('id')} code,estado name,{$this->stateCode('id')} state,NULL context FROM estados",[]],
             'municipio'=>["SELECT m.id,COALESCE(NULLIF(m.clave,''),CAST(m.id AS CHAR)) code,m.municipio name,
-                LPAD(m.estado,2,0) state,e.estado context FROM municipios m JOIN estados e ON e.id=m.estado",[]],
+                {$this->stateCode('m.estado')} state,e.estado context FROM municipios m JOIN estados e ON e.id=m.estado",[]],
             'seccion'=>["SELECT s.id,CAST(s.seccion AS CHAR) code,CONCAT('Sección ',s.seccion) name,
-                LPAD(s.estado,2,0) state,CONCAT_WS(' · ',e.estado,m.municipio) context FROM secciones_electorales s
+                {$this->stateCode('s.estado')} state,CONCAT_WS(' · ',e.estado,m.municipio) context FROM secciones_electorales s
                 JOIN estados e ON e.id=s.estado JOIN municipios m ON m.id=s.municipio",[]],
             'distrito_federal','distrito_local'=>[
-                "SELECT a.id,a.clave code,a.nombre name,v.entidad state,CONCAT_WS(' · ',v.nombre_entidad,v.version) context
+                "SELECT a.id,a.clave code,a.nombre name,v.entidad state,$districtContext context
                 FROM geo_territorial_areas a JOIN geo_territorial_versiones v ON v.id=a.version AND v.publicado IS NOT NULL
                 WHERE a.tipo=? AND v.fuente='INE'".($retained ? '' : " AND a.version IN ($ine)"),[$type],
             ],
@@ -144,6 +197,7 @@ final class TerritorialCatalog
                 $json = $row['compressed'] ? gzdecode($row['geometry']) : $row['geometry'];
                 $items[$id]['geometry'] = json_decode($json,true,512,JSON_THROW_ON_ERROR);
                 $items[$id]['attribution'] = $row['attribution'];
+                if (isset($this->periods[$row['version'] ?? 0])) $items[$id]['historical'] = $this->periods[$row['version']];
             }
         }
         return $items;
@@ -159,13 +213,14 @@ final class TerritorialCatalog
         $inegi = $this->releaseIds('INEGI');
         $ine = $this->releaseIds('INE');
         $ref = match ($type) {
-            'estado'=>'CAST(a.clave AS UNSIGNED)', 'municipio'=>'a.municipio', 'seccion'=>'a.seccion', default=>'a.id',
+            'estado'=>$this->forMap ? 'e.id' : 'CAST(a.clave AS UNSIGNED)', 'municipio'=>'a.municipio', 'seccion'=>'a.seccion', default=>'a.id',
         };
+        $stateLink = $this->forMap ? $this->stateCode('e.id').' = a.clave' : 'e.id=CAST(a.clave AS UNSIGNED)
+                AND e.estado COLLATE utf8mb4_unicode_ci=v.nombre_entidad COLLATE utf8mb4_unicode_ci';
+        $sectionLink = $this->forMap ? $this->stateCode('s.estado').' = v.entidad' : 's.estado=CAST(v.entidad AS UNSIGNED)';
         $verifiedJoin = match ($type) {
-            'estado'=>"JOIN estados e ON e.id=CAST(a.clave AS UNSIGNED)
-                AND e.estado COLLATE utf8mb4_unicode_ci=v.nombre_entidad COLLATE utf8mb4_unicode_ci",
-            'seccion'=>"JOIN secciones_electorales s ON s.id=a.seccion AND s.seccion=CAST(a.clave AS UNSIGNED)
-                AND s.estado=CAST(v.entidad AS UNSIGNED)",
+            'estado'=>"JOIN estados e ON $stateLink",
+            'seccion'=>"JOIN secciones_electorales s ON s.id=a.seccion AND s.seccion=CAST(a.clave AS UNSIGNED) AND $sectionLink",
             default=>'',
         };
         $where = match ($type) {
@@ -173,11 +228,11 @@ final class TerritorialCatalog
             'municipio'=>"((a.tipo='municipio' AND a.version IN ($inegi)) OR
                 (a.tipo='municipio_electoral' AND a.version IN ($ine)))",
             'seccion'=>"a.tipo='seccion' AND a.version IN ($ine)",
-            default=>'a.tipo=?',
+            default=>'a.tipo=?'.($this->forMap ? " AND a.version IN ($ine)" : ''),
         };
         $args = in_array($type,['estado','municipio','seccion'],true) ? $ids : [$type,...$ids];
         return $this->db->rows("SELECT $ref ref,COALESCE(a.vista,a.detalle,old.geometria) geometry,
-                (a.vista IS NULL AND a.detalle IS NOT NULL) compressed,v.atribucion attribution
+                (a.vista IS NULL AND a.detalle IS NOT NULL) compressed,v.atribucion attribution,v.id version
             FROM geo_territorial_areas a JOIN geo_territorial_versiones v ON v.id=a.version
             $verifiedJoin
             LEFT JOIN geo_areas old ON old.version=v.version_heredada AND old.clave=a.clave

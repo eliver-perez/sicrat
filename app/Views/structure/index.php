@@ -109,6 +109,7 @@
     </form>
 </dialog>
 <dialog id="structure-list-dialog" class="card p-5 w-full max-w-2xl"><h6 id="structure-list-title" class="mb-4">Historial</h6><div id="structure-list-content" class="overflow-x-auto"></div><button id="structure-list-more" class="btn" type="button">Ver más</button><button type="button" data-close class="btn">Cerrar</button></dialog>
+<?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <?php if (\App\Auth\Authorization::canAny(['personas.ver'])): ?>
 <dialog id="structure-map-dialog" class="card p-5" aria-labelledby="structure-map-title">
     <div class="ux-modal-header"><h6 id="structure-map-title" class="card-title">Mapa de mi estructura</h6><button type="button" class="btn" data-close>Cerrar</button></div>
@@ -126,7 +127,6 @@
         <p id="structure-map-legend" class="ux-help" role="status">Mostrando toda mi estructura</p>
     </div>
     <div id="structure-map-canvas" class="person-overview-canvas" aria-label="Ubicaciones de la estructura"></div>
-    <div data-territory-panel></div>
     <p id="structure-map-status" class="ux-help" role="status"></p>
 </dialog>
 <dialog id="structure-map-branches" class="card p-5" aria-labelledby="structure-map-branches-title">
@@ -156,12 +156,11 @@
     </div>
 </dialog>
 <?php require __DIR__ . '/../persons/detail.php'; ?>
-<?php require __DIR__.'/territorial.php'; ?>
-<?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <script src="<?= escape_html(asset('js/persons/points-map.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/map-branches.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/structure/map.js')); ?>"></script>
 <?php endif; ?>
+<?php require __DIR__.'/territorial.php'; ?>
 <link rel="stylesheet" href="<?= escape_html(asset('css/structure.css')); ?>">
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <link rel="stylesheet" href="<?= escape_html(asset('css/structure-assignment.css')); ?>">

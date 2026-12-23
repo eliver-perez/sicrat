@@ -34,7 +34,6 @@
 				<button id="operation-export" type="button" class="btn" hidden><i data-lucide="download" class="size-4" aria-hidden="true"></i>Exportar</button>
 			</div>
 		</header>
-        <?php if ($isRecord || $isEvents || $isWork) { ?><div data-territory-panel></div><?php } ?>
         <?php if ($isRecord) { ?>
         <div id="records-workspace" class="records-workspace work-workspace" data-timezone="<?= escape_html(\App\Services\Operations\OperationalTime::zone()->getName()); ?>">
             <div id="records-views" class="ux-tabs records-views" aria-label="Vista de registros"></div>

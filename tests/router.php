@@ -50,7 +50,7 @@ if ($path === '/') {
     return;
 }
 $first = explode('/', trim($path, '/'))[0];
-if (in_array($first, ['autenticacion', 'users', 'persons', 'organizations', 'sections', 'electoral-process', 'profile', 'polling-booth', 'structure', 'administration', 'services', 'operations', 'resources', 'jornada', 'statistics'], true)) {
+if (in_array($first, ['autenticacion', 'users', 'persons', 'organizations', 'sections', 'electoral-process', 'profile', 'polling-booth', 'structure', 'administration', 'services', 'operations', 'resources', 'jornada', 'statistics', 'territory'], true)) {
     require $public . '/' . $first . '/index.php';
     return;
 }
