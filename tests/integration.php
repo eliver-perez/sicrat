@@ -161,7 +161,7 @@ try {
             'geo_territorial_eleccion','estructura_responsabilidades'] as $table) {
             $before[$table] = $connection->query("SELECT * FROM $table")->fetchAll(PDO::FETCH_ASSOC);
         }
-        verify($migrations->run()===[$migration],'Se aplica únicamente la migración 047.');
+        verify($migrations->run($migration)===[$migration],'Se aplica únicamente la migración 047.');
         foreach ($before as $table=>$rows) verify($connection->query("SELECT * FROM $table")->fetchAll(PDO::FETCH_ASSOC)===$rows,
             'La migración conserva '.$table.'.');
         verify($connection->query("SELECT COUNT(*) FROM modulos_organizaciones WHERE modulo='territorio'")->fetchColumn()==0,

@@ -300,6 +300,25 @@ final class TerritorialResponsibilities extends Service
             ?? throw new HttpError('El integrante no está disponible en esta elección.',404);
     }
 
+    public function assignments(array $container, array $ids, int $process): array
+    {
+        if (!$ids) return [];
+        [$scope,$args] = $this->scope(self::READ,$process);
+        $slots = implode(',',array_fill(0,count($ids),'?'));
+        $rows = $this->db->rows("SELECT a.integrante,a.tipo type,a.referencia id
+            FROM estructura_responsabilidades a JOIN estructura e ON e.id=a.integrante JOIN personas p ON p.id=e.persona
+            WHERE a.proceso=? AND e.contenedor=? AND a.integrante IN ($slots) AND ($scope)",[$process,$container['id'],...$ids,...$args]);
+        $catalog = new TerritorialCatalog($this->db,$process,(int)$container['organizacion'],true);
+        $rows = array_filter($rows,static fn($row)=>$row['type']!=='zona' || $catalog->authorizedStates()!==[]);
+        $items = $this->describe($catalog,$rows);
+        $assignments = [];
+        foreach ($rows as $row) {
+            $item = $items[$row['type'].':'.$row['id']] ?? null;
+            if ($item) $assignments[$row['integrante']][] = $item['name'];
+        }
+        return $assignments;
+    }
+
     public function member(array $container, array $member, ?string $election, bool $editor): array
     {
         $process = $this->process($container,$election);
@@ -460,12 +479,17 @@ final class TerritorialResponsibilities extends Service
                 "$official IN (".implode(',',array_fill(0,count($states),'?')).')' : '1=0').')';
             array_push($params,...$states);
         }
-        $rows = $this->db->rows("SELECT a.tipo type,a.referencia id,MAX(r.profundidad=0) direct,MAX(r.profundidad>0) indirect
-            FROM estructura_relaciones r JOIN estructura e ON e.id=r.descendiente
+        $reach = SharedCoordination::reach([(int)$anchor['id']]);
+        $rows = $this->db->rows("SELECT a.tipo type,a.referencia id,MAX(r.profundidad=0) direct,MAX(r.profundidad>0) indirect,
+                MAX(r.profundidad>0 AND principal.ancestro IS NOT NULL) via_primary,
+                MAX(r.profundidad>0 AND shared.ancestro IS NOT NULL) via_shared
+            FROM $reach r JOIN estructura e ON e.id=r.descendiente
             JOIN personas p ON p.id=e.persona
             JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.proceso=? AND ep.activo=1
             JOIN estructura_responsabilidades a ON a.integrante=e.id AND a.proceso=ep.proceso
             LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel
+            LEFT JOIN estructura_relaciones principal ON principal.ancestro=r.ancestro AND principal.descendiente=r.descendiente
+            LEFT JOIN estructura_alcance_compartido shared ON shared.ancestro=r.ancestro AND shared.descendiente=r.descendiente
             $geographicJoins WHERE $where GROUP BY a.tipo,a.referencia ORDER BY a.tipo,a.referencia",$params);
         $counts = [];
         $filtered = [];
@@ -480,7 +504,8 @@ final class TerritorialResponsibilities extends Service
         $selected = array_slice($filtered,$page['offset'],$page['limit']-1);
         $items = $this->describe($catalog,$selected,$withMap);
         return ['items'=>array_map(static fn($row)=>[...$items[$row['type'].':'.$row['id']], 'direct'=>(bool)$row['direct'],
-            'indirect'=>(bool)$row['indirect']],$selected),'counts'=>$counts,
+            'indirect'=>(bool)$row['indirect'],'via_primary'=>(bool)$row['via_primary'],
+            'via_shared'=>(bool)$row['via_shared']],$selected),'counts'=>$counts,
             'has_more'=>count($filtered)>$page['offset']+$page['limit']-1];
     }
 
@@ -504,6 +529,7 @@ final class TerritorialResponsibilities extends Service
             default=>throw new InvalidArgumentException('Alcance territorial inválido.'),
         };
         // Materializa la visibilidad antes de recorrer la relación inversa del territorio.
+        $reach = SharedCoordination::reach();
         $rows = $this->db->rows("WITH visible AS (
                 SELECT DISTINCT e.id,e.uuid,e.persona,ep.nivel
                 FROM estructura e JOIN personas p ON p.id=e.persona
@@ -513,7 +539,7 @@ final class TerritorialResponsibilities extends Service
                 SELECT r.ancestro,MAX(r.profundidad=0) direct,MAX(r.profundidad>0) indirect
                 FROM estructura_responsabilidades a
                 JOIN visible owner ON owner.id=a.integrante
-                JOIN estructura_relaciones r ON r.descendiente=owner.id
+                JOIN $reach r ON r.descendiente=owner.id
                 WHERE a.proceso=? AND a.tipo=? AND a.referencia=?
                 GROUP BY r.ancestro
             )

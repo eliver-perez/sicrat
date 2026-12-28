@@ -192,6 +192,8 @@
                         for (const item of rows.slice(start,start + 50)) {
                             const line = ui.text('li');
                             line.append(button(title(item),()=>pickTerritory(item,true)),ui.text('small',relationship(item),'ux-help block'));
+                            if (item.via_shared) line.append(ui.text('small',item.via_primary ?
+                                'Por equipo principal y coordinación adicional' : 'Por coordinación adicional','coordination-link'));
                             items.append(line);
                         }
                         pages.replaceChildren();

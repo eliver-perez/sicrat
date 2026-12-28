@@ -80,7 +80,7 @@ class GoalService extends BaseService
 	{
 		if ($row['modalidad']==='general') return ['1=1',[]];
 		if ($row['modalidad']==='individual') return ['p.id=?',[$row['responsable']]];
-		return ['EXISTS (SELECT 1 FROM estructura_relaciones rel JOIN estructura e ON e.id=rel.descendiente JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.proceso=? AND ep.activo=1 WHERE rel.ancestro=? AND e.persona=p.id)',[$row['proceso'],$row['estructura']]];
+		return ['EXISTS (SELECT 1 FROM '.\App\Services\Structure\SharedCoordination::reach().' rel JOIN estructura e ON e.id=rel.descendiente JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.proceso=? AND ep.activo=1 WHERE rel.ancestro=? AND e.persona=p.id)',[$row['proceso'],$row['estructura']]];
 	}
 	public function progress(array $row,?string $extraPermission = null): int
 	{
@@ -214,6 +214,7 @@ class GoalService extends BaseService
         foreach ($rows as $row) if ($row['origen'] === 'automatica') $byIndicator[$row['indicador']][] = $row;
         if ($byIndicator) {
             [$scope,$args] = $this->metricScope('metas.ver',$process);
+            $reach = \App\Services\Structure\SharedCoordination::reach();
             foreach ($byIndicator as $indicator=>$goals) {
                 try { $permission = $this->metricAccess($indicator,$process); }
                 catch (HttpError) { continue; }
@@ -237,7 +238,7 @@ class GoalService extends BaseService
                     LEFT JOIN personas p ON p.id=source.persona WHERE ($scope) AND ($sourceScope)
                     AND (r.modalidad='general' OR (r.modalidad='individual' AND r.responsable=p.id)
                         OR (r.modalidad='equipo' AND EXISTS (
-                            SELECT 1 FROM estructura_relaciones rel JOIN estructura e ON e.id=rel.descendiente
+                            SELECT 1 FROM $reach rel JOIN estructura e ON e.id=rel.descendiente
                             JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.proceso=r.proceso AND ep.activo=1
                             WHERE rel.ancestro=r.estructura AND e.persona=p.id)))
                     GROUP BY r.id",[...$parameters,...$args,...$sourceArgs]),'total','id');

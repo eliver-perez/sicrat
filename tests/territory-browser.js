@@ -90,12 +90,36 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate}) => {
     verify(await evaluate("document.querySelector('.territory-trail').textContent.includes('Distrito federal 01/Sección 0356')"),
         'La selección desde el mapa actualiza la ruta y la ficha.');
     await capture('seccion');
+    const detailPosition=await evaluate('[qaTerritoryMap.getCenter().lat,qaTerritoryMap.getCenter().lng,qaTerritoryMap.getZoom()]');
+    await clickText('Personas');
+    await waitFor("document.querySelector('.territory-record button')?.textContent.includes('Integrante cartográfico')");
+    await change('.territory-records input','cartográfico','input');
+    await waitFor("document.querySelector('.territory-record button')?.textContent.includes('Integrante cartográfico')");
+    await evaluate("document.querySelector('.territory-record button').click()");
+    await waitFor('document.querySelector("#person-detail").open');
+    await capture('ficha-territorio');
+    await evaluate('document.querySelector("#person-detail-close").click()');
+    await waitFor('!document.querySelector("#person-detail").open');
+    const afterCard=await evaluate('[qaTerritoryMap.getCenter().lat,qaTerritoryMap.getCenter().lng,qaTerritoryMap.getZoom()]');
+    verify(detailPosition.every((number,i)=>Math.abs(number-afterCard[i])<.002) &&
+        await evaluate("document.querySelector('.territory-records input').value==='cartográfico' && document.querySelector('.territory-trail').textContent.includes('0356')"),
+        'La ficha nominal conserva el mapa, la selección y la búsqueda.');
     await clickText('Distrito federal 01');
     await waitFor("document.querySelector('.territory-info button')?.textContent==='Ver secciones'");
     const restored=await evaluate('[qaTerritoryMap.getCenter().lat,qaTerritoryMap.getCenter().lng,qaTerritoryMap.getZoom()]');
     verify(snapshot.every((number,index)=>Math.abs(number-restored[index])<.002),'Volver al distrito restaura la extensión anterior.');
+    await evaluate("qaTerritoryMap.setView([25.66,-100.32],11,{animate:false});true");
+    const beforeChange=await evaluate("[qaTerritoryMap.getCenter().lat,qaTerritoryMap.getCenter().lng,qaTerritoryMap.getZoom()]");
     await change('[name=territory-type]','distrito_local');
     await waitFor("Object.values(qaTerritoryMap._layers).some(layer=>layer.feature?.properties.type==='distrito_local' && layer.options.interactive)");
+    const afterChange=await evaluate("[qaTerritoryMap.getCenter().lat,qaTerritoryMap.getCenter().lng,qaTerritoryMap.getZoom()]");
+    verify(beforeChange.every((value,i)=>Math.abs(value-afterChange[i])<.002),'Cambiar división conserva el centro y zoom de la vista actual.');
+    await clickText('Ocultar panel');
+    await waitFor("document.querySelector('.territory-results').hidden");
+    await clickText('Mostrar panel');
+    await waitFor("!document.querySelector('.territory-results').hidden");
+    await clickText('Vista general');
+    await new Promise(resolve=>setTimeout(resolve,350));
     const local=await colors();
     verify(Object.keys(local).length===26 && Object.values(local).every(item=>item[1]>0),'Los distritos locales usan polígonos completos coloreados.');
     await clickText('Distrito local 18');

@@ -5,6 +5,8 @@
     </header>
     <div data-territory-content></div>
 </section>
+<?php require_once __DIR__.'/../persons/detail.php'; ?>
+<script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <?php require_once __DIR__.'/assets.php'; ?>
 <script>
@@ -13,5 +15,6 @@
     function InitializeValues(url) {
         homeURL = url;
         window.SicratTerritory.start();
+        if (window.InitializePersonIdentity) InitializePersonIdentity();
     }
 </script>

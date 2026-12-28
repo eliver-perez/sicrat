@@ -39,6 +39,12 @@ class FileService
 		$actor=(new Access($this->repository))->actor();
 		$this->authorizeUpload($entity,$record,$organization,$process,$actor);
 		$source=$file['tmp_name'] ?? '';
+		if (in_array($file['error'] ?? null,[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true)) {
+			throw new \InvalidArgumentException('El archivo supera el límite de carga del servidor. Elige una imagen de menor tamaño.');
+		}
+		if (in_array($file['error'] ?? null,[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true)) {
+			throw new \InvalidArgumentException('La imagen supera el límite de carga de PHP. Prueba con una fotografía más pequeña.');
+		}
 		if (($file['error'] ?? UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK || !is_string($source) || !is_uploaded_file($source)) throw new \InvalidArgumentException('Carga inválida.');
 		$clientPath=$file['full_path'] ?? $file['name'] ?? '';
 		if (!is_string($clientPath) || $clientPath!==basename(str_replace('\\','/',$clientPath))) throw new \InvalidArgumentException('La carga no admite rutas del cliente.');
@@ -90,28 +96,64 @@ class FileService
 	 * El propietario se crea o autoriza dentro de la misma transacción que su fotografía.
 	 * Los archivos de la versión anterior se retiran después de confirmar la referencia nueva.
 	 */
-	public function personPhoto(?array $file, array $crop, callable $person): array
+	public function personPhoto(?array $file, array $crop, callable $person,string $operation='replace',?string $target=null): array
 	{
 		$source = $file === null ? null : $this->photoSource($file);
 		$actor = (new Access($this->repository))->actor();
-		return (new OperationLock($this->repository))->run('almacenamiento', function () use ($source,$crop,$person,$actor) {
+		return (new OperationLock($this->repository))->run('almacenamiento', function () use ($source,$crop,$person,$actor,$operation,$target) {
 			$createdPaths = $retiredPaths = [];
 			try {
-				$result = $this->repository->transaction(function () use ($source,$crop,$person,$actor,&$createdPaths,&$retiredPaths) {
+				$result = $this->repository->transaction(function () use ($source,$crop,$person,$actor,$operation,$target,&$createdPaths,&$retiredPaths) {
 					$result = $person();
 					if (!isset($result['record'])) return $result;
 					$record = $result['record'];
 					$organization = $result['organization'];
 					$old = $this->repository->one('SELECT fotografia FROM personas WHERE id=? AND organizacion=? FOR UPDATE',[$record,$organization]);
+					if (!$old) throw new HttpError('La persona no está disponible.',404);
 					$previous = $old['fotografia'] ?? null;
-					$new = null;
-					if ($source !== null) {
+					$limits = (new \App\Services\PhotoSettings($this->repository))->read();
+					$gallery = $this->repository->rows("SELECT id,uuid,ruta FROM archivos WHERE entidad='personas_fotografias'
+						AND entidad_id=? AND organizacion=? AND estado='activo' ORDER BY id FOR UPDATE",[$record,$organization]);
+					$selected = $previous;
+					if ($previous!==null && !in_array($previous,array_column($gallery,'id'),true)) {
+						throw new HttpError('Verifica primero el archivo de perfil existente.',409);
+					}
+					if ($target !== null) {
+						$selected = array_column($gallery,'id','uuid')[Values::binary($target)] ?? throw new HttpError('Fotografía no disponible en esta ficha.',404);
+					}
+					$instant = OperationalTime::now();
+					$new = $previous;
+					$processor = new ImageProcessor($limits['edge'],$limits['quality'],320,$limits['pixels'],$limits['maxEdge'],$limits['thumbnail']);
+					if ($operation==='replace' && !$previous && count($gallery)>=$limits['count']) {
+						throw new HttpError('La galería llegó al límite. Selecciona una fotografía para sustituir.',409);
+					}
+					if ($operation==='profile') {
+						$new = $selected;
+					} elseif ($operation==='crop') {
+						$normal = $this->repository->one("SELECT ruta,sha256 FROM archivos_variantes WHERE archivo=? AND variante='normal'",[$selected]);
+						$path = $this->storage->path($normal['ruta']);
+						if (!is_file($path) || !hash_equals($normal['sha256'],hash_file('sha256',$path))) throw new HttpError('No se pudo verificar la fotografía.',409);
+						$retiredPaths[] = $this->repository->one("SELECT ruta FROM archivos_variantes WHERE archivo=? AND variante='thumb'",[$selected])['ruta'];
+						$createdPaths['thumb'] = 'archivos/fotografias/'.Values::uuid().'/thumb.webp';
+						$thumb = $this->storage->path($createdPaths['thumb'],true);
+						$dimensions = $processor->reframe($path,$thumb,$crop);
+						$this->repository->execute("UPDATE archivos_variantes SET ruta=?,tamanio=?,sha256=?,ancho=?,alto=? WHERE archivo=? AND variante='thumb'",
+							[$createdPaths['thumb'],filesize($thumb),hash_file('sha256',$thumb),$dimensions['width'],$dimensions['height'],$selected]);
+					} elseif ($operation==='delete') {
+						if (!$selected) return $result;
+						if ($selected==$previous) {
+							$new = null;
+							foreach ($gallery as $item) if ($item['id']!=$selected) { $new=$item['id']; break; }
+						}
+					} else {
+						if ($operation==='add' && count($gallery)>=$limits['count']) throw new HttpError('Se alcanzó el límite de fotografías de esta persona.',409);
+						if (!$source) throw new \InvalidArgumentException('Selecciona una fotografía.');
+						if (filesize($source)>$limits['bytes']) throw new \InvalidArgumentException('La fotografía supera el límite permitido.');
+						$maxPixels = $limits['pixels'];
+						$maxEdge = $limits['maxEdge'];
 						$uuid = Values::uuid();
 						$directory = "archivos/fotografias/$uuid";
 						$createdPaths = ['normal'=>"$directory/normal.webp",'thumb'=>"$directory/thumb.webp"];
-						$maxPixels = Values::integer(env('PERSON_PHOTO_MAX_PIXELS',24000000),1,40000000);
-						$maxEdge = Values::integer(env('PERSON_PHOTO_MAX_EDGE',12000),512,16384);
-						$processor = new ImageProcessor(512, (int) env('IMAGE_WEBP_QUALITY',80), 128, $maxPixels, $maxEdge);
 						$converted = null;
 						try {
 							if (in_array((new \finfo(FILEINFO_MIME_TYPE))->file($source),['image/heic','image/heif'],true)) {
@@ -135,18 +177,20 @@ class FileService
 						}
 						$instant = OperationalTime::now();
 						$new = $this->store($uuid,$organization,null,'personas_fotografias',$record,$actor,'fotografia.webp',$variants,'EVIDENCIA',$instant);
-						$result['photo'] = $uuid;
+						$stored = $new;
+						if (($operation==='add' && $previous!==null) || ($operation==='replace' && $selected!=$previous)) $new=$previous;
 					}
-					if ($previous !== null || $new !== null) {
-						$instant ??= OperationalTime::now();
-						$this->repository->execute('UPDATE personas SET fotografia=?,f_actualizacion=?,actualizacion_utc=? WHERE id=?',[$new,OperationalTime::local($instant),$instant,$record]);
-						if ($previous !== null) {
-							$retiredPaths = array_column($this->repository->rows('SELECT ruta FROM archivos_variantes WHERE archivo=?',[$previous]),'ruta');
-							$this->repository->execute("UPDATE archivos SET estado='eliminado',retiro_utc=? WHERE id=?",[$instant,$previous]);
-						}
-						(new AuditService($this->repository))->record($organization,null,$new===null ? 'retirar_fotografia' : ($previous===null ? 'agregar_fotografia' : 'sustituir_fotografia'),
-							'personas',$record,['archivo'=>$previous],['archivo'=>$new],[],$actor,$instant);
+					if (($operation==='delete' || $operation==='replace') && $selected!==null) {
+						$retiredPaths = array_column($this->repository->rows('SELECT ruta FROM archivos_variantes WHERE archivo=?',[$selected]),'ruta');
+						$this->repository->execute("UPDATE archivos SET estado='eliminado',retiro_utc=? WHERE id=?",[$instant,$selected]);
 					}
+					$this->repository->execute('UPDATE personas SET fotografia=?,f_actualizacion=?,actualizacion_utc=? WHERE id=?',[$new,OperationalTime::local($instant),$instant,$record]);
+					$result['photo'] = $this->profileReference($new,$record,$organization);
+					(new AuditService($this->repository))->record($organization,null,match ($operation) {
+						'delete'=>'retirar_fotografia', 'replace'=>'sustituir_fotografia', 'profile'=>'perfil_fotografia',
+						'crop'=>'encuadrar_fotografia', default=>'agregar_fotografia'
+					},'personas',$record,['perfil'=>$previous,'archivo'=>$selected],
+						['perfil'=>$new,'archivo'=>$stored ?? $selected],[],$actor,$instant);
 					return $result;
 				});
 			} catch (\Throwable $error) {
@@ -158,19 +202,33 @@ class FileService
 		});
 	}
 
+	private function profileReference(?int $id,int $record,int $organization): ?string
+	{
+		if (!$id) return null;
+		$row = $this->repository->one("SELECT uuid FROM archivos WHERE id=? AND organizacion=? AND entidad_id=?
+			AND entidad='personas_fotografias' AND estado='activo'",[$id,$organization,$record]);
+		if (!$row) throw new HttpError('La referencia de perfil no es válida.',409);
+		return Values::uuidText($row['uuid']);
+	}
+
 	private function photoSource(array $file): string
 	{
 		$source = $file['tmp_name'] ?? null;
+		if (in_array($file['error'] ?? null,[UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE],true)) {
+			throw new \InvalidArgumentException('El archivo supera el límite de carga de PHP. Elige una imagen más pequeña.');
+		}
 		if (($file['error'] ?? UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK || !is_string($source) || !is_uploaded_file($source)) {
 			throw new \InvalidArgumentException('No se recibió una fotografía válida. Revisa el límite de carga.');
 		}
 		$size = filesize($source);
-		if (!$size || $size > Values::integer(env('PERSON_PHOTO_MAX_BYTES',10485760),1024,52428800)) {
+		$settings = (new \App\Services\PhotoSettings($this->repository))->read();
+		if (!$size || $size > $settings['bytes']) {
 			throw new \InvalidArgumentException('La fotografía está vacía o supera el tamaño permitido.');
 		}
 		$mime = (new \finfo(FILEINFO_MIME_TYPE))->file($source);
-		if (!in_array($mime,['image/jpeg','image/png','image/webp','image/heic','image/heif'],true)) {
-			throw new \InvalidArgumentException('Selecciona una imagen JPEG, PNG, WebP o HEIC compatible.');
+		$formats = $settings['formats'];
+		if (!in_array($mime,array_map(fn($format)=>'image/'.$format,$formats),true)) {
+			throw new \InvalidArgumentException('Formatos disponibles en este servidor: '.strtoupper(implode(', ',$formats)).'.');
 		}
 		return $source;
 	}
@@ -193,7 +251,7 @@ class FileService
 			$paths = glob($this->storage->path('archivos/fotografias').'/*/normal.webp') ?: [];
 			$paths = [...$paths, ...(glob($this->storage->path('archivos/fotografias').'/*/thumb.webp') ?: [])];
 			$active = array_flip(array_column($this->repository->rows("SELECT v.ruta FROM archivos_variantes v
-				JOIN archivos a ON a.id=v.archivo JOIN personas p ON p.fotografia=a.id
+				JOIN archivos a ON a.id=v.archivo JOIN personas p ON p.id=a.entidad_id AND p.organizacion=a.organizacion
 				WHERE a.entidad='personas_fotografias' AND a.estado='activo'"),'ruta'));
 			foreach ($paths as $path) {
 				$relative = substr($path,strlen($this->storage->root())+1);
@@ -232,7 +290,7 @@ class FileService
 	{
 		if (!in_array($variant,['normal','thumb'],true)) throw new \InvalidArgumentException('Variante inválida.');
 		$row=$this->repository->one("SELECT a.*,v.ruta variante_ruta,v.mime,v.tamanio variante_tamanio,v.sha256 variante_hash FROM archivos a JOIN archivos_variantes v ON v.archivo=a.id AND v.variante=? WHERE a.uuid=? AND a.estado='activo' AND (a.entidad<>'personas_fotografias' OR EXISTS
-			(SELECT 1 FROM personas p WHERE p.fotografia=a.id AND p.id=a.entidad_id AND p.organizacion=a.organizacion))",[$variant,Values::binary($uuid)]) ?? throw new HttpError('Archivo no disponible.',404);
+			(SELECT 1 FROM personas p WHERE p.id=a.entidad_id AND p.organizacion=a.organizacion))",[$variant,Values::binary($uuid)]) ?? throw new HttpError('Archivo no disponible.',404);
 		$actor=(new Access($this->repository))->actor(); $process=$row['proceso']===null ? null : (int) $row['proceso'];
 		$permission=match ($row['entidad']) {
 			'personas_fotografias' => 'personas.ver',

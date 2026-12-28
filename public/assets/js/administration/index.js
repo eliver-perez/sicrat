@@ -92,7 +92,7 @@ function InitializeValues(url) {
         const roleSelect=form('level-form').associated_role; const selectedRole=roleSelect.value;
         const roleRows=(await ui.request('structure-level-roles')).data; roleSelect.replaceChildren(); ui.option(roleSelect,'','Sin configurar'); roleRows.forEach(role=>ui.option(roleSelect,role.id,role.name)); roleSelect.value=selectedRole;
         const rows = (await ui.request('structure-levels')).data; element('level-list').replaceChildren();
-        rows.forEach(level => { const button = ui.text('button',`${level.order}. ${level.name} · ${level.active ? 'Activo' : 'Inactivo'}`,'btn block text-primary'); button.type='button'; button.addEventListener('click',() => { const fields=form('level-form'); fields.id.value=level.id; fields.name.value=level.name; fields.order.value=level.order; fields.associated_role.value=level.associated_role ?? ''; ['active','can_recruit','same_level'].forEach(key => fields[key].checked=Boolean(level[key])); territoryRules(level.territorial); }); element('level-list').append(button); });
+        rows.forEach(level => { const button = ui.text('button',`${level.order}. ${level.name} · ${level.active ? 'Activo' : 'Inactivo'}`,'btn block text-primary'); button.type='button'; button.addEventListener('click',() => { const fields=form('level-form'); fields.id.value=level.id; fields.name.value=level.name; fields.order.value=level.order; fields.associated_role.value=level.associated_role ?? ''; ['active','can_recruit','same_level','multiple_parents'].forEach(key => fields[key].checked=Boolean(level[key])); territoryRules(level.territorial); }); element('level-list').append(button); });
         const config=(await ui.request('structure-config')).data; ['auto_promote','approval_required'].forEach(key => form('structure-config-form')[key].checked=Boolean(config[key])); const approver=form('structure-config-form').approver;if(config.approver && !Array.from(approver.options).some(option=>option.value===config.approver))ui.option(approver,config.approver,config.approver_name || 'Cuenta que autoriza las transferencias');approver.value=config.approver || '';
     }
     async function roles() {
@@ -116,15 +116,15 @@ function InitializeValues(url) {
             users.forEach(user => ui.option(select,user.id,`${user.username} · ${user.name}`));
             if(!canManageUsers)return;const find=ui.text('button','Buscar cuenta','btn');find.type='button';find.className='btn ux-account-find';select.after(find);find.addEventListener('click',()=>ui.run(()=>visual.entitySelector({title:'Seleccionar cuenta',selected:select.value,load:async(search,offset)=>{const response=await ui.request('users?'+new URLSearchParams({search,offset,limit:25}));return {rows:response.data.users.map(user=>({value:user.id,label:user.username+' · '+user.name})),pagination:response.pagination};},choose:user=>{if(!Array.from(select.options).some(option=>option.value===user.value))ui.option(select,user.value,user.label);select.value=user.value;select.dispatchEvent(new Event('change'));}}),find));
         });
-        const activate = visual.tabs(element('administration-tabs'),button=>{
+        visual.tabs(element('administration-tabs'),button=>{
             element('phase3-message').hidden = button.id==='administration-tab-geocoding';
         });
         ['modules','levels','permissions'].forEach(key => element('administration-tab-' + key).hidden = !ui.allowed(state.me,{modules:'modulos.seleccionar',levels:'niveles.administrar',permissions:'permisos.administrar'}[key]));
         window.SicratGeocoding?.initialize(state.organizations);
         const requestedTab = new URLSearchParams(location.search).get('tab');
-        const requestedButton = ['geocoding','territory'].includes(requestedTab) ? element('administration-tab-'+requestedTab) : null;
+        const requestedButton = ['geocoding','photos','territory'].includes(requestedTab) ? element('administration-tab-'+requestedTab) : null;
         const initial = requestedButton ?? element('administration-tabs').querySelector('button:not([hidden])');
-        if (initial) activate(initial);
+        if (initial) initial.click();
         if (!state.election) { ui.state('Selecciona una elección de trabajo para configurar niveles y permisos electorales.'); return; }
         if (ui.allowed(state.me,'niveles.administrar')) {
             const capabilities=(await ui.request('operations/capabilities')).data;
@@ -145,7 +145,20 @@ function InitializeValues(url) {
     }
     element('module-organization').addEventListener('change',switchModules); element('module-context').addEventListener('change',switchModules);
     action('level-new',() => { element('level-form').reset(); form('level-form').id.value=''; territoryRules(); });
-    submit('level-form',async values => { const data=Object.fromEntries(values); ['active','can_recruit','same_level'].forEach(key => data[key]=values.has(key) ? 1 : 0); data.territorial = Object.fromEntries(['enabled','required','multiple','shared'].map(key=>[key,Number(values.has('territory_' + key))])); data.territorial.types = values.getAll('territory_types'); await ui.request(`structure-levels${data.id ? '/' + data.id : ''}`,data.id ? 'PUT' : 'POST',data); await levels(); ui.message('Nivel guardado.'); });
+    if (element('photo-settings')) {
+        const showLimits = ({data}) => {
+            for (const field of Array.from(element('photo-settings').elements)) if (field.name) field.value = data[field.name];
+            element('photo-formats').textContent = 'Formatos disponibles · '+data.formats.join(', ').toUpperCase();
+        };
+        element('administration-tab-photos').addEventListener('click',()=>ui.run(async ()=>{
+            showLimits(await ui.request('photo-settings'));
+        }));
+        submit('photo-settings',async values=>{
+            showLimits(await ui.request('photo-settings','PUT',Object.fromEntries(values)));
+            ui.message('Límites de fotografías guardados.');
+        });
+    }
+    submit('level-form',async values => { const data=Object.fromEntries(values); ['active','can_recruit','same_level','multiple_parents'].forEach(key => data[key]=values.has(key) ? 1 : 0); data.territorial = Object.fromEntries(['enabled','required','multiple','shared'].map(key=>[key,Number(values.has('territory_' + key))])); data.territorial.types = values.getAll('territory_types'); await ui.request(`structure-levels${data.id ? '/' + data.id : ''}`,data.id ? 'PUT' : 'POST',data); await levels(); ui.message('Nivel guardado.'); });
     submit('structure-config-form',async values => { await ui.request('structure-config','PUT',{auto_promote:values.has('auto_promote') ? 1 : 0,approval_required:values.has('approval_required') ? 1 : 0,approver:values.get('approver') || null}); ui.message('Reglas guardadas.'); });
     submit('role-form',async values => { await ui.request('roles','POST',Object.fromEntries(values)); await roles(); ui.message('Rol creado.'); });
     function permissionPath(values) { return values.get('target') === 'role' ? `roles/${values.get('role')}/permissions` : `users/${values.get('user')}/permissions`; }

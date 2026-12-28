@@ -16,7 +16,9 @@
     <button id="structure-territorial-history-open" class="btn" type="button" disabled>Historial territorial</button>
     <?php endif; ?>
     </div>
-    <nav class="ux-tabs" aria-label="Modo de consulta"><button id="structure-hierarchy" class="btn" type="button" aria-pressed="true">Estructura</button><button id="structure-all" class="btn" type="button" aria-pressed="false">Todos los integrantes</button></nav>
+    <nav class="ux-tabs" aria-label="Modo de consulta"><button id="structure-hierarchy" class="btn" type="button" aria-pressed="true">Estructura</button><button id="structure-all" class="btn" type="button" aria-pressed="false">Todos los integrantes</button><button type="button" id="structure-diagram" class="btn" aria-pressed="false">Organigrama</button></nav>
+    <div id="structure-diagram-root" hidden></div>
+    <div id="structure-traditional">
     <nav id="structure-breadcrumb" aria-label="Ruta de la estructura" class="structure-breadcrumb"></nav>
     <div id="structure-navigation" class="ux-section" aria-live="polite"></div>
     <div class="ux-actions"><button id="structure-mine" class="btn" type="button">Mi equipo</button><button id="structure-roots" class="btn" type="button">Inicio de la estructura</button></div>
@@ -33,6 +35,7 @@
         <div class="overflow-x-auto"><table class="min-w-full" id="structure-preview-table" hidden><thead><tr><th>Clave</th><th>Nombre</th><th>Nivel</th><th>Responsable directo</th><th>Equipo directo / total</th><th>Cuenta y estado</th><th>Acciones</th></tr></thead><tbody id="structure-preview-members"></tbody></table></div>
         <div id="structure-preview-pages" class="ux-actions mt-4" hidden><button id="structure-preview-previous" class="btn" type="button">Anterior</button><button id="structure-preview-next" class="btn" type="button">Siguiente</button></div>
     </section></div>
+    </div>
 </div>
 <dialog id="structure-container-dialog" class="card p-5 w-full max-w-xl"><form id="structure-container-form" class="grid gap-3"><h6 id="structure-container-title">Nueva estructura</h6><label id="structure-name-field">Nombre de la estructura<input name="name" class="form-input" maxlength="150" required></label><div id="structure-election-options"></div><button class="btn bg-primary text-white">Guardar</button><button type="button" data-close class="btn">Cerrar</button></form></dialog>
 <dialog id="structure-add-dialog" class="card p-5 w-full max-w-xl"><form id="structure-add-form" class="grid gap-3"><h6 id="structure-add-title">Agregar integrante</h6>

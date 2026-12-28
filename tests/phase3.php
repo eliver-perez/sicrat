@@ -68,6 +68,39 @@ $rootDetail=phase3Ok('/api/structures/' . $shared . '/members/' . $membership['A
 verify(!$rootDetail['has_account'] && $rootDetail['direct_count']===2 && $rootDetail['team_count']===4,'Integrante sin cuenta tiene equipo e identidad propia.');
 verify(count(phase3Ok('/api/structures/' . $shared . '/members/' . $membership['E'])['superiors'])===3,'Consulta de superiores y profundidad independiente del nivel.');
 $beforePersons=(int) $connection->query('SELECT COUNT(*) FROM personas')->fetchColumn();
+$graphPath = '/api/structures/'.$shared.'/coordination';
+$graphPage = phase3Ok($graphPath);
+verify($graphPage['nodes']!==[] && $graphPage['can_manage'],'El organigrama carga las raíces visibles por páginas.');
+$changeLinks = static function (string $action,string $boss,array $team) use ($graphPath,$membership): array {
+    $snapshot=phase3Ok($graphPath);
+    return ['action'=>$action,'superior'=>$membership[$boss],'members'=>array_map(fn($key)=>$membership[$key],$team),'version'=>$snapshot['version']];
+};
+phase3Status(409,$graphPath,'PUT',$changeLinks('add','F',['B']));
+$connection->exec('UPDATE niveles_organizacionales SET varios_superiores=1');
+phase3Ok($graphPath,'PUT',$changeLinks('add','F',['B','C']));
+$sharedTeam = phase3Ok($graphPath.'?member='.$membership['F'])['nodes'];
+verify(count($sharedTeam)===2 && count(array_filter($sharedTeam,fn($row)=>$row['additional']))===2,'Equipo coordinado por dos enlaces adicionales.');
+$rootMember = phase3Ok($graphPath.'?search=Fase3+A')['nodes'][0];
+verify($rootMember['total']===4,'El equipo principal conserva los indicadores.');
+$sharedRoot = phase3Ok($graphPath.'?search=Fase3+F')['nodes'][0];
+verify($sharedRoot['total']===4 && $sharedRoot['direct']===2,'Alcance completo e indirecto por coordinación.');
+phase3Ok($graphPath,'PUT',$changeLinks('remove','F',['C']));
+phase3Ok($graphPath,'PUT',$changeLinks('add','C',['D']));
+$diamond = phase3Ok($graphPath.'?search=Fase3+A')['nodes'][0];
+verify($diamond['total']===4 && $diamond['direct']===2,'Dos rutas a D y E cuentan una vez por persona.');
+phase3Status(409,'/api/structures/'.$shared.'/members/'.$membership['C'].'/state','PUT',['active'=>0]);
+phase3Status(409,'/api/structures/'.$shared.'/members/'.$membership['B'].'/transfers','POST',
+    ['mode'=>'equipo','destination'=>$membership['F'],'reason'=>'Resolver antes el superior adicional']);
+verify(phase3Ok('/api/structures/'.$shared.'/members/'.$membership['B'])['responsible']===$membership['A'],
+    'El traslado incompatible conserva la rama y sus relaciones.');
+phase3Status(409,$graphPath,'PUT',$changeLinks('add','D',['C']));
+phase3Ok($graphPath,'PUT',$changeLinks('remove','C',['D']));
+verify(phase3Ok('/api/structures/'.$shared.'/members/'.$membership['B'])['additional'][0]['id']===$membership['F'],
+    'El superior adicional es visible y conserva el principal.');
+phase3Status(409,$graphPath,'PUT',$changeLinks('add','F',['B']));
+phase3Status(422,$graphPath,'PUT',$changeLinks('add','B',['B']));
+phase3Ok($graphPath,'PUT',$changeLinks('remove','F',['B']));
+$connection->exec('UPDATE niveles_organizacionales SET varios_superiores=0');
 $independent=phase3Ok('/api/structures','POST',['name'=>'Equipo independiente','elections'=>[$elections[2]]])['id'];
 $independentMember=phase3Ok('/api/structures/' . $independent . '/members','POST',['person'=>$personIds['B'],'levels'=>[$elections[2]=>$levels[$elections[2]][2]]])['id'];
 verify((int) $connection->query('SELECT COUNT(*) FROM personas')->fetchColumn()===$beforePersons,'Las estructuras independientes reutilizan personas.');
@@ -121,6 +154,13 @@ verify(phase3Ok('/api/users/' . $clientAccount['id'] . '/accesses')['person']===
 
 // Alcances de información: una revocación individual limita incluso un permiso legado.
 phase3Grant($manager,'personas.ver',$elections[0],'directos');
+$connection->exec('UPDATE niveles_organizacionales SET varios_superiores=1');
+$versioned = $changeLinks('add','B',['C']);
+phase3Ok($graphPath,'PUT',$versioned);
+phase3Status(409,$graphPath,'PUT',[...$versioned,'action'=>'remove']);
+phase3Status(404,'/api/persons/'.$personIds['C'],'GET',null,'manager');
+phase3Ok($graphPath,'PUT',$changeLinks('remove','B',['C']));
+$connection->exec('UPDATE niveles_organizacionales SET varios_superiores=0');
 $direct=phase3Ok('/api/persons?limit=100', 'GET',null,'manager')['persons'];
 verify(array_column($direct,'id')===[$personIds['D']],'Alcance directo excluye persona propia, superior, hermano y nieto.');
 phase3Status(404,'/api/persons/' . $personIds['A'],'GET',null,'manager');

@@ -66,7 +66,7 @@ final class Explorer
     }
 
     public function layer(array $policy, string $state, string $type, string $mode, ?string $code, ?array $bbox,
-        ?string $parentType, ?string $parentCode, string $search, int $offset, int $limit): array
+        ?string $parentType, ?string $parentCode, string $search, int $offset, int $limit, ?string $branch = null): array
     {
         if (!Catalog::validState($state) || !array_key_exists($state,$policy)) throw new HttpError('Estado no autorizado.',404);
         if (!isset(self::DIVISIONS[$type]) || $code !== null && !Catalog::validCode($code)
@@ -80,8 +80,15 @@ final class Explorer
         if ($parentType !== null && !$parents) throw new HttpError('No hay una relación oficial disponible.',404);
 
         if ($mode === 'list') return $this->listing($release,$parents,$search,$offset,$limit);
-        if ($mode === 'info') {
-            $result = $this->info($layers,$release,$this->area($release,$code ?? '',$parents),$type);
+        if (in_array($mode,['info','people','members'],true)) {
+            $area = $this->area($release,$code ?? '',$parents);
+            $records = (new AreaRecords($this->db))->query($this->context(),$state,$type,$area,$layers['seccion'] ?? null,
+                $this->parentIds($layers,$area,$type),$mode,$search,$offset,$limit,$branch);
+            if ($mode!=='info') {
+                if (!isset($records['items'])) throw new HttpError('La consulta nominal no está disponible en este contexto.',403);
+                return $records;
+            }
+            $result = $this->info($layers,$release,$area,$type) + $records;
             return $result + ['state'=>Catalog::STATES[$state]];
         }
         if (in_array($mode,['view','detail'],true)) {
@@ -118,6 +125,9 @@ final class Explorer
     private function parentIds(array $layers, array $area, string $type): array
     {
         $sections = $layers['seccion'] ?? null;
+        if ($sections && $type==='estado') {
+            return array_column($this->db->rows("SELECT id FROM geo_territorial_areas WHERE version=? AND tipo='municipio_electoral'",[$sections['id']]),'id');
+        }
         if (!$sections || !in_array($type,['municipio','distrito_local','distrito_federal'],true)) return [];
         if ((int)$area['version'] === (int)$sections['id']) return [$area['id']];
         if ($type !== 'municipio') return [];

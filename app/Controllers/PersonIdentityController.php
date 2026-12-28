@@ -32,11 +32,24 @@ class PersonIdentityController extends Controller
         $response->success(['id' => $person['uuid'], 'code' => $person['code']], 'Persona registrada.', 201);
     }
 
+    public function photoSettings(Request $request, Response $response): void
+    {
+        $settings = new \App\Services\PhotoSettings(new CommonRepository((new Database())->getConnection()));
+        $response->success($settings->manage($request->method()==='GET' ? null : $request->input()));
+    }
+
+    public function gallery(Request $request, Response $response): void
+    {
+        $service = new PersonPhotoService(new CommonRepository((new Database())->getConnection()));
+        $response->success($service->gallery($request->route('id')));
+    }
+
     public function photo(Request $request, Response $response): void
     {
-        $file = $request->method()==='DELETE' ? null : ($request->file('photo') ?? []);
+        $needsUpload = in_array($request->input('action','replace'),['add','replace'],true);
+        $file = $request->method()==='DELETE' || !$needsUpload ? null : ($request->file('photo') ?? []);
         $photo = (new PersonPhotoService(new CommonRepository((new Database())->getConnection())))->change($request->route('id'),$file,$request->input());
-        $response->success(['photo'=>$photo],$file===null ? 'Fotografía retirada.' : 'Fotografía guardada.');
+        $response->success(['photo'=>$photo],$request->method()==='DELETE' ? 'Fotografía retirada.' : 'Fotografía actualizada.');
     }
 
     public function show(Request $request, Response $response): void { if (!is_uuid($request->route('id'))) throw new \App\Core\HttpError('La persona no está disponible.',404); $response->success($this->service()->detail($request->route('id'))); }

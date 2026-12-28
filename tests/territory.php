@@ -93,6 +93,47 @@ $db->execute("INSERT INTO permisos_usuarios (uuid,permiso,usuario,organizacion,p
 verify(request('capture','GET',$api)['status']===403,'La denegación individual prevalece sobre el tipo.');
 $db->execute("DELETE FROM permisos_usuarios WHERE usuario=2 AND permiso='territorio.ver'");
 
+$db->execute("UPDATE usuarios_procesos SET tipo_usuario=2 WHERE usuario=2 AND proceso=1");
+verify(request('capture','GET',$api)['status']===200,'El administrador dispone de Territorio por plantilla.');
+$db->execute("INSERT INTO permisos_usuarios_tipo (uuid,permiso,tipo,contexto,proceso,valor,alcance,f_actualizacion)
+    VALUES (?,'territorio.ver',2,'electoral',1,0,'eleccion',NOW())",[random_bytes(16)]);
+verify(request('capture','GET',$api)['status']===403,'Una revocación electoral prevalece sobre la plantilla.');
+$db->execute("DELETE FROM permisos_usuarios_tipo WHERE permiso='territorio.ver' AND tipo=2 AND proceso=1");
+$db->execute("INSERT INTO modulos_organizaciones (organizacion,modulo,autorizado,seleccionado,fecha) VALUES (1,'estructura',1,1,NOW())
+    ON DUPLICATE KEY UPDATE seleccionado=1,autorizado=1");
+$db->execute("INSERT INTO modulos_procesos (proceso,modulo,autorizado,seleccionado,fecha) VALUES (1,'estructura',1,1,NOW())
+    ON DUPLICATE KEY UPDATE seleccionado=1,autorizado=1");
+foreach (['estructura.ver','estructura.territorio_ver','personas.ver'] as $right) {
+    $db->execute("INSERT INTO permisos_usuarios (uuid,permiso,usuario,organizacion,proceso,valor,alcance,f_actualizacion)
+        VALUES (?,?,2,1,1,1,'eleccion',NOW())",[random_bytes(16),$right]);
+}
+$areaQuery = ['state'=>'19','type'=>'distrito_federal','code'=>'01'];
+foreach (['people','members'] as $mode) {
+    $nominal=request('capture','GET',$api.'/layer?'.http_build_query($areaQuery+['mode'=>$mode]));
+    verify($nominal['status']===200,'Consulta visible de '.$mode);
+    verify(isset($nominal['json']['data']['items']),'Consulta nominal paginada de '.$mode);
+}
+// La zona INE se enlaza al catálogo electoral por estado y número, no por cercanía.
+$qaTown = (int)$db->one('SELECT id FROM municipios WHERE estado=? AND clave=?',[$nl,'019'])['id'];
+$qaSection = $db->insert('INSERT INTO secciones_electorales (uuid,estado,municipio,seccion,registro,f_registro)
+    VALUES (?,?,?,356,1,NOW())',[random_bytes(16),$nl,$qaTown]);
+$db->execute("UPDATE geo_territorial_areas a JOIN geo_territorial_versiones v ON v.id=a.version
+    SET a.seccion=? WHERE v.entidad='19' AND a.tipo='seccion' AND a.clave='0356'",[$qaSection]);
+$db->execute('INSERT INTO secciones_procesos(proceso,seccion,activo,registrado_por,fecha,fecha_utc)
+    VALUES(1,?,1,1,NOW(),UTC_TIMESTAMP())',[$qaSection]);
+$qaPerson=(int)$db->one('SELECT id FROM personas WHERE organizacion=1 ORDER BY id LIMIT 1')['id'];
+$db->execute("UPDATE personas SET seccion=?,nombre='Integrante cartográfico',paterno='QA' WHERE id=?",[$qaSection,$qaPerson]);
+$db->execute('INSERT INTO personas_procesos (persona,proceso,activo,f_registro,registro_utc)
+    VALUES (?,1,1,NOW(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE activo=1',[$qaPerson]);
+$searchResult=$get($areaQuery+['mode'=>'people','search'=>'Integrante cartográfico'])['json']['data'];
+verify(array_column($searchResult['items'],'section')===['0356'],'El filtro territorial usa la sección del catálogo en la elección activa.');
+$get($areaQuery+['mode'=>'members','branch'=>'roots']);
+$get($areaQuery+['mode'=>'members','branch'=>App\Services\Common\Values::uuid()]);
+$db->execute("UPDATE permisos_usuarios SET valor=0 WHERE usuario=2 AND permiso='personas.ver' AND proceso=1");
+$get($areaQuery+['mode'=>'people'],403);
+$db->execute("DELETE FROM permisos_usuarios WHERE usuario=2 AND permiso IN ('personas.ver','estructura.ver','estructura.territorio_ver') AND proceso=1");
+$db->execute("UPDATE usuarios_procesos SET tipo_usuario=8 WHERE usuario=2 AND proceso=1");
+
 foreach (['distrito_federal'=>'01','distrito_local'=>'18','municipio'=>'19019'] as $type=>$code) {
     $parent=['state'=>'19','type'=>$type];
     $start=hrtime(true);
@@ -153,6 +194,8 @@ foreach ([
         'El mapa operativo conserva su entrada con Territorio deshabilitado en '.$path);
 }
 $db->execute("UPDATE modulos_organizaciones SET autorizado=1 WHERE organizacion=1 AND modulo='territorio'");
+$db->execute("INSERT INTO permisos_usuarios (uuid,permiso,usuario,organizacion,proceso,valor,alcance,f_actualizacion)
+    VALUES (?,'personas.ver',2,1,1,1,'eleccion',NOW())",[random_bytes(16)]);
 file_put_contents($temporaryDirectory.'/territory-performance.json',json_encode($stats,JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 file_put_contents($temporaryDirectory.'/territory-fixtures.json',json_encode(['process'=>$processIds[0],'otherProcess'=>$processIds[1],'password'=>$password]));
 echo json_encode($stats,JSON_UNESCAPED_UNICODE)."\nEvidencias: $temporaryDirectory\n";

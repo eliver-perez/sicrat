@@ -77,6 +77,11 @@ class PermissionRepository
                 if ($row['proceso'] !== null && !isset($specific[$row['permiso']])) { $electoral[$row['permiso']] = []; $specific[$row['permiso']] = true; }
                 $electoral[$row['permiso']][] = $row;
             }
+            // Una excepción electoral del módulo prevalece sobre la plantilla global de administración.
+            if (isset($specific['territorio.ver']) || isset($electoral['territorio.ver']) &&
+                array_filter($electoral['territorio.ver'],static fn($row)=>(int)$row['valor']===0)) {
+                unset($inherited['territorio.ver']);
+            }
             foreach ($electoral as $code => $rows) { $canonical[$code]=true; $inherited[$code] = [...($inherited[$code] ?? []), ...$rows]; }
         }
         $statement = $this->db->prepare("SELECT p.id permiso,p.modulo,pu.valor,pu.alcance FROM permisos_usuarios pu JOIN permisos p ON p.id=pu.permiso WHERE pu.usuario=? AND (pu.organizacion IS NULL OR pu.organizacion=?) AND ((pu.proceso IS NULL AND p.ambito IN ('global','ambos')) OR (pu.proceso=? AND p.ambito IN ('electoral','ambos'))) AND p.id<>'superadmin'");

@@ -60,6 +60,24 @@ class PersonsRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public function inTerritory(string $sections, array $args, int $organization, int $process,
+        string $search, int $offset, int $limit, bool $count): int|array
+    {
+        $params = [];
+        $where = $this->filters(['section'=>null,'search'=>$search],$params);
+        $from = " FROM personas p JOIN secciones_electorales se ON se.id=p.seccion
+            LEFT JOIN usuarios r ON r.id=p.registrado_por
+            WHERE p.organizacion=? AND p.seccion IN ($sections) AND ".self::ACTIVE_IN_PROCESS.$where;
+        $statement = $this->db->prepare(($count ? 'SELECT COUNT(*)' : "SELECT p.uuid,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) name,
+            se.seccion section_number").$from.($count ? '' : " ORDER BY p.paterno,p.nombre,p.id LIMIT ".($limit+1)." OFFSET $offset"));
+        $statement->execute([$organization,...$args,$process,$process,...$params]);
+        if ($count) return (int)$statement->fetchColumn();
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        return ['items'=>array_map(static fn($r)=>['id'=>\App\Services\Common\Values::uuidText($r['uuid']),
+            'name'=>$r['name'],'section'=>str_pad((string)$r['section_number'],4,'0',STR_PAD_LEFT)],array_slice($rows,0,$limit)),
+            'pagination'=>\App\Core\Pagination::response($rows,$limit,$offset)];
+    }
+
     private function filters(array $data, array &$params, bool $nameOnly = false): string
     {
         [$condition, $params] = (new ScopeRepository($this->db))->predicate('personas.ver', Auth::processId());

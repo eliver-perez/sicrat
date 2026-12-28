@@ -91,5 +91,29 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate}) => {
     await waitFor('document.querySelector("#territorial-editor-content .territory-chips")?.textContent.includes("Zona de prueba")');
     verify(await evaluate('document.querySelector("#territorial-editor-content .territory-chips").textContent.includes("Distrito local 02")'),
         'El buscador agrega la zona y conserva las asignaciones previas.');
+    await navigate('/structure/?structure='+fixture.structure);
+    await waitFor('document.querySelector("#structure-members button")');
+    await click('#structure-diagram');
+    await waitFor('document.querySelectorAll("#structure-diagram-root .coordination-node").length>=2');
+    await evaluate('Array.from(document.querySelectorAll(".coordination-node")).find(n=>n.textContent.includes("Raíz territorial QA")).querySelector("[aria-expanded]").click()');
+    await waitFor('document.querySelector("#structure-diagram-root .coordination-secondary .coordination-link")');
+    verify(await evaluate('document.querySelector("#structure-diagram-root .coordination-secondary").textContent.includes("Coordinación adicional")'),
+        'El organigrama diferencia la rama coordinada sin duplicar la persona.');
+    for (const [width,mode] of [[1440,'light'],[390,'dark']]) {
+        await call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<768});
+        await evaluate(`document.documentElement.dataset.theme='${mode}';document.getElementById('structure-diagram-root').scrollIntoView({block:'nearest'})`);
+        await new Promise(resolve=>setTimeout(resolve,250));
+        verify(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'Organigrama en '+width+' px sin desbordamiento de página.');
+        verify(await evaluate(String.raw`(()=>{
+            const node=document.querySelector('.coordination-node');
+            const luminance=selector=>getComputedStyle(node)[selector].match(/\d+/g).slice(0,3)
+                .map(n=>Number(n)/255).map(c=>c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4))
+                .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],.05);
+            const text=luminance('color'),bg=luminance('backgroundColor');
+            return Math.max(text,bg)/Math.min(text,bg)>=4.5;
+        })()`),'Contraste legible en las tarjetas de coordinación.');
+        const screenshot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+        fs.writeFileSync(path.join(directory,'coordinacion-'+mode+'.png'),Buffer.from(screenshot.data,'base64'),{mode:0o600});
+    }
     return checks;
 };

@@ -132,6 +132,17 @@ async function main() {
     await navigate('/structure/');
     await waitFor('document.querySelector("#structure-members button")');await evaluate('document.getElementById("structure-all").click()');
     await waitFor('document.querySelectorAll("#structure-members tr").length === 3'); checks++;
+    await evaluate('document.querySelector("#structure-diagram").click()');
+    await waitFor("document.querySelector('#structure-diagram-root .coordination-node')");
+    await evaluate('document.querySelector("#structure-diagram-root [aria-expanded=false]").click()');
+    await waitFor("document.querySelectorAll('#structure-diagram-root .coordination-node').length===3");
+    assert.equal(await evaluate('document.getElementById("structure-traditional").hidden'),true); checks++;
+    await evaluate("document.querySelector('#structure-diagram-root input[type=range]').value=80;document.querySelector('#structure-diagram-root input[type=range]').dispatchEvent(new Event('input'))");
+    await pause(220);
+    const chart=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+    fs.writeFileSync(path.join(directory,'organigrama.png'),Buffer.from(chart.data,'base64'),{mode:0o600});
+    await evaluate('document.querySelector("#structure-diagram").click()');
+    await waitFor('document.querySelectorAll("#structure-members tr").length === 3'); checks++;
     assert.equal(await evaluate('document.getElementById("phase3-message").textContent'),''); checks++;
     await evaluate('document.querySelector("#structure-members button").click()');
     await waitFor('document.getElementById("structure-member-dialog").open'); checks++;

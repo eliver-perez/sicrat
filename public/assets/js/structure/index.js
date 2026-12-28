@@ -107,6 +107,7 @@ function InitializeValues(url) {
         structureState.id = select.value || null; structureState.offset = 0;
         element('structure-member-pages').hidden = true;
         element('structure-add').disabled=!structureState.id;
+        element('structure-diagram').disabled=!structureState.id;
         if (structureMap) structureMap.launch.disabled = !structureState.id;
         for (const id of ['structure-territorial-map-open','structure-territorial-history-open']) {
             if (element(id)) element(id).disabled = !structureState.id;
@@ -117,7 +118,23 @@ function InitializeValues(url) {
             await loadMembers();
         } else {summary(null);clearPreview();element('structure-members').replaceChildren();element('structure-breadcrumb').replaceChildren();element('structure-navigation').replaceChildren(ui.text('p','No hay estructuras disponibles en esta elección. Un administrador puede crear o asociar una estructura antes de asignar responsables.','ux-help'));}
     }
+    const diagramRoot=element('structure-diagram-root');
+    action('structure-diagram',async ()=>{
+        if (!structureState.id) return;
+        const show=diagramRoot.hidden;
+        diagramRoot.hidden=!show;
+        element('structure-diagram').setAttribute('aria-pressed',String(show));
+        element('structure-traditional').hidden=show;
+        if (show) {
+            for (const id of ['structure-hierarchy','structure-all']) element(id).setAttribute('aria-pressed','false');
+            await SicratCoordination.mount(diagramRoot,structureState.id,{manage:true,openPersonCard:openPerson});
+        } else await loadMembers();
+    });
     async function loadMembers() {
+        diagramRoot.hidden=true;
+        diagramRoot.replaceChildren();
+        element('structure-diagram').setAttribute('aria-pressed','false');
+        element('structure-traditional').hidden=false;
         const version=++structureState.loadVersion;clearPreview();element('structure-panels').inert=true;element('structure-panels').setAttribute('aria-busy','true');
         try {
             const response = await ui.request(`structures/${structureState.id}?limit=25&offset=${structureState.offset}&parent=${encodeURIComponent(structureState.parent)}&search=${encodeURIComponent(structureState.flatSearch || '')}`);if(version!==structureState.loadVersion)return;const data = response.data;
@@ -293,6 +310,19 @@ function InitializeValues(url) {
         if(reset){structureState.superiors=[];team.replaceChildren(ui.text('h6','Equipo directo'));}
         structureState.superiors.push(...member.superiors);
         window.SicratStructureBreadcrumb(line,structureState.superiors,member,openMember);
+        if (reset && (member.additional?.length || member.shared_count)) {
+            const shared=ui.text('p','Antes de mover o dar de baja, revisa las coordinaciones adicionales en el organigrama.','ux-help');
+            const inspect=memberAction('Revisar coordinaciones','network',async ()=>{
+                element('structure-member-dialog').close();
+                if (!diagramRoot.hidden) diagramRoot.hidden=true;
+                element('structure-diagram').click();
+            });
+            shared.append(inspect);
+            line.append(shared);
+        }
+        for (const item of member.additional || []) {
+            line.append(memberAction('Superior adicional · '+item.name,'network',()=>openMember(item.id)));
+        }
         if(reset && !member.team.length)team.append(ui.text('p','Sin integrantes a cargo.','ux-help'));
         for(const person of member.team){
             const card=ui.text('div','','structure-team-card');card.tabIndex=0;card.setAttribute('role','link');card.setAttribute('aria-label',`Abrir equipo de ${person.name}`);

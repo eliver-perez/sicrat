@@ -16,6 +16,7 @@ use App\Repositories\ScopeRepository;
 use App\Repositories\StructureRepository;
 use App\Services\Operations\OperationalTime;
 use App\Services\Structure\TerritorialResponsibilities;
+use App\Services\Structure\SharedCoordination;
 use InvalidArgumentException;
 use Throwable;
 
@@ -191,11 +192,12 @@ class StructureService extends Service
         };
         $scope = new ScopeRepository($this->repository->connection());
         [$condition,$params] = $scope->predicate('estructura.ver',$process);
+        $reach = SharedCoordination::reach();
         $depthFilter = "rel.profundidad$depth";
         if ($branches !== []) {
             [$branchCondition,$branchParams] = $scope->predicate('estructura.ver',$process,'candidate');
             $slots = implode(',',array_fill(0,count($branches),'?'));
-            $authorizedFrom = " FROM estructura_relaciones link
+            $authorizedFrom = " FROM $reach link
                 JOIN estructura branch ON branch.id=link.descendiente AND branch.contenedor=? AND branch.activo=1
                 JOIN estructura_integrantes_procesos bp ON bp.integrante=branch.id AND bp.proceso=? AND bp.activo=1
                 JOIN personas candidate ON candidate.id=branch.persona
@@ -207,14 +209,14 @@ class StructureService extends Service
             if (!$picker) {
                 // EXISTS combina ramas sin multiplicar la fila de un descendiente compartido.
                 $condition .= " AND EXISTS (SELECT 1".$authorizedFrom."
-                    AND EXISTS (SELECT 1 FROM estructura_relaciones team WHERE team.ancestro=branch.id
+                    AND EXISTS (SELECT 1 FROM $reach team WHERE team.ancestro=branch.id
                         AND team.descendiente=e.id AND team.profundidad$depth))";
                 $params = [...$params,...$args];
                 $depthFilter = 'rel.profundidad>0';
             }
         }
         return [
-            'from' => " FROM estructura_relaciones rel
+            'from' => " FROM $reach rel
                 JOIN estructura e ON e.id=rel.descendiente
                 JOIN estructura anchor ON anchor.id=rel.ancestro AND anchor.activo=1 AND anchor.contenedor=e.contenedor
                 JOIN estructura_integrantes_procesos projection ON projection.integrante=e.id AND projection.proceso=? AND projection.activo=1
@@ -247,15 +249,20 @@ class StructureService extends Service
     private function mappedMember(array $member, int $process): array
     {
         [$scope,$params] = (new ScopeRepository($this->repository->connection()))->predicate('estructura.ver',$process);
-        $level = $this->repository->rows('SELECT n.uuid,n.nombre,n.orden,n.rol_asociado,ut.tipo rol_nombre FROM estructura_integrantes_procesos ep LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel LEFT JOIN usuarios_tipos ut ON ut.id=n.rol_asociado WHERE ep.integrante=? AND ep.proceso=?',[$member['id'],$process])[0] ?? [];
+        $reach = SharedCoordination::reach([(int)$member['id']]);
+        $level = $this->repository->rows('SELECT n.uuid,n.nombre,n.orden,n.varios_superiores,n.rol_asociado,ut.tipo rol_nombre FROM estructura_integrantes_procesos ep LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel LEFT JOIN usuarios_tipos ut ON ut.id=n.rol_asociado WHERE ep.integrante=? AND ep.proceso=?',[$member['id'],$process])[0] ?? [];
         return ['id'=>$this->uuidBinaryToString($member['uuid']),'person'=>$this->uuidBinaryToString($member['persona_uuid']),'code'=>$member['codigo_persona'],'name'=>$member['nombre'],
             'initials'=>mb_strtoupper(mb_substr($member['first_name'] ?? $member['nombre'],0,1).mb_substr($member['last_name'] ?? '',0,1)),
             'has_account'=>$member['usuario_uuid'] !== null,'account'=>$member['usuario_uuid'] ? $this->uuidBinaryToString($member['usuario_uuid']) : null,
             'active'=>(int) $member['activo'],'responsible'=>$member['responsable_uuid'] ? $this->uuidBinaryToString($member['responsable_uuid']) : null,
             'responsible_visible'=>$member['nodo_padre'] && $this->repository->rows("SELECT 1 FROM estructura e JOIN personas p ON p.id=e.persona WHERE e.id=? AND ($scope)",[$member['nodo_padre'],...$params]) !== [],
             'level'=>isset($level['uuid']) ? $this->uuidBinaryToString($level['uuid']) : null,'level_name'=>$level['nombre'] ?? null,'associated_role'=>$level['rol_asociado'] ?? null,'associated_role_name'=>$level['rol_nombre'] ?? null,'level_order'=>isset($level['orden']) ? (int) $level['orden'] : null,
-            'direct_count'=>(int) $this->repository->rows("SELECT COUNT(*) total FROM estructura e JOIN personas p ON p.id=e.persona WHERE e.nodo_padre=? AND e.activo=1 AND ($scope)",[$member['id'],...$params])[0]['total'],
-            'team_count'=>(int) $this->repository->rows("SELECT COUNT(*) total FROM estructura_relaciones r JOIN estructura e ON e.id=r.descendiente JOIN personas p ON p.id=e.persona WHERE r.ancestro=? AND r.profundidad>0 AND e.activo=1 AND ($scope)",[$member['id'],...$params])[0]['total']];
+            'multiple_parents'=>(bool)($level['varios_superiores'] ?? false),
+            'shared_count'=>(int)$this->repository->rows("SELECT COUNT(*) total FROM estructura_coordinadores edge
+                JOIN estructura e ON e.id=edge.integrante JOIN personas p ON p.id=e.persona
+                WHERE edge.superior=? AND e.activo=1 AND ($scope)",[$member['id'],...$params])[0]['total'],
+            'direct_count'=>(int) $this->repository->rows("SELECT COUNT(*) total FROM $reach r JOIN estructura e ON e.id=r.descendiente JOIN personas p ON p.id=e.persona WHERE r.ancestro=? AND r.profundidad=1 AND e.activo=1 AND ($scope)",[$member['id'],...$params])[0]['total'],
+            'team_count'=>(int) $this->repository->rows("SELECT COUNT(*) total FROM $reach r JOIN estructura e ON e.id=r.descendiente JOIN personas p ON p.id=e.persona WHERE r.ancestro=? AND r.profundidad>0 AND e.activo=1 AND ($scope)",[$member['id'],...$params])[0]['total']];
     }
 
     public function show(string $uuid, array $page, ?string $parent = null, string $search = ''): array
@@ -317,7 +324,11 @@ class StructureService extends Service
         [$condition,$params] = (new ScopeRepository($this->repository->connection()))->predicate('estructura.ver',$process);
         $limitSql = ' LIMIT ' . (int) $page['limit'] . ' OFFSET ' . (int) $page['offset'];
         $line = $this->repository->rows("SELECT e.uuid,p.uuid persona_uuid,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) nombre,r.profundidad FROM estructura_relaciones r JOIN estructura e ON e.id=r.ancestro JOIN personas p ON p.id=e.persona WHERE r.descendiente=? AND r.profundidad>0 AND ($condition) ORDER BY r.profundidad DESC" . $limitSql,[$member['id'],...$params]);
-        $team = $this->repository->rows("SELECT e.id,e.uuid,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) nombre,r.profundidad FROM estructura_relaciones r JOIN estructura e ON e.id=r.descendiente JOIN personas p ON p.id=e.persona WHERE r.ancestro=? AND r.profundidad=1 AND e.activo=1 AND ($condition) ORDER BY e.id" . $limitSql,[$member['id'],...$params]);
+        $reach = SharedCoordination::reach([(int)$member['id']]);
+        $shared = $this->repository->rows("SELECT e.uuid,p.uuid persona_uuid,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) nombre,1 profundidad
+            FROM estructura_coordinadores c JOIN estructura e ON e.id=c.superior JOIN personas p ON p.id=e.persona
+            WHERE c.integrante=? AND ($condition) ORDER BY e.id",[$member['id'],...$params]);
+        $team = $this->repository->rows("SELECT e.id,e.uuid,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) nombre,r.profundidad FROM $reach r JOIN estructura e ON e.id=r.descendiente JOIN personas p ON p.id=e.persona WHERE r.ancestro=? AND r.profundidad=1 AND e.activo=1 AND ($condition) ORDER BY e.id" . $limitSql,[$member['id'],...$params]);
         $full = $this->repository->members((int) $container['id'],false,[(int) $member['id']])[0];
         $map = fn ($row) => ['id'=>$this->uuidBinaryToString($row['uuid']),'person'=>$this->uuidBinaryToString($row['persona_uuid']),'name'=>$row['nombre'],'depth'=>(int) $row['profundidad']];
         $teamPage = array_slice($team,0,$page['limit']-1);
@@ -329,7 +340,13 @@ class StructureService extends Service
             try { (new PermissionRepository($this->repository->connection()))->require(Auth::id() ?? 0,'estructura.ver',(int) $projection['id']); $key=$this->uuidBinaryToString($projection['uuid']);$levels[$key] = isset($projection['nivel_uuid']) ? $this->uuidBinaryToString($projection['nivel_uuid']) : null;$levelOptions[$key]=$this->memberLevelOptions($member,(int)$projection['id']); }
             catch (HttpError $error) { if (!in_array($error->statusCode,[401,403],true)) throw $error; }
         }
-        return [...$this->mappedMember($full,$process),'levels'=>$levels,'level_options'=>$levelOptions,'superiors'=>array_map($map,array_slice($line,0,$page['limit']-1)),'team'=>array_map(fn ($row) => [...$this->mappedMember($teamMembers[$row['id']],$process),
+        $breakdown = $this->repository->rows("SELECT COALESCE(n.nombre,'Sin nivel') label,COUNT(*) total
+            FROM $reach r JOIN estructura e ON e.id=r.descendiente JOIN personas p ON p.id=e.persona
+            JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.activo=1 AND ep.proceso=?
+            LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel
+            WHERE r.ancestro=? AND r.profundidad>0 AND e.activo=1 AND ($condition)
+            GROUP BY n.id,n.nombre,n.orden ORDER BY n.orden,n.id",[$process,$member['id'],...$params]);
+        return [...$this->mappedMember($full,$process),'by_level'=>$breakdown,'levels'=>$levels,'level_options'=>$levelOptions,'additional'=>array_map($map,$shared),'superiors'=>array_map($map,array_slice($line,0,$page['limit']-1)),'team'=>array_map(fn ($row) => [...$this->mappedMember($teamMembers[$row['id']],$process),
                 'depth'=>(int)$row['profundidad'],'person_editable'=>isset($editable[$teamMembers[$row['id']]['persona']])],$teamPage),
             'superiors_pagination'=>\App\Core\Pagination::response($line,$page['limit']-1,$page['offset']),'team_pagination'=>\App\Core\Pagination::response($team,$page['limit']-1,$page['offset']),
             'participations'=>array_map(fn ($pe) => ['id'=>$this->uuidBinaryToString($pe['uuid']),'name'=>$pe['proceso'],'active'=>(int) $pe['activo']],$participations)];
@@ -431,8 +448,140 @@ class StructureService extends Service
         if ($previousLevel !== [] && $previousLevel[0]['nivel'] != $level) (new LevelRoleService($this->repository->connection()))->synchronize((int)$member['persona'],$process,$level,$instant);
     }
 
-    public function validateHierarchy(int $container): void
+    public function diagram(string $uuid, array $query, array $page): array
     {
+        return PermissionRepository::duringRead(function () use ($uuid,$query,$page) {
+            $container = $this->repository->container($this->uuidStringToBinary($uuid));
+            $process = $this->visible($container);
+            $scope = new ScopeRepository($this->repository->connection());
+            [$condition,$args] = $scope->predicate('estructura.ver',$process);
+            $root = null;
+            if (!empty($query['member'])) {
+                $root = $this->repository->member($this->uuidStringToBinary($query['member']),(int)$container['id']);
+                $scope->assertPerson((int)$root['persona'],'estructura.ver',$process);
+            }
+            $permission = (new PermissionRepository($this->repository->connection()))->effective(Auth::id() ?? 0,$process);
+            $can = fn ($code) => $permission['super'] || in_array($code,$permission['rights'],true);
+            [$nominal,$personArgs] = $can('personas.ver') ? $scope->predicate('personas.ver',$process) : ['0=1',[]];
+            $from = " JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.activo=1 AND ep.proceso=?
+                LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel
+                WHERE e.contenedor=? AND e.activo=1 AND ($condition)";
+            $params = [$process,$container['id'],...$args];
+            $search = trim((string)($query['search'] ?? ''));
+            if (mb_strlen($search)>160) throw new InvalidArgumentException('Acorta la búsqueda.');
+            $filters = '';
+            $filterArgs = [];
+            if ($root) {
+                $reach = SharedCoordination::reach([(int)$root['id']]);
+                $depth = $search==='' ? '=1' : '>0';
+                $filters = " AND EXISTS (SELECT 1 FROM $reach path WHERE path.ancestro=? AND path.descendiente=e.id AND path.profundidad$depth)";
+                $filterArgs[] = $root['id'];
+            } elseif ($search==='' && empty($query['list'])) {
+                [$bossScope,$bossArgs] = $scope->predicate('estructura.ver',$process,'candidate');
+                $filters = " AND NOT EXISTS (SELECT 1 FROM estructura b JOIN personas candidate ON candidate.id=b.persona
+                    WHERE b.id=e.nodo_padre AND b.activo=1 AND ($bossScope))";
+                $filterArgs = $bossArgs;
+            }
+            if ($search!=='') {
+                $filters .= " AND CONCAT_WS(' ',p.nombre,p.paterno,p.materno,p.codigo_persona) LIKE ?";
+                $filterArgs[] = "%$search%";
+            }
+            $limit = $page['limit']-1;
+            $rows = $this->repository->rows("SELECT e.id,e.uuid,e.nodo_padre,p.uuid person_uuid,
+                TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) name,n.nombre level_name,n.varios_superiores,
+                ($nominal) can_open,photo.uuid photo
+                FROM estructura e JOIN personas p ON p.id=e.persona
+                LEFT JOIN archivos photo ON photo.id=p.fotografia AND photo.organizacion=p.organizacion
+                    AND photo.entidad_id=p.id AND photo.entidad='personas_fotografias' AND photo.estado='activo'
+                $from $filters
+                ORDER BY p.nombre,e.id LIMIT ".(int)$page['limit'].' OFFSET '.(int)$page['offset'],[...$personArgs,...$params,...$filterArgs]);
+            $selected = array_slice($rows,0,$limit);
+            $ids = array_column($selected,'id');
+            $links = $counts = $territories = $primaryBoss = [];
+            if ($ids) {
+                $slots = implode(',',array_fill(0,count($ids),'?'));
+                foreach ($this->repository->rows("SELECT c.integrante,e.uuid,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) name
+                    FROM estructura_coordinadores c JOIN estructura e ON e.id=c.superior JOIN personas p ON p.id=e.persona
+                    WHERE c.integrante IN ($slots) AND ($condition) ORDER BY e.id",[...$ids,...$args]) as $edge) {
+                    $links[$edge['integrante']][] = ['id'=>$this->uuidBinaryToString($edge['uuid']),'name'=>$edge['name']];
+                }
+                foreach ($this->repository->rows("SELECT child.id,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) name
+                    FROM estructura child JOIN estructura e ON e.id=child.nodo_padre JOIN personas p ON p.id=e.persona
+                    WHERE child.id IN ($slots) AND e.activo=1 AND ($condition)",[...$ids,...$args]) as $boss) {
+                    $primaryBoss[$boss['id']] = $boss['name'];
+                }
+                $reach = SharedCoordination::reach($ids);
+                $counts = array_column($this->repository->rows("SELECT r.ancestro,COUNT(*) total,SUM(r.profundidad=1) direct
+                    FROM $reach r JOIN estructura e ON e.id=r.descendiente JOIN personas p ON p.id=e.persona
+                    JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.proceso=? AND ep.activo=1
+                    WHERE r.ancestro IN ($slots) AND r.profundidad>0 AND e.activo=1 AND ($condition) GROUP BY r.ancestro",
+                    [$process,...$ids,...$args]),null,'ancestro');
+                if ($can(TerritorialResponsibilities::READ)) {
+                    $territories = $this->territories()->assignments($container,$ids,$process);
+                }
+            }
+            $nodes = [];
+            foreach ($selected as $row) {
+                $id = $row['id'];
+                $nodes[] = ['id'=>$this->uuidBinaryToString($row['uuid']),'name'=>$row['name'],'level'=>$row['level_name'],
+                    'boss'=>$primaryBoss[$id] ?? null,'shared'=>$links[$id] ?? [],'multiple'=>(bool)$row['varios_superiores'],
+                    'additional'=>$root && $search==='' && $root['id']!=$row['nodo_padre'],
+                    'person'=>$row['can_open'] ? $this->uuidBinaryToString($row['person_uuid']) : null,
+                    'photo'=>$row['can_open'] && $row['photo'] ? $this->uuidBinaryToString($row['photo']) : null,
+                    'total'=>(int)($counts[$id]['total'] ?? 0),'direct'=>(int)($counts[$id]['direct'] ?? 0),
+                    'territories'=>$territories[$id] ?? null];
+            }
+            return ['nodes'=>$nodes,'version'=>(int)$container['version'],'can_manage'=>$can('estructura.administrar'),
+                'pagination'=>\App\Core\Pagination::response($rows,$limit,$page['offset'])];
+        });
+    }
+
+    public function coordinate(string $uuid, array $data): void
+    {
+        $this->transaction(function () use ($uuid,$data) {
+            $container = $this->locked($uuid);
+            $id = (int)$container['id'];
+            $this->visible($container);
+            $superior = $this->resolveMember($container,$data['superior'] ?? null);
+            $members = $data['members'] ?? null;
+            $action = $data['action'] ?? null;
+            if (!$superior || !is_array($members) || !array_is_list($members) || !$members || count($members)>100
+                || !in_array($action,['add','remove'],true)) {
+                throw new InvalidArgumentException('Selecciona un superior y entre uno y cien integrantes.');
+            }
+            if ((int)($data['version'] ?? -1)!==(int)$container['version']) {
+                throw new HttpError('La estructura cambió. Actualiza la consulta antes de guardar.',409);
+            }
+            $selected = [];
+            foreach ($members as $key) {
+                $child = $this->resolveMember($container,$key);
+                if (!$child || isset($selected[$child['id']]) || $child['id']==$superior['id'] || $child['nodo_padre']==$superior['id']) {
+                    throw new InvalidArgumentException('Elige integrantes distintos del superior y de su equipo principal.');
+                }
+                $selected[$child['id']] = $child;
+            }
+            $this->guard($container,'estructura.ver',[$superior['persona'],...array_column($selected,'persona')]);
+            $this->guard($container,'estructura.administrar',[$superior['persona'],...array_column($selected,'persona')]);
+            foreach ($selected as $child) {
+                $keys = [$superior['id'],$child['id']];
+                $present = $this->repository->rows('SELECT 1 FROM estructura_coordinadores WHERE superior=? AND integrante=?',$keys);
+                if ((bool)$present===($action==='add')) throw new HttpError('La relación ya existe o fue retirada. Actualiza la consulta.',409);
+                $this->repository->execute($action==='add'
+                    ? 'INSERT INTO estructura_coordinadores (superior,integrante) VALUES (?,?)'
+                    : 'DELETE FROM estructura_coordinadores WHERE superior=? AND integrante=?',$keys);
+                $link = ['additional'=>$data['superior']];
+                $this->repository->history($id,(int)$child['id'],$action==='add' ? 'alta_coordinacion' : 'retiro_coordinacion',
+                    $present ? $link : null,$present ? null : $link);
+            }
+            $this->validateHierarchy($id);
+        });
+    }
+
+    public function validateHierarchy(int $container, bool $refresh = true): void
+    {
+        $coordination = new SharedCoordination($this->repository);
+        $coordination->validate($container);
+        if ($refresh) $coordination->rebuild($container);
         $invalid = $this->repository->rows('SELECT e.id,parent_level.orden parent_order,child_level.orden child_order FROM estructura e JOIN estructura parent ON parent.id=e.nodo_padre JOIN estructura_integrantes_procesos child_ep ON child_ep.integrante=e.id AND child_ep.activo=1 JOIN estructura_integrantes_procesos parent_ep ON parent_ep.integrante=parent.id AND parent_ep.proceso=child_ep.proceso AND parent_ep.activo=1 JOIN niveles_organizacionales child_level ON child_level.id=child_ep.nivel JOIN niveles_organizacionales parent_level ON parent_level.id=parent_ep.nivel WHERE e.contenedor=? AND e.activo=1 AND (parent_level.orden>child_level.orden OR (parent_level.orden=child_level.orden AND parent_level.permite_mismo_nivel=0)) LIMIT 1',[$container]);
         if ($invalid !== []) {
             if ((int)$invalid[0]['parent_order'] === (int)$invalid[0]['child_order']) throw new InvalidArgumentException('Existen integrantes de este nivel asignados a responsables del mismo nivel. Reasígnalos o permite responsables del mismo nivel antes de guardar.');
@@ -664,6 +813,9 @@ class StructureService extends Service
             if ($active===(int) $member['activo']) throw new HttpError('El integrante ya tiene ese estado. Utiliza una transferencia para cambiar su responsable.',409);
             $instant=OperationalTime::now();
             if (!$active) {
+                if ($this->repository->rows('SELECT 1 FROM estructura_coordinadores WHERE superior=? OR integrante=? LIMIT 1',[$member['id'],$member['id']])) {
+                    throw new HttpError('Resuelve las coordinaciones adicionales en el organigrama antes de desactivar al integrante.',409);
+                }
                 $replacement=$this->resolveMember($container,$data['replacement'] ?? null);
                 if ($this->repository->children((int) $member['id'])!==[]) {
                     if (!$replacement) throw new InvalidArgumentException('Selecciona quién asumirá el equipo directo.');
@@ -706,7 +858,7 @@ class StructureService extends Service
         $params = [$user];
         $sql = 'SELECT DISTINCT e.id FROM estructura e JOIN usuarios u ON u.persona=e.persona JOIN estructura_integrantes_procesos ep ON ep.integrante=e.id AND ep.activo=1 WHERE u.id=? AND e.activo=1';
         if ($process !== null) { $sql .= ' AND ep.proceso=?'; $params[] = $process; }
-        foreach ($this->repository->rows($sql,$params) as $member) if ($this->repository->children((int) $member['id'])!==[]) throw new HttpError('Resuelve primero quién asumirá el equipo directo mediante una transferencia o reasignación.',409);
+        foreach ($this->repository->rows($sql,$params) as $member) if ($this->repository->children((int) $member['id'])!==[] || $this->repository->rows('SELECT 1 FROM estructura_coordinadores WHERE superior=? LIMIT 1',[$member['id']])) throw new HttpError('Resuelve primero quién asumirá el equipo directo mediante una transferencia o reasignación.',409);
     }
 
     private function move(array $container, array $member, ?array $destination, string $mode, ?array $replacement, string $reason,?string $instant=null): void
@@ -754,6 +906,9 @@ class StructureService extends Service
             if (mb_strlen($reason)>500) throw new InvalidArgumentException('El motivo es demasiado largo.');
             if ($destination && $this->repository->descendant((int) $member['id'],(int) $destination['id'])) throw new InvalidArgumentException('El cambio produciría un ciclo de responsabilidad.');
             if ($mode==='integrante' && $this->repository->children((int) $member['id'])!==[] && !$replacement) throw new InvalidArgumentException('Selecciona quién asumirá el equipo directo.');
+            if ($destination && $this->repository->rows('SELECT 1 FROM estructura_coordinadores WHERE superior=? AND integrante=?',[$destination['id'],$member['id']])) {
+                throw new HttpError('El destino ya coordina a esta persona. En el organigrama, retira explícitamente esa coordinación antes de solicitar el cambio de superior principal.',409);
+            }
             $approval = false;
             foreach ($elections as $process) $approval = $approval || (int) ($this->repository->rows('SELECT requiere_aprobacion FROM procesos_estructura_config WHERE proceso=?',[$process['id']])[0]['requiere_aprobacion'] ?? 1)===1;
             if (!$approval) { $this->move($container,$member,$destination,$mode,$replacement,$reason); return ['state'=>'aplicada']; }
@@ -807,16 +962,19 @@ class StructureService extends Service
             foreach ($original as $member) $mapping[$member['id']] = $this->repository->insert('INSERT INTO estructura (uuid,contenedor,persona,nivel,nombre_nodo,activo,f_asignacion,f_baja,asignacion_utc,baja_utc) VALUES (?,?,?,1,?,?,?,?,?,?)',[$this->generateUuidBinary(),$target['id'],$member['persona'],$member['nombre_nodo'],$member['activo'],$member['f_asignacion'],$member['f_baja'],$member['asignacion_utc'],$member['baja_utc']]);
             foreach ($original as $member) if ($member['nodo_padre']!==null) $this->repository->execute('UPDATE estructura SET nodo_padre=? WHERE id=?',[$mapping[$member['nodo_padre']],$mapping[$member['id']]]);
             foreach ($this->repository->rows('SELECT r.* FROM estructura_relaciones r JOIN estructura e ON e.id=r.ancestro WHERE e.contenedor=?',[$source['id']]) as $relation) $this->repository->execute('INSERT INTO estructura_relaciones VALUES (?,?,?)',[$mapping[$relation['ancestro']],$mapping[$relation['descendiente']],$relation['profundidad']]);
+            foreach ($this->repository->rows('SELECT c.* FROM estructura_coordinadores c JOIN estructura e ON e.id=c.integrante WHERE e.contenedor=?',[$source['id']]) as $edge) {
+                $this->repository->execute('INSERT INTO estructura_coordinadores (superior,integrante) VALUES (?,?)',[$mapping[$edge['superior']],$mapping[$edge['integrante']]]);
+            }
             foreach ($this->repository->elections((int) $target['id']) as $process) foreach ($original as $member) {
                 // El nivel es una configuración de la nueva elección; la copia de personas y relaciones siempre es completa.
                 $levelUuid = $data['levels'][$this->uuidBinaryToString($process['uuid'])][$this->uuidBinaryToString($member['uuid'])] ?? null;
-                $sourceLevel = $this->repository->rows('SELECT n.uuid,n.nombre,n.orden,n.activo,n.puede_reclutar,n.permite_mismo_nivel FROM estructura_integrantes_procesos ep JOIN niveles_organizacionales n ON n.id=ep.nivel WHERE ep.integrante=? ORDER BY ep.proceso=? DESC,ep.proceso LIMIT 1',[$member['id'],Auth::processId()])[0] ?? null;
+                $sourceLevel = $this->repository->rows('SELECT n.uuid,n.nombre,n.orden,n.activo,n.puede_reclutar,n.permite_mismo_nivel,n.varios_superiores FROM estructura_integrantes_procesos ep JOIN niveles_organizacionales n ON n.id=ep.nivel WHERE ep.integrante=? ORDER BY ep.proceso=? DESC,ep.proceso LIMIT 1',[$member['id'],Auth::processId()])[0] ?? null;
                 if ($levelUuid === null && $sourceLevel) {
                     $targetLevel = $this->repository->rows('SELECT uuid FROM niveles_organizacionales WHERE proceso=? AND orden=?',[$process['id'],$sourceLevel['orden']])[0] ?? null;
                     if (!$targetLevel) {
                         (new PermissionRepository($this->repository->connection()))->require(Auth::id() ?? 0,'niveles.administrar',(int) $process['id']);
                         $newUuid = $this->generateUuidBinary();
-                        $this->repository->execute('INSERT INTO niveles_organizacionales (uuid,proceso,nombre,orden,activo,puede_reclutar,permite_mismo_nivel,editado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?)',[$newUuid,$process['id'],$sourceLevel['nombre'],$sourceLevel['orden'],$sourceLevel['activo'],$sourceLevel['puede_reclutar'],$sourceLevel['permite_mismo_nivel'],Auth::id(),OperationalTime::local($instant),$instant]);
+                        $this->repository->execute('INSERT INTO niveles_organizacionales (uuid,proceso,nombre,orden,activo,puede_reclutar,permite_mismo_nivel,varios_superiores,editado_por,fecha,fecha_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$newUuid,$process['id'],$sourceLevel['nombre'],$sourceLevel['orden'],$sourceLevel['activo'],$sourceLevel['puede_reclutar'],$sourceLevel['permite_mismo_nivel'],$sourceLevel['varios_superiores'],Auth::id(),OperationalTime::local($instant),$instant]);
                         $targetLevel = ['uuid'=>$newUuid];
                     }
                     $levelUuid = $this->uuidBinaryToString($targetLevel['uuid']);
@@ -828,7 +986,7 @@ class StructureService extends Service
                     $data['territories'][$this->uuidBinaryToString($process['uuid'])][$this->uuidBinaryToString($member['uuid'])] ?? null,$instant,true);
             }
             foreach ($original as $member) {
-                $snapshotLevels = $this->repository->rows('SELECT pe.proceso,n.nombre,n.orden,n.activo,n.puede_reclutar,n.permite_mismo_nivel FROM estructura_integrantes_procesos ep JOIN procesos_electorales pe ON pe.id=ep.proceso LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel WHERE ep.integrante=?',[$member['id']]);
+                $snapshotLevels = $this->repository->rows('SELECT pe.proceso,n.nombre,n.orden,n.activo,n.puede_reclutar,n.permite_mismo_nivel,n.varios_superiores FROM estructura_integrantes_procesos ep JOIN procesos_electorales pe ON pe.id=ep.proceso LEFT JOIN niveles_organizacionales n ON n.id=ep.nivel WHERE ep.integrante=?',[$member['id']]);
                 $this->repository->history((int) $target['id'],$mapping[$member['id']],'clonacion_integrante',null,['source_member'=>$this->uuidBinaryToString($member['uuid']),'person'=>$member['persona'],'responsible'=>$member['nodo_padre'],'active'=>$member['activo'],'levels'=>$snapshotLevels],instant:$instant);
             }
             $this->validateHierarchy((int) $target['id']);

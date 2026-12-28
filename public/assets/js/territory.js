@@ -85,6 +85,11 @@
         let stateRequest, viewportRequest, listRequest, selectionRequest, typing, pagination;
         let stateView, boundaryCredits, mainCredits, parentCredits, fitState;
         let resumed = false;
+        let viewRevision = 0;
+        const cache = new Map();
+        const remember = () => {
+            if (state && type && !parent && map) cache.set(type,{selection,term:search.value,offset:pagination?.offset || 0});
+        };
         const cancel = () => {
             clearTimeout(typing);
             for (const request of [boot,stateRequest,viewportRequest,listRequest,selectionRequest]) request?.abort();
@@ -93,7 +98,7 @@
             cancel();
             if (!event.persisted) map?.remove();
         });
-        window.addEventListener('pageshow',event=>{if (event.persisted) location.reload();});
+        window.addEventListener('pageshow',event=>{if (event.persisted) {map?.invalidateSize();loadViewport();}});
 
         let catalog;
         try { catalog = await api('',{signal:boot.signal}); }
@@ -122,7 +127,17 @@
         const opacity = node('input');
         Object.assign(opacity,{type:'range',min:'8',max:'70',value:'36'});
         const [labels,labelField] = check('Etiquetas',false,refreshLabels);
-        const center = button('Centrar mapa',()=>fit(parent ? boundary : highlight ?? boundary ?? primary));
+        const center = button('Centrar selección',()=>fit(highlight ?? boundary ?? primary));
+        const general = button('Vista general',()=>{if (stateView) restore(stateView); else fit(boundary ?? primary);});
+        const zoomLabel = node('output','Zoom','territory-muted');
+        const toggle = button('Ocultar panel',()=>{
+            aside.hidden=!aside.hidden;
+            workspace.classList.toggle('territory-wide',aside.hidden);
+            toggle.textContent=aside.hidden ? 'Mostrar panel' : 'Ocultar panel';
+            toggle.setAttribute('aria-expanded',String(!aside.hidden));
+            map?.invalidateSize({pan:true,animate:false});
+        });
+        toggle.setAttribute('aria-expanded','true');
         const fullscreen = button('Pantalla completa',async ()=>{
             try {
                 if (document.fullscreenElement) await document.exitFullscreen();
@@ -131,7 +146,7 @@
         });
         fullscreen.hidden = !document.fullscreenEnabled;
         const appearance = node('div',null,'territory-actions territory-map-controls');
-        appearance.append(labelField,field('Opacidad',opacity),center,fullscreen);
+        appearance.append(labelField,field('Opacidad',opacity),center,general,fullscreen,zoomLabel,toggle);
         const credits = node('p',null,'territory-muted territory-credits');
         mapPane.append(canvas,appearance,credits);
 
@@ -277,7 +292,136 @@
             } catch (error) { if (!signal.aborted) listStatus.textContent=error.message; }
         }
 
+        let recordRequest;
+        function recordPanel(data) {
+            const modeList = node('div',null,'territory-actions territory-switch');
+            const body = node('div',null,'territory-records');
+            const query = {...current(),code:selection.code};
+            const areaName = selection.name;
+            const summary = node('div',null,'territory-counts');
+            const metric = (label,value)=>{
+                const item=node('div');
+                item.append(node('strong',Number(value).toLocaleString('es-MX')),node('span',label));
+                summary.append(item);
+            };
+            if (data.people!=null) metric('Personas registradas',data.people);
+            if (data.members!=null) {
+                metric('Integrantes',data.members);
+                metric('Responsables directos',data.leaders);
+            }
+            const pageState = {};
+            const records = mode=>{
+                const filters = pageState[mode] ??= {search:'',offset:0,hierarchy:false};
+                const input = node('input');
+                Object.assign(input,{type:'search',maxLength:90,value:filters.search,placeholder:'Buscar por nombre'});
+                const content = node('div');
+                const title = node('p',mode==='people' ? 'Personas por sección electoral registrada' : 'Responsabilidad territorial en la estructura','territory-muted');
+                let debounce;
+                async function branch(target,parent,offset=0) {
+                    const response = await layer({...query,mode,branch:parent,limit:10,offset});
+                    if (!target.isConnected) return;
+                    for (const member of response.items) target.append(memberRow(member,true));
+                    if (response.pagination.has_more) {
+                        const more=button('Más integrantes',async ()=>{
+                            try {await branch(target,parent,offset+10);more.remove();}
+                            catch(error) {more.textContent=error.message;}
+                        });
+                        target.append(more);
+                    }
+                }
+                function memberRow(row,tree) {
+                    const entry=node('article',null,'territory-record');
+                    const label=row.direct && row.indirect ? 'Directa y por equipo' : row.direct ? 'Directa' : 'Por equipo';
+                    entry.append(row.person ? button(row.name,()=>openPerson(row.person)) : node('strong',row.name),
+                        node('small',[row.container,row.level].filter(Boolean).join(' · ')),node('span',label,'territory-badge'));
+                    if (row.shared) entry.append(node('small','Incluye coordinación adicional','territory-boss'));
+                    if (row.boss) entry.append(node('small','Superior principal · '+row.boss,'territory-boss'));
+                    if (tree && row.expandable) {
+                        const children=node('div',null,'territory-team');
+                        children.hidden=true;
+                        const expand=button('Expandir equipo',async ()=>{
+                            children.hidden=!children.hidden;
+                            expand.setAttribute('aria-expanded',String(!children.hidden));
+                            expand.textContent=children.hidden ? 'Expandir equipo' : 'Contraer equipo';
+                            if (!children.hidden && !children.childElementCount) {
+                                expand.disabled=true;
+                                try {await branch(children,row.id);}
+                                catch(error) {children.append(node('p',error.message,'territory-muted'));}
+                                finally {expand.disabled=false;}
+                            }
+                        });
+                        expand.setAttribute('aria-expanded','false');
+                        entry.append(expand,children);
+                    }
+                    return entry;
+                }
+                async function read() {
+                    if (!content.isConnected) return;
+                    recordRequest?.abort();
+                    recordRequest = new AbortController();
+                    const {signal} = recordRequest;
+                    content.replaceChildren(node('p','Consultando…','territory-muted'));
+                    try {
+                        const page=await layer({...query,mode,limit:10,offset:filters.offset,...(filters.hierarchy ? {branch:"roots"} : {}),...(filters.search ? {search:filters.search} : {})},signal);
+                        if (signal.aborted || !content.isConnected) return;
+                        content.replaceChildren();
+                        if (!page.items.length) content.append(node('p','Sin coincidencias en tu alcance.','territory-muted'));
+                        for (const row of page.items) {
+                            if (mode==='members') {
+                                content.append(memberRow(row,filters.hierarchy));
+                                continue;
+                            }
+                            const entry=node('article',null,'territory-record');
+                            entry.append(button(row.name,()=>openPerson(row.id)), node('small','Sección '+row.section));
+                            content.append(entry);
+                        }
+                        const pager=node('div',null,'territory-actions');
+                        if (filters.offset) pager.append(button('Anterior',()=>{filters.offset-=10;read();}));
+                        if (page.pagination.has_more) pager.append(button('Más resultados',()=>{filters.offset+=10;read();}));
+                        content.append(pager);
+                    } catch (error) { if (!signal.aborted) content.replaceChildren(node('p',error.message,'territory-muted')); }
+                }
+                input.oninput=()=>{
+                    recordRequest?.abort();
+                    clearTimeout(debounce);
+                    filters.search=input.value.trim();
+                    filters.offset=0;
+                    debounce=setTimeout(read,220);
+                };
+                body.replaceChildren(title,field('Buscar',input));
+                if (mode==='members') body.append(button(filters.hierarchy ? 'Listado' : 'Vista jerárquica',()=>{
+                    filters.hierarchy=!filters.hierarchy;
+                    filters.offset=0;
+                    records(mode);
+                }));
+                body.append(content);
+                read();
+            };
+            const tab=(label,key,display)=>{
+                const control=button(label,()=>{
+                    recordRequest?.abort();
+                    for (const tab of modeList.children) tab.setAttribute('aria-pressed',String(tab===control));
+                    display();
+                });
+                control.setAttribute('aria-pressed',String(key==='summary'));
+                modeList.append(control);
+            };
+            tab('Resumen','summary',()=>body.replaceChildren(summary));
+            if (data.people!=null) tab('Personas','people',()=>records('people'));
+            if (data.members!=null) tab('Estructura','members',()=>records('members'));
+            if (data.sections) tab('Secciones','sections',()=>seeSections());
+            function seeSections() {
+                parent={type,code:selection.code,name:areaName,count:data.sections,geometry:selection.geometry,
+                    credits:selection.credits,view:snapshot(),stateView,search:search.value,offset:pagination?.offset || 0};
+                chooseDivision('seccion',parent.view);
+            }
+            if (data.sections) details.append(button('Ver secciones',seeSections));
+            if (modeList.childElementCount>1) details.append(modeList,body);
+            if (summary.childElementCount) body.append(summary);
+        }
+
         function showDetails(data) {
+            selection.sections=data.sections;
             const facts=node('dl');
             const add=(key,value)=>facts.append(node('dt',key),node('dd',value));
             add('Estado',state.name);
@@ -288,14 +432,13 @@
             if (data.sections != null) add('Secciones',data.sections.toLocaleString('es-MX'));
             if (data.municipalities?.length) add('Municipios',data.municipalities.join(', '));
             details.replaceChildren(node('h2',selection.name),facts);
-            if (data.sections) details.append(button('Ver secciones',()=>{
-                parent={type,code:selection.code,name:selection.name,count:data.sections,
-                    geometry:selection.geometry,credits:selection.credits,view:snapshot(),stateView};
-                chooseDivision('seccion',parent.view);
-            }));
+            add('División',divisions[type]);
+            recordPanel(data);
         }
 
         async function selectArea(row, zoom=true, known=null) {
+            recordRequest?.abort();
+            const revision=viewRevision;
             selectionRequest?.abort();
             selectionRequest=new AbortController();
             const {signal}=selectionRequest;
@@ -321,26 +464,29 @@
                 if (selection.geometry) {
                     highlight=L.geoJSON(selection.geometry,{interactive:false,style:feature=>({...style(feature),fillOpacity:0}),
                         pointToLayer:(feature,point)=>L.circleMarker(point,{radius:7,...style(feature)})}).addTo(map);
-                    if (zoom) fit(highlight);
+                    if (zoom && viewRevision===revision) fit(highlight);
                 }
                 showDetails(data);
+                if (aside.hidden) toggle.click();
             } catch (error) { if (!signal.aborted) details.append(node('p',error.message,'territory-muted')); }
         }
 
         function backToParent() {
             const previous=parent;
             parent=null;
-            chooseDivision(previous.type,previous.view,{code:previous.code,name:previous.name},previous.geometry && {
+            chooseDivision(previous.type,previous.view,{code:previous.code,name:previous.name,term:previous.search,offset:previous.offset},previous.geometry && {
                 features:[previous.geometry],metadata:previous.credits
             });
         }
 
         async function chooseDivision(nextType,view=null,selected=null,known=null) {
+            recordRequest?.abort();
             clearTimeout(typing);
             for (const request of [stateRequest,viewportRequest,listRequest,selectionRequest]) request?.abort();
             stateRequest=new AbortController();
             const {signal}=stateRequest;
             resumed=false;
+            const revision=viewRevision;
             fitState=nextType==='estado' && !view;
             type=divisionSelect.value=nextType;
             for (const overlay of [primary,boundary,highlight]) overlay?.remove();
@@ -358,13 +504,18 @@
             listTitle.textContent=parent ? `${parent.count.toLocaleString('es-MX')} secciones` : catalog.types[type];
             searchField.hidden=type==='estado';
             search.placeholder=numbered(type) ? 'Número oficial' : 'Nombre o clave oficial';
-            search.value='';
+            search.value=selected?.term ?? '';
+            pagination=null;
             status.textContent='Consultando cartografía…';
             try {
                 if (!map) {
                     await window.SicratMaps.ready();
                     if (signal.aborted) return;
                     map=window.SicratMaps.create(canvas,[23.6345,-102.5528],5,{preferCanvas:true});
+                    map.on('movestart',()=>{if (resumed) {viewRevision++;fitState=false;}});
+                    const showZoom=()=>zoomLabel.textContent='Zoom '+map.getZoom();
+                    map.on('zoomend',showZoom);
+                    showZoom();
                     map.on('moveend',()=>{
                         if (type==='localidad' || type==='seccion' && (!parent || parent.count>450)) loadViewport();
                         else refreshLabels();
@@ -381,18 +532,19 @@
                     boundary=L.geoJSON(extent,{interactive:false,style:{color:'#52677c',weight:1.3,fill:false}}).addTo(map);
                     boundaryCredits=extent.metadata;
                 }
-                if (view) restore(view);
-                else if (boundary) { fit(boundary); if (!parent) stateView=snapshot(); }
+                if (view && viewRevision===revision && (view.zoom!==map.getZoom() || !map.getCenter().equals(view.center))) restore(view);
+                else if (!view && boundary && viewRevision===revision) { fit(boundary); if (!parent) stateView=snapshot(); }
                 resumed=true;
                 updateCredits();
-                if (type!=='estado') loadList();
+                if (type!=='estado') loadList(selected?.offset ?? 0);
                 else {pages.hidden=true; listStatus.textContent='';}
                 loadViewport();
-                if (selected) selectArea(selected,false,known);
+                if (selected?.code) selectArea(selected,false,known);
             } catch (error) { if (!signal.aborted) status.textContent=error.message; }
         }
 
         function chooseState(code,requested) {
+            cache.clear();
             state=catalog.states.find(row=>row.code===code);
             stateSelect.value=state.code;
             if (catalog.states.length>1) {
@@ -411,8 +563,15 @@
 
         stateSelect.onchange=()=>chooseState(stateSelect.value);
         divisionSelect.onchange=()=>{
-            parent=null;
-            chooseDivision(divisionSelect.value,stateView);
+            const nextType=divisionSelect.value, view=map ? snapshot() : stateView;
+            remember();
+            const source=selection && {type,code:selection.code,name:selection.name,count:selection.sections,
+                geometry:selection.geometry,credits:selection.credits,view,stateView,search:search.value,offset:pagination?.offset};
+            const prior=parent;
+            parent=nextType==='seccion' && source?.count ? source : null;
+            const saved=prior?.type===nextType ? prior : cache.get(nextType);
+            chooseDivision(nextType,view,parent ? null : {...saved?.selection,...saved,term:saved?.search ?? saved?.term});
+
         };
         opacity.oninput=()=>primary?.setStyle(style);
         search.oninput=()=>{

@@ -6,6 +6,19 @@ namespace App\Services\Common;
 
 final class HeicImage
 {
+    public static function available(): bool
+    {
+        if (!function_exists('proc_open')) return false;
+        $binary = (string)env('PERSON_PHOTO_MAGICK_BINARY','');
+        try {
+            if ($binary==='' && PHP_OS_FAMILY==='Darwin' && is_executable('/usr/bin/sips')) {
+                return (bool)preg_match('/\bheic\b/i',self::run(['/usr/bin/sips','--formats']));
+            }
+            return str_starts_with($binary,'/') && is_executable($binary)
+                && preg_match('/^\s*HEIC\*?\s+\S+\s+r/m',self::run([$binary,'-list','format']))===1;
+        } catch (\InvalidArgumentException) { return false; }
+    }
+
     public static function convert(string $source, string $target, int $maxPixels, int $maxEdge = 12000): void
     {
         $binary = (string) env('PERSON_PHOTO_MAGICK_BINARY', '');

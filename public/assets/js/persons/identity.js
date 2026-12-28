@@ -25,7 +25,7 @@ let detailPhoto = null;
 let personEditOnly = false;
 let personEditOrigin = null;
 // Cada módulo monta el mismo diálogo e inicializa su base de aplicación.
-function openPerson(uuid, {edit = false, origin = null} = {}) {
+function openPerson(uuid, {edit = false, origin = null, relatedVisit = false} = {}) {
     const dialog = document.getElementById('person-detail');
     document.getElementById('person-related-actions').hidden = true;
     personRequestFromOpenDialog = dialog.open;
@@ -37,6 +37,7 @@ function openPerson(uuid, {edit = false, origin = null} = {}) {
             ShowToastMessage('No tienes permiso para editar a esta persona.','warning');
             return;
         }
+        if (!relatedVisit) personTrail.length=0;
         personRecord = person;
         selectedPerson = uuid;
         personEditable = editable;
@@ -47,6 +48,7 @@ function openPerson(uuid, {edit = false, origin = null} = {}) {
         if (!edit) showPersonConsult();
         renderPersonParticipations(person);
         showPersonStructure(person);
+        if (!edit) showDetailPage('record');
         const selector = $('#person-election-select').empty();
         person.participation_choices.forEach(election => selector.append($('<option>', {value:election.id,text:election.process})));
         $('#person-participation-options').prop('open',false).prop('hidden',!personCan('participate') || !person.participation_choices.length);
@@ -69,19 +71,37 @@ function personMode(editing) {
     detailMapCleanup?.(); detailMapCleanup = null;
     detailPhoto?.destroy(); detailPhoto = null;
     $('#person-edit-form').prop('hidden',!editing);
-    $('#person-consult, #person-context').prop('hidden',editing);
+    $('#person-consult, #person-context, #person-detail-tabs').prop('hidden',editing);
+    $('#person-gallery, #person-coordination').empty().prop('hidden',true);
     $('#person-edit').prop('hidden',editing || !personEditable);
     $('#person-edit-fields, #person-consult').empty();
+}
+
+function refreshPersonPortrait() {
+    const person = personRecord;
+    detailPhoto?.destroy();
+    if (window.SicratPersonPhoto) {
+        const photo = $('#person-portrait').empty();
+        detailPhoto = window.SicratPersonPhoto.mount(photo[0],{photo:person.photo,editable:false});
+        const portrait=photo[0].querySelector('img');
+        if (person.photo && portrait) {
+            const trigger=document.createElement('button');
+            trigger.type='button';
+            trigger.className='gallery-portrait';
+            trigger.title='Ampliar fotografía';
+            portrait.replaceWith(trigger);
+            trigger.append(portrait);
+            trigger.onclick=()=>showDetailPage('photos',true);
+        }
+    }
 }
 
 function showPersonConsult() {
     personMode(false);
     const person = personRecord, box = $('#person-consult');
-    if (window.SicratPersonPhoto) {
-        const photo = $('<div>',{class:'ux-full'});
-        box.append(photo);
-        detailPhoto = window.SicratPersonPhoto.mount(photo[0],{photo:person.photo,editable:false});
-    }
+    const photo = $('<div>',{class:'ux-full',id:'person-portrait'});
+    box.append(photo);
+    refreshPersonPortrait();
     const values = {...person,section:person.section_name,gender:person.gender_name,
         neighborhood:person.location?.neighborhood, locality:person.location?.localidad,
         municipality:person.location?.municipio,state:person.location?.estado};
@@ -325,15 +345,52 @@ function choosePersonNeighborhood(target, summary, current, localityTarget, post
     })();
 }
 
+const personTrail=[];
+function showDetailPage(page,preview=false) {
+    const dialog=document.getElementById('person-detail');
+    const fields=dialog.querySelector('#person-detail-tabs');
+    for (const tab of fields.querySelectorAll('[data-detail-page]')) tab.setAttribute('aria-pressed',String(tab.dataset.detailPage===page));
+    $('#person-consult,#person-context').prop('hidden',page!=='record');
+    const gallery=document.getElementById('person-gallery'), tree=document.getElementById('person-coordination');
+    gallery.hidden=page!=='photos';
+    tree.hidden=page!=='structure';
+    $('#person-edit').prop('hidden',page!=='record' || !personEditable);
+    if (page==='photos') SicratGallery.mount(gallery,personRecord,personEditable,preview);
+    if (page==='structure' && !tree.childElementCount) {
+        SicratCoordination.context(tree,personRecord,async id=>{
+            const saved={id:selectedPerson,scroll:dialog.scrollTop,tree:document.createDocumentFragment()};
+            personTrail.push(saved);
+            for (const child of Array.from(tree.childNodes)) saved.tree.append(child);
+            try { await openPerson(id,{relatedVisit:true}); dialog.scrollTop=0; }
+            catch {personTrail.pop();tree.append(saved.tree);}
+        });
+    }
+    document.getElementById('person-previous').hidden=!personTrail.length;
+}
 function InitializePersonIdentity(onSaved = () => {}) {
     SicratPhase3.base = homeURL;
     const dialog = document.getElementById('person-detail');
+    const previous = document.createElement('button');
+    Object.assign(previous,{id:'person-previous',className:'btn',textContent:'← Ficha anterior',type:'button',hidden:true});
+    document.getElementById('person-detail-actions').prepend(previous);
+    previous.onclick=async ()=>{
+        const saved=personTrail.pop();
+        if (!saved) return;
+        await openPerson(saved.id,{relatedVisit:true});
+        const tree=document.getElementById('person-coordination');
+        tree.replaceChildren(saved.tree);
+        showDetailPage('structure');
+        dialog.scrollTop=saved.scroll;
+    };
+    for(const tab of dialog.querySelectorAll('[data-detail-page]')) tab.onclick=()=>showDetailPage(tab.dataset.detailPage);
     dialog.addEventListener('close', () => {
         if (dialog.open) return;
         if (personRequestFromOpenDialog) personRequestVersion++;
         detailMapCleanup?.();
         detailMapCleanup = null;
         detailPhoto?.destroy(); detailPhoto = null;
+        personTrail.length=0;
+        $('#person-coordination, #person-gallery').empty();
         selectedPerson = personRecord = null;
         personEditable = personEditOnly = false;
         if (personEditOrigin?.isConnected) personEditOrigin.focus({preventScroll:true});

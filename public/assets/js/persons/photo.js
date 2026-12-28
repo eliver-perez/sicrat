@@ -33,7 +33,12 @@
 
         const side = element('div',{className:'min-w-0'});
         const actions = element('div',{className:'ux-actions'});
-        const accept = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
+        const accept = 'image/jpeg,image/png,image/webp';
+        let limits;
+        window.SicratPhase3?.request('photo-settings').then(({data})=>{
+            limits=data;
+            picker.accept=data.formats.map(f=>'image/'+f).join(',');
+        }).catch(()=>{});
         const picker = element('input',{type:'file',accept,hidden:true});
         const camera = element('input',{type:'file',accept:'image/*',hidden:true});
         camera.setAttribute('capture','environment');
@@ -55,7 +60,7 @@
                 input.addEventListener('input',draw);
                 return {key,input,value};
             });
-        const canvas = element('canvas',{width:128,height:128,hidden:true});
+        const canvas = element('canvas',{width:96,height:128,hidden:true});
         canvas.setAttribute('aria-label','Vista previa del recorte');
         frame.append(canvas);
         side.append(actions,picker,camera,crop,status);
@@ -65,10 +70,10 @@
             if (!file || !image.naturalWidth || !image.naturalHeight) return;
             const [x,y,zoom] = controls.map(({input})=>Number(input.value));
             const {naturalWidth:w,naturalHeight:h} = image;
-            const size = Math.min(w,h)/zoom;
+            const height = Math.min(w*4/3,h)/zoom, width = height*3/4;
             const context = canvas.getContext('2d');
-            context.clearRect(0,0,128,128);
-            context.drawImage(image,(w-size)*x,(h-size)*y,size,size,0,0,128,128);
+            context.clearRect(0,0,96,128);
+            context.drawImage(image,(w-width)*x,(h-height)*y,width,height,0,0,96,128);
             canvas.hidden = false;
             image.hidden = true;
             crop.hidden = false;
@@ -84,13 +89,14 @@
             status.textContent = '';
             preview(savedUrl());
         }
-        function select(event) {
+        async function select(event) {
             const selected = event.target.files[0];
             event.target.value = '';
             if (!selected) return;
             reset();
-            file = selected;
-            localUrl = URL.createObjectURL(selected);
+            try { file = limits && window.SicratGallery ? await SicratGallery.prepare(selected,limits) : selected; }
+            catch (error) { status.textContent=error.message; return; }
+            localUrl = URL.createObjectURL(file);
             preview(localUrl);
             clear.hidden = false;
             save.hidden = !person;

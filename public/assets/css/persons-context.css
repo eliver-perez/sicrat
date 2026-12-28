@@ -96,13 +96,16 @@
     gap: .75rem;
     flex-wrap: wrap;
 }
-.person-photo > img, .person-photo > canvas, .person-photo-avatar {
+.person-photo > img, .person-photo > canvas, .person-photo .gallery-portrait img, .person-photo-avatar {
     width: 4rem;
     height: 4rem;
     flex: 0 0 4rem;
     object-fit: cover;
     border-radius: .65rem;
 }
+.person-photo .gallery-portrait { display:block; border:0; background:transparent; padding:0; cursor:zoom-in; }
+.person-photo .gallery-portrait img { display:block; width:4rem; height:auto; aspect-ratio:3/4; object-fit:contain; }
+.person-photo :is(img,canvas) { height:auto; aspect-ratio:3/4; object-fit:contain; }
 .person-photo-avatar {
     display: grid;
     place-items: center;

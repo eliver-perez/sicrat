@@ -112,6 +112,9 @@ $router->post('/api/auth/election', [\App\Controllers\ElectoralContextController
 $router->get('/api/persons/map', [PersonsController::class, 'map'], 'persons.read');
 $router->get('/api/persons/{id}', [\App\Controllers\PersonIdentityController::class, 'show'], 'persons.read');
 $router->put('/api/persons/{id}', [\App\Controllers\PersonIdentityController::class, 'update'], 'persons.update');
+$router->get('/api/persons/{id}/photos', [\App\Controllers\PersonIdentityController::class,'gallery'], 'persons.read');
+$router->get('/api/photo-settings', [\App\Controllers\PersonIdentityController::class,'photoSettings'], 'authenticated');
+$router->put('/api/photo-settings', [\App\Controllers\PersonIdentityController::class,'photoSettings'], 'authenticated');
 $router->post('/api/persons/{id}/photo', [\App\Controllers\PersonIdentityController::class,'photo'], 'persons.update');
 $router->delete('/api/persons/{id}/photo', [\App\Controllers\PersonIdentityController::class,'photo'], 'persons.update');
 $router->post('/api/persons/{id}/participations', [\App\Controllers\PersonIdentityController::class, 'participation'], 'persons.participate');
@@ -142,6 +145,8 @@ $router->get('/api/person-imports/{id}/results', [\App\Controllers\PersonImportC
 // Fase 3: los servicios validan además permisos y alcance en cada contexto afectado.
 $router->get('/api/structures', [\App\Controllers\StructureController::class,'index'], 'structure.read');
 $router->post('/api/structures', [\App\Controllers\StructureController::class,'store'], 'structure.admin');
+$router->get('/api/structures/{id}/coordination', [\App\Controllers\StructureController::class,'coordination'], 'structure.read');
+$router->put('/api/structures/{id}/coordination', [\App\Controllers\StructureController::class,'coordination'], 'structure.admin');
 $router->get('/api/structures/{id}', [\App\Controllers\StructureController::class,'show'], 'structure.read');
 $router->post('/api/structures/{id}/elections', [\App\Controllers\StructureController::class,'associate'], 'structure.admin');
 $router->post('/api/structures/{id}/clone', [\App\Controllers\StructureController::class,'clone'], 'structure.admin');

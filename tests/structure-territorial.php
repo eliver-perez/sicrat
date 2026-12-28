@@ -58,6 +58,48 @@ $requiredPerson = phase3Ok('/api/persons','POST',['organization'=>$organizationI
 phase3Status(409,$base.'/members','POST',['person'=>$requiredPerson['id'],'responsible'=>$branch,'levels'=>[$election=>$single]]);
 phase3Status(409,$base.'/members','POST',['person'=>$requiredPerson['id'],'responsible'=>$branch,'levels'=>[$election=>$single],
     'territories'=>[$election=>['items'=>[$sectionRef]]]]);
+$enableSharing = static function (bool $enabled) use ($general,$rule):void {
+    phase3Ok('/api/structure-levels/'.$general,'PUT',['name'=>'Enlace configurable','order'=>1,'same_level'=>1,
+        'can_recruit'=>1,'associated_role'=>8,'multiple_parents'=>(int)$enabled,'territorial'=>$rule]);
+};
+$catalog->execute("INSERT INTO modulos_organizaciones (organizacion,modulo,autorizado,seleccionado,fecha)
+    VALUES (1,'territorio',1,1,NOW()) ON DUPLICATE KEY UPDATE seleccionado=1,autorizado=1");
+$processId = (int)$catalog->one('SELECT id FROM procesos_electorales WHERE uuid=?',[App\Services\Common\Values::binary($election)])['id'];
+$catalog->execute('INSERT INTO secciones_procesos(proceso,seccion,activo,registrado_por,fecha,fecha_utc)
+    VALUES(?,?,1,1,NOW(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE activo=1',[$processId,$section]);
+$sectionPath='/api/territory/layer?state=01&type=seccion&code=0100&mode=members';
+$areaTeam=phase3Ok($sectionPath);
+verify(count($areaTeam['items'])===3 && count(array_filter($areaTeam['items'],fn($row)=>$row['direct']))===2,
+    'El explorador distingue responsables y superiores visibles de la misma sección.');
+verify(array_column(phase3Ok($sectionPath.'&branch=roots')['items'],'id')===[$parent]
+    && array_column(phase3Ok($sectionPath.'&branch='.$parent)['items'],'id')===[$branch],
+    'La consulta jerárquica expande únicamente la rama vinculada al territorio.');
+$catalog->execute('UPDATE personas p JOIN estructura e ON e.persona=p.id SET p.seccion=? WHERE e.uuid=?',
+    [$section,App\Services\Common\Values::binary($branch)]);
+$nominalArea=phase3Ok(str_replace('mode=members','mode=people',$sectionPath));
+verify(count($nominalArea['items'])===1 && $nominalArea['items'][0]['section']==='0100',
+    'El padrón refleja la sección registrada de la persona y su participación, independientemente del encargo.');
+$enableSharing(true);
+$sharePath = $base.'/coordination';
+$shareData = static fn(string $action,string $boss,array $members): array=>[
+    'version'=>phase3Ok($sharePath)['version'],'action'=>$action,'superior'=>$boss,'members'=>$members,
+];
+phase3Ok($sharePath,'PUT',$shareData('add',$root2,[$branch,$leaf]));
+$combined = phase3Ok($map.'reach?member='.$root2);
+verify(!empty($combined['items'][0]['via_shared']) && empty($combined['items'][0]['via_primary']),
+    'El desglose de alcance muestra el origen por coordinación adicional.');
+verify($combined['counts']['seccion']===['direct'=>0,'indirect'=>1,'total'=>1] && $combined['counts']['zona']['total']===1,
+    'Las rutas de dos coordinaciones al mismo responsable aportan una sola vez cada territorio.');
+phase3Status(409,'/api/structure-levels/'.$general,'PUT',['name'=>'Enlace configurable','order'=>1,'same_level'=>1,
+    'can_recruit'=>1,'associated_role'=>8,'multiple_parents'=>0,'territorial'=>$rule]);
+phase3Ok($sharePath,'PUT',$shareData('add',$parent,[$leaf]));
+$dual=phase3Ok($map.'reach?member='.$parent.'&type=zona');
+verify(count($dual['items'])===1 && $dual['items'][0]['via_primary'] && $dual['items'][0]['via_shared'],
+    'Una asignación común conserva las dos vías de responsabilidad sin sumar dos veces.');
+phase3Ok($sharePath,'PUT',$shareData('remove',$parent,[$leaf]));
+phase3Ok($sharePath,'PUT',$shareData('remove',$root2,[$branch,$leaf]));
+verify(phase3Ok($map.'reach?member='.$root2)['items']===[],'Retirar la coordinación reconstruye el alcance sin retirar territorios.');
+$enableSharing(false);
 $direct = phase3Ok($map.'reach?member='.$leaf);
 verify($direct['counts']['seccion']===['direct'=>1,'indirect'=>0,'total'=>1],'Alcance directo sin subordinados.');
 phase3Status(404,$map.'reach?member='.$parent.'&state=28');
@@ -125,7 +167,6 @@ $vacant = phase3Ok($map.'options?type=seccion&state=01&unassigned=1&search=100')
 verify(count($vacant['items'])===1 && $vacant['items'][0]['id']===(string)$section,'La vacancia se limita a entidad y tipo consultados.');
 
 $rootRow = $catalog->one('SELECT id,persona,contenedor FROM estructura WHERE uuid=?',[App\Services\Common\Values::binary($root2)]);
-$processId = (int)$catalog->one('SELECT id FROM procesos_electorales WHERE uuid=?',[App\Services\Common\Values::binary($election)])['id'];
 $levelId = (int)$catalog->one('SELECT id FROM niveles_organizacionales WHERE uuid=?',[App\Services\Common\Values::binary($general)])['id'];
 $scoped = phase3Ok('/api/users','POST',['organization'=>$organizationIds[0],'username'=>'territorial-alcance-qa',
     'password'=>'Temporal QA territorio 2026','type'=>8,'name'=>'Alcance territorial QA','process'=>$election,
@@ -179,11 +220,23 @@ $volume = phase3Ok($map.'reach?member='.$root2.'&reach=indirect');
 $elapsed = (hrtime(true)-$started)/1e6;
 verify($volume['counts']['zona']===['direct'=>0,'indirect'=>1,'total'=>1] && count($volume['items'])===1,
     'Una rama de 1.500 integrantes adicionales deduplica el alcance en todos los niveles.');
+$startGraph = hrtime(true);
+$largePage = phase3Ok($base.'/coordination?member='.$root2.'&limit=12');
+verify(count($largePage['nodes'])===12 && $largePage['pagination']['has_more'],
+    'El diagrama de 1.500 integrantes abre por ramas y no envía el subárbol completo.');
+echo sprintf("Organigrama con 1.500 integrantes adicionales: %.1f ms HTTP.\n",(hrtime(true)-$startGraph)/1e6);
 $directory = phase3Ok($map.'territory?type=zona&ref='.$zone['id'].'&limit=25');
 verify(count($directory['items'])===25 && $directory['has_more'],'Los responsables numerosos se paginan.');
 echo sprintf("Alcance territorial con 1.500 integrantes adicionales: %.1f ms HTTP.\n",$elapsed);
 
 $save($parent,[$sectionRef,$stateRef,$municipalRef,$federalRef,$localRef]);
+if (in_array('--structure-territorial-browser',$argv,true)) {
+    // Ejemplo de coordinación adicional para el recorrido visual al final de las pruebas.
+    $catalog->execute('UPDATE niveles_organizacionales SET varios_superiores=1,permite_mismo_nivel=1
+        WHERE uuid IN (?,?)',[App\Services\Common\Values::binary($general),
+            App\Services\Common\Values::binary($levels[$processIds[0]][1])]);
+    phase3Ok($sharePath,'PUT',$shareData('add',$parent,[$branch]));
+}
 file_put_contents($temporaryDirectory.'/structure-territorial.json',json_encode([
     'election'=>$election,'structure'=>$structure,'parent'=>$parent,'branch'=>$branch,
 ],JSON_THROW_ON_ERROR));

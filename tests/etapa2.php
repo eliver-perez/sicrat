@@ -139,11 +139,11 @@ $photo = phase3Ok($photoPath)['photo'];
 $full = request('admin','GET','/media/'.$photo);
 $thumb = request('admin','GET','/media/'.$photo.'?size=thumb');
 verify($full['status']===200 && str_contains($full['headers']['cache-control'],'no-store')
-    && getimagesizefromstring($full['body'])[0]===512 && getimagesizefromstring($full['body'])[1]===512
-    && getimagesizefromstring($thumb['body'])[0]===128,'Variantes cuadradas protegidas y límites correctos.');
+    && getimagesizefromstring($full['body'])[0]===600 && getimagesizefromstring($full['body'])[1]===800
+    && getimagesizefromstring($thumb['body'])[0]===240 && getimagesizefromstring($thumb['body'])[1]===320,'Fotografía completa y miniatura vertical protegidas.');
 $decoded = imagecreatefromstring($full['body']);
 $top = imagecolorsforindex($decoded,imagecolorat($decoded,256,5));
-$bottom = imagecolorsforindex($decoded,imagecolorat($decoded,256,506));
+$bottom = imagecolorsforindex($decoded,imagecolorat($decoded,300,794));
 verify($top['red']>$top['blue'] && $bottom['blue']>$bottom['red'] && !str_contains($full['body'],'EXIF'),
     'Orientación JPEG verificada por píxeles y salida WebP sin metadatos.');
 verify(request('guest','GET','/media/'.$photo)['status']===401,'La fotografía requiere sesión.');
@@ -153,6 +153,30 @@ verify($external['status']===200 && in_array(request('capture','GET','/media/'.$
     'El acceso a la foto de otra organización se rechaza.');
 $late = stagePhoto($plainPath.'/photo',$jpeg);
 verify($late['status']===200 && phase3Ok($plainPath)['photo']===$late['data']['data']['photo'],'Carga posterior disponible en la ficha.');
+$album = phase3Ok($photoPath.'/photos');
+verify($album['items'][0]['id']===$photo && $album['items'][0]['profile'] && $album['items'][0]['by']!=='' && $album['items'][0]['date'],
+    'La primera fotografía es el perfil y registra quién la cargó y cuándo.');
+$secondUpload = stagePhoto($photoPath.'/photo',$jpeg,['action'=>'add']);
+$pair = phase3Ok($photoPath.'/photos')['items'];
+verify($secondUpload['status']===200 && count($pair)===2 && $pair[0]['id']===$photo,'Agregar otra foto conserva la primera referencia.');
+$alternate = $pair[1]['id'];
+phase3Ok($photoPath.'/photo','POST',['action'=>'profile','target'=>$alternate]);
+verify(phase3Ok($photoPath)['photo']===$alternate && request('admin','GET','/media/'.$photo)['status']===200,'Seleccionar el perfil conserva ambas normales.');
+phase3Ok($photoPath.'/photo','POST',['action'=>'crop','target'=>$alternate,'crop_zoom'=>2,'crop_x'=>1]);
+verify(request('admin','GET','/media/'.$alternate)['body']===$full['body'] && request('admin','GET','/media/'.$alternate.'?size=thumb')['body']!==$thumb['body'],
+    'El encuadre regenera sólo la miniatura.');
+phase3Ok($photoPath.'/photo','DELETE',['target'=>$alternate]);
+verify(phase3Ok($photoPath)['photo']===$photo && request('admin','GET','/media/'.$alternate)['status']===404,
+    'Retirar el perfil selecciona la otra fotografía privada.');
+$limits=phase3Ok('/api/photo-settings');
+phase3Status(403,'/api/photo-settings','PUT',$limits,'manager');
+phase3Status(422,'/api/photo-settings','PUT',['quality'=>101]+$limits);
+verify(phase3Ok('/api/photo-settings')['quality']===$limits['quality'],'Una configuración inválida no cambia la calidad activa.');
+phase3Ok('/api/photo-settings','PUT',['quality'=>75,'thumbnail'=>72]+$limits);
+verify(phase3Ok('/api/photo-settings')['thumbnail']===72,'La configuración global admite calidades independientes.');
+phase3Ok('/api/photo-settings','PUT',['count'=>1]+$limits);
+verify(stagePhoto($photoPath.'/photo',$jpeg,['action'=>'add'])['status']===409,'Límite configurable de galería en servidor.');
+phase3Ok('/api/photo-settings','PUT',$limits);
 $oldRow = $repository->one('SELECT ruta FROM archivos WHERE uuid=?',[Values::binary($photo)]);
 $replacement = stagePhoto($photoPath.'/photo',$jpeg,['crop_x'=>'1','crop_y'=>'0','crop_zoom'=>'2']);
 verify($replacement['status']===200 && phase3Ok($photoPath)['photo']!==$photo && !is_file($private->path($oldRow['ruta']))
@@ -169,6 +193,10 @@ try {
     unlink($storageDirectory);
     rename($storageDirectory.'-test',$storageDirectory);
 }
+$backupExtra = stagePhoto($photoPath.'/photo',$jpeg,['action'=>'add']);
+$extraId = phase3Ok($photoPath.'/photos')['items'][1]['id'];
+phase3Ok($photoPath.'/photo','POST',['action'=>'crop','target'=>$extraId,'crop_x'=>0,'crop_zoom'=>2]);
+$galleryPaths = array_column($repository->rows("SELECT v.ruta FROM archivos_variantes v JOIN archivos a ON a.id=v.archivo WHERE a.uuid=?",[Values::binary($extraId)]),'ruta');
 $archive = new BackupArchive($private);
 $snapshot = $archive->snapshot();
 $manifest = ['files'=>$snapshot,'changed'=>array_keys($snapshot),'deleted'=>[]];
@@ -178,6 +206,9 @@ $archive->create($zip,$manifest);
 $archive->extract($zip,$manifest,$restore);
 verify(hash_file('sha256',$restore->path($newRow['ruta']))===hash_file('sha256',$private->path($newRow['ruta']))
     && is_file($restore->path(dirname($newRow['ruta']).'/thumb.webp')), 'Respaldo y restauración verifican ambos archivos.');
+verify($backupExtra['status']===200 && count($galleryPaths)===2 && array_reduce($galleryPaths,
+    fn($ok,$path)=>$ok && hash_file('sha256',$restore->path($path))===hash_file('sha256',$private->path($path)),true),
+    'El respaldo conserva también la fotografía secundaria y su encuadre independiente.');
 if (in_array('--phase4',$argv,true)) {
     $photoRestoreDb = 'sicrat_phase1_test_'.bin2hex(random_bytes(6));
     $connection->exec('CREATE DATABASE `'.$photoRestoreDb.'` CHARACTER SET utf8mb4');
@@ -192,6 +223,12 @@ if (in_array('--phase4',$argv,true)) {
         $preview = $restores->preview($backupId);
         $restoreId = $restores->request($backupId,$preview['confirmation'],$preview['review']);
         $restores->perform($restoreId);
+        $restoredGallery = $repository->rows('SELECT v.ruta FROM `'.$photoRestoreDb.'`.archivos_variantes v
+            JOIN `'.$photoRestoreDb.'`.archivos a ON a.id=v.archivo WHERE a.uuid=?',[Values::binary($extraId)]);
+        verify(count($restoredGallery)===2 && array_reduce($restoredGallery,
+            fn($ok,$entry)=>$ok && is_file($restoreFiles.'/'.$entry['ruta'])
+                && hash_file('sha256',$restoreFiles.'/'.$entry['ruta'])===hash_file('sha256',$private->path($entry['ruta'])),true),
+            'La restauración completa conserva las dos variantes de la foto secundaria y su encuadre.');
         $restored = $repository->one('SELECT a.ruta FROM `'.$photoRestoreDb.'`.personas p
             JOIN `'.$photoRestoreDb.'`.archivos a ON a.id=p.fotografia WHERE p.uuid=?',[Values::binary($photoPerson)]);
         verify($restored && $restored['ruta']===$newRow['ruta']
@@ -438,12 +475,18 @@ if (is_string($sourceCsv) && is_file($sourceCsv)) {
     unset($_ENV['GEOCODING_SYNTHETIC_ENABLED']);
 }
 $expiry=OperationalTime::fromUtc($cacheTime['expira_en']);
-$batches->prune($expiry->modify('-1 second'));
-verify($repository->one('SELECT sugerencia FROM geocodificacion_items WHERE id=?',[$cacheTime['id']])['sugerencia']!==null,
-    'La sugerencia se conserva un segundo antes de expirar.');
-$batches->prune($expiry);
-verify($repository->one('SELECT sugerencia FROM geocodificacion_items WHERE id=?',[$cacheTime['id']])['sugerencia']===null,
-    'La sugerencia caduca al alcanzar el corte UTC.');
+// Aislar el adelanto del reloj para que Chrome reciba el lote vigente al finalizar.
+$connection->beginTransaction();
+try {
+    $batches->prune($expiry->modify('-1 second'));
+    verify($repository->one('SELECT sugerencia FROM geocodificacion_items WHERE id=?',[$cacheTime['id']])['sugerencia']!==null,
+        'La sugerencia se conserva un segundo antes de expirar.');
+    $batches->prune($expiry);
+    verify($repository->one('SELECT sugerencia FROM geocodificacion_items WHERE id=?',[$cacheTime['id']])['sugerencia']===null,
+        'La sugerencia caduca al alcanzar el corte UTC.');
+} finally {
+    $connection->rollBack();
+}
 verify((new App\Core\Migrations($connection))->run()===[],'Migraciones de Etapa 2 reejecutables.');
 file_put_contents($temporaryDirectory.'/etapa2.json',Values::json(['person'=>$photoPerson,'organization'=>$orgId,'lot'=>$lot,'photo'=>$jpeg]));
 echo 'Etapa 2: '.($checks-$stageStart)." comprobaciones HTTP/BD.\n";

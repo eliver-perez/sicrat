@@ -10,10 +10,11 @@ class SettingsRepository
 {
     public function __construct(private PDO $db) {}
 
-    // El esquema actual no implementa ajustes. SettingsService conserva sus valores por defecto.
     public function getGlobalById(string $id): ?array
     {
-        return null;
+        $statement = $this->db->prepare('SELECT valor,tipo FROM ajustes_globales WHERE clave=?');
+        $statement->execute([$id]);
+        return $statement->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
     public function getById(string $id, int $organization): ?array

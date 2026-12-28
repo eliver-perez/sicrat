@@ -21,6 +21,17 @@ class StructureController extends Controller
     {
         $limit = $page['limit']-1; $response->json(['success'=>true,'data'=>array_slice($rows,0,$limit),'pagination'=>Pagination::response($rows,$limit,$page['offset'])]);
     }
+    public function coordination(Request $request, Response $response): void
+    {
+        $service = $this->service();
+        if ($request->method()==='GET') {
+            $response->success($service->diagram($request->route('id'),$request->query(),$this->page($request)));
+            return;
+        }
+        $service->coordinate($request->route('id'),$request->input());
+        $response->success(null,'Coordinación actualizada.');
+    }
+
     public function index(Request $request, Response $response): void { $page=$this->page($request); $this->paged($response,$this->service()->index($page,$request->query('assignment')==='1'),$page); }
     public function assignmentOptions(Request $request, Response $response): void { $response->success($this->service()->assignmentOptions($request->route('id'),$this->page($request),(string)$request->query('search',''),$request->query('parent'))); }
     public function store(Request $request, Response $response): void { $response->success($this->service()->create($request->input()),'Estructura creada.',201); }

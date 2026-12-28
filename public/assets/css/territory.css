@@ -105,3 +105,22 @@
     .territory-explorer .territory-canvas { height: clamp(305px,51vh,450px); }
     .territory-explorer-controls .territory-field { flex-basis: auto; }
 }
+
+.territory-explorer .territory-workspace.territory-wide {grid-template-columns:minmax(0,1fr)}
+.territory-map-controls output {font-variant-numeric:tabular-nums;font-size:.8rem}
+.territory-counts {display:grid;gap:.45rem;grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));margin-block:.65rem}
+.territory-counts>div,.territory-record {display:grid;gap:.3rem;padding:.65rem;border-radius:.5rem;border:1px solid var(--territory-border);font-size:.85rem}
+.territory-counts strong {font-size:1.32rem;color:var(--sicrat-primary)}
+.territory-info .territory-switch {gap:.25rem;margin-block:.5rem}
+.territory-switch .btn[aria-pressed=true] {color:white;background:var(--sicrat-primary)}
+.territory-record {margin-block:.45rem;overflow-wrap:anywhere}
+.territory-record .btn {text-align:left;width:fit-content;white-space:normal;margin:0}
+.territory-badge {font-size:.78rem;color:var(--territory-ink);padding:.25rem .5rem;border-radius:.35rem;background:color-mix(in srgb,var(--sicrat-primary) 14%,transparent);width:fit-content}
+.territory-records {min-width:0}
+.territory-boss {border-left:2px solid var(--sicrat-primary);padding-left:.45rem}
+.territory-explorer .territory-results .coordination-plane {max-height:40vh}
+.territory-explorer .territory-results .coordination-node {background:var(--territory-surface)}
+
+.territory-team {min-width:0;margin-inline-start:.35rem;padding-inline-start:.4rem;border-inline-start:2px solid var(--sicrat-primary)}
+.territory-team .territory-record {padding:.5rem;border-width:0 0 1px;border-radius:0}
+.territory-team .territory-team .territory-team {margin-inline-start:0;padding-inline-start:.15rem}

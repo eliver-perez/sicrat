@@ -15,6 +15,13 @@ $personCapabilities ??= [
         <summary>Acciones relacionadas</summary>
         <div id="person-related-buttons" class="ux-actions"></div>
     </details>
+    <nav class="ux-tabs" id="person-detail-tabs" aria-label="Ficha de persona">
+        <button class="btn" type="button" data-detail-page="record" aria-pressed="true">Ficha</button>
+        <button class="btn" type="button" data-detail-page="structure" aria-pressed="false">Estructura</button>
+        <button class="btn" type="button" data-detail-page="photos" aria-pressed="false">Fotografías</button>
+    </nav>
+    <div id="person-gallery" class="ux-section" hidden></div>
+    <div id="person-coordination" class="ux-section" hidden></div>
     <div id="person-consult"></div>
     <form id="person-edit-form" hidden>
         <div id="person-edit-fields" class="ux-full"></div>
@@ -34,6 +41,9 @@ $personCapabilities ??= [
     <form id="person-detail-close-form" method="dialog" hidden></form>
 </dialog>
 <?php require_once __DIR__.'/map-assets.php'; ?>
+<link rel="stylesheet" href="<?= escape_html(asset('css/person-gallery.css')); ?>">
+<script src="<?= escape_html(asset('js/structure/coordination.js')); ?>"></script>
+<script src="<?= escape_html(asset('js/persons/gallery.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/photo.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/structure-assignment.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/identity.js')); ?>"></script>

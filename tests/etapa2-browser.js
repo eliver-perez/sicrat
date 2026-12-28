@@ -27,8 +27,44 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
     await navigate('/persons/');
     await waitFor('typeof openPerson==="function" && document.getElementById("select-persons-organization").options.length>=1');
     await evaluate(`openPerson(${JSON.stringify(fixture.person)}); true`);
-    await waitFor('document.querySelector("#person-consult .person-photo img")?.naturalWidth===128');
+    await waitFor('document.querySelector("#person-consult .person-photo img")?.naturalWidth===240');
     check(await evaluate('document.querySelector("#person-consult .person-photo img").src.includes("/media/")'),'Vista protegida en ficha.');
+    await click('[data-detail-page=photos]');
+    await waitFor("document.querySelector('#person-gallery .gallery-preview img')?.naturalWidth>0");
+    await click('#person-gallery .gallery-preview');
+    await waitFor("document.querySelector('#person-gallery .gallery-reader img')?.naturalWidth===600");
+    await shot('galeria-ampliada');
+    await evaluate('document.querySelector("#person-gallery .gallery-reader button").click()');
+    const picker=await call('DOM.getDocument');
+    const upload=await call('DOM.querySelector',{nodeId:picker.root.nodeId,selector:'#person-gallery input[multiple]'});
+    await call('DOM.setFileInputFiles',{nodeId:upload.nodeId,files:[fixture.photo,fixture.photo]});
+    await waitFor("document.querySelectorAll('#person-gallery .person-gallery-card').length===4");
+    await evaluate('Array.from(document.querySelectorAll("#person-gallery button")).find(b=>b.textContent.includes("Usar de perfil")).click()');
+    await waitFor("document.querySelector('#person-gallery .gallery-preview img')?.naturalWidth===240 && !document.querySelector('#person-gallery>div').inert");
+    check(await evaluate('!document.querySelector("#person-gallery").hidden && document.querySelectorAll("#person-gallery .gallery-preview").length===4'),'La carga múltiple y el cambio de perfil mantienen abierta la galería.');
+    await waitFor('Array.from(document.querySelectorAll("#person-gallery .gallery-preview img")).every(img=>img.naturalWidth>0)');
+    await shot('galeria');
+    await setViewport(390);
+    await theme('dark');
+    await pause(150);
+    check(await evaluate('document.querySelector("#person-detail").scrollWidth<=document.querySelector("#person-detail").clientWidth+1'),
+        'Galería móvil en tema oscuro sin desbordamiento horizontal.');
+    await shot('galeria-movil-oscuro');
+    await setViewport(1280);
+    await theme('light');
+    await evaluate('Array.from(document.querySelectorAll("#person-gallery button")).find(b=>b.textContent.includes("Encuadrar")).click()');
+    await waitFor('document.querySelector("#person-gallery canvas") && document.querySelector("#person-gallery .gallery-reader img").naturalWidth');
+    await waitFor('document.querySelector("#person-gallery .person-crop-panel")?.getBoundingClientRect().bottom<=innerHeight');
+    await shot('galeria-encuadre');
+    await evaluate('document.querySelector("#person-gallery input[type=range]").value=.85;document.querySelector("#person-gallery input[type=range]").dispatchEvent(new Event("input"))');
+    await evaluate('Array.from(document.querySelectorAll("#person-gallery button")).find(b=>b.textContent.includes("Guardar encuadre")).click()');
+    await waitFor('document.querySelectorAll("#person-gallery .person-gallery-card").length===4 && !document.querySelector("#person-gallery canvas")');
+    check(await evaluate('document.querySelector("#person-gallery .gallery-preview img").naturalWidth===240'),'El reencuadre conserva la galería y el tamaño de la miniatura.');
+
+    await click('[data-detail-page=structure]');
+    await waitFor("document.querySelector('#person-coordination').textContent.trim().length>0");
+    await shot('ficha-estructura');
+    await click('[data-detail-page=record]');
     for (const width of [320,390,768,1280,1920]) {
         await setViewport(width);
         for (const mode of ['light','dark']) {
@@ -47,7 +83,7 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
     const {nodeId} = await call('DOM.querySelector',{nodeId:root.nodeId,selector:'#person-edit-fields .person-photo input[type=file]'});
     await call('DOM.setFileInputFiles',{nodeId,files:[fixture.photo]});
     await waitFor('document.querySelector("#person-edit-fields .person-photo canvas")?.hidden===false');
-    check(await evaluate('document.querySelector("#person-edit-fields .person-photo canvas").width===128'),'Vista previa cuadrada.');
+    check(await evaluate('document.querySelector("#person-edit-fields .person-photo canvas").width===96'),'Vista previa vertical.');
     await evaluate(`Array.from(document.querySelectorAll('#person-edit-fields button')).find(b=>b.textContent.includes('Descartar selección')).click()`);
     await evaluate("Array.from(document.querySelectorAll('#person-edit-fields button')).find(b=>b.textContent.includes('Seleccionar localidad')).click()");
     await waitFor('document.querySelector("#person-neighborhood-dialog select[aria-label=Estado]")?.options.length>1');
@@ -57,6 +93,10 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
         'Selector confirma localidad sin colonia.');
     await shot('localidad-rural');
     await evaluate('document.getElementById("person-neighborhood-dialog").close(); document.getElementById("person-detail").close()');
+    await navigate('/administration/?tab=photos');
+    await waitFor("document.querySelector('#photo-settings [name=edge]')?.value==='1920'");
+    check(await evaluate("document.querySelector('#photo-settings [name=count]').value==='10'"),'Límites de galería del Superadministrador.');
+    await shot('configuracion-fotos');
     await navigate('/administration/?tab=geocoding');
     await waitFor('document.querySelectorAll("#geocoding-providers section").length===2');
     check(await evaluate('document.getElementById("geocoding-providers").textContent.includes("Saldo del proveedor")'),'Panel de cuotas.');

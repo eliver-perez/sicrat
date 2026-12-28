@@ -47,7 +47,7 @@ final class TerritoryController extends Controller
             $this->query($request,'mode',true) ?? 'view',$this->query($request,'code',true),$bbox,
             $this->query($request,'parent_type',true),$this->query($request,'parent_code',true),
             trim($this->query($request,'search',true) ?? ''),Pagination::offset($request->queryInt('offset',0)),
-            Pagination::limit($request->queryInt('limit',30)));
+            Pagination::limit($request->queryInt('limit',30)),$this->query($request,'branch',true));
         $this->versioned($request,$result);
     }
 

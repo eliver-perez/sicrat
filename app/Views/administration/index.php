@@ -8,6 +8,7 @@
     $tabs = ['modules'=>'Módulos','levels'=>'Niveles y reglas','permissions'=>'Roles y permisos'];
     if (\App\Core\Auth::isSuperAdmin()) {
         $tabs['geocoding'] = 'Geocodificación';
+        $tabs['photos'] = 'Fotografías';
         $tabs['territory'] = 'Cartografía territorial';
     }
     foreach ($tabs as $key=>$label):
@@ -30,6 +31,7 @@
         <input name="id" type="hidden"><label>Nombre del nivel<input name="name" class="form-input" maxlength="128" required></label><label>Orden jerárquico<input name="order" type="number" class="form-input" min="1" max="32767" required></label>
         <label>Rol asociado<select name="associated_role" class="form-input"><option value="">Sin configurar</option></select><small class="ux-help block">Se asigna al crear una cuenta o cambiar el nivel. No modifica los cambios manuales de rol ya realizados.</small></label>
         <label><input name="active" type="checkbox" checked> Nivel activo</label><label><input name="can_recruit" type="checkbox"> Puede incorporar integrantes</label><label><input name="same_level" type="checkbox"> Permite responsables del mismo nivel</label>
+        <label><input name="multiple_parents" type="checkbox"> Permitir superiores adicionales para integrantes de este nivel</label>
         <fieldset class="ux-full ux-section">
             <legend>Responsabilidades territoriales</legend>
             <label><input name="territory_enabled" type="checkbox"> Permitir asignaciones territoriales</label>
@@ -84,6 +86,20 @@
         </form>
     </div>
 </section>
+<?php if (\App\Core\Auth::isSuperAdmin()): ?>
+<section id="administration-photos" role="tabpanel" aria-labelledby="administration-tab-photos" class="card p-5 mb-5" hidden>
+    <h6>Fotografías de Personas</h6>
+    <form id="photo-settings" class="ux-form-grid">
+        <?php foreach (['count'=>['Fotos por persona',1,100],'megabytes'=>['Entrada por archivo (MB)',1,50],
+            'edge'=>['Lado más largo (px)',320,4096],'quality'=>['Calidad de fotografía (%)',1,100],
+            'thumbnail'=>['Calidad de miniatura (%)',1,100]] as $key=>[$label,$min,$max]): ?>
+            <label><?= $label ?><input type="number" class="form-input" name="<?= $key ?>" min="<?= $min ?>" max="<?= $max ?>" required></label>
+        <?php endforeach; ?>
+        <p class="ux-help ux-full" id="photo-formats"></p>
+        <button class="btn bg-primary text-white" type="submit">Guardar límites</button>
+    </form>
+</section>
+<?php endif; ?>
 <?php if (\App\Core\Auth::isSuperAdmin()) { require __DIR__.'/geocoding.php'; require __DIR__.'/territory.php'; } ?>
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/administration/index.js')); ?>"></script>
