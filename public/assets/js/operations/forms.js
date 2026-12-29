@@ -156,6 +156,16 @@ window.SicratOperationForms = {
 		app.field(target,'title','Nombre del evento o actividad','text','',true);const type=await app.picker(target,'Tipo de evento','operations/event-types?active=1',false,[],true);app.field(target,'description','Descripción','textarea');app.field(target,'start','Fecha y hora de inicio','datetime-local',app.events?.localNow() || this.now(),true);app.field(target,'end','Fin','datetime-local');app.field(target,'place','Lugar','text');
 		const mode=app.field(target,'attendance','Seguimiento de participantes','select','individual',true,{individual:'Personas o invitados individuales',agregado:'Sólo conteo agregado',ninguno:'Sin control de participantes'});const external=app.check(target,'external','Permitir invitados externos');const qr=app.check(target,'qr','Habilitar QR opcional de asistencia');
 		const administrative=app.check(target,'administrative','Evento administrativo o comunitario autorizado para importar asistencia');
+        const held=app.field(target,'held','¿Ya se realizó este evento histórico?','select','0',false,
+            {'0':'Dejar pendiente de cierre','1':'Sí, registrar como Finalizado'});
+        const checkDate=()=>{
+            const deadline=target.querySelector('[name=end]').value || target.querySelector('[name=start]').value;
+            held.disabled=!deadline || deadline>(app.events?.localNow() || this.now()) || !app.can('eventos.editar');
+            held.closest('label').hidden=held.disabled;
+            if (held.disabled) held.value='0';
+        };
+        target.addEventListener('input',checkDate);
+        checkDate();
         const toggle=()=>{
             external.disabled=qr.disabled=administrative.disabled=mode.value!=='individual';
             administrative.closest('label').hidden=administrative.disabled;

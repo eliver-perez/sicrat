@@ -264,7 +264,7 @@ function GetPersons(force = false) {
 				var rows = '';
 				$.each(response.data.persons, function(k, v) {
 					rows += `<tr class="text-default-800 hover:bg-default-100 cursor-pointer person-open" data-id="${escapeHTML(v.id)}" tabindex="0" aria-label="Abrir ${escapeHTML(v.name)}">
-									<td class="px-3.5 py-2.5 whitespace-nowrap text-sm">${escapeHTML(v.section)}</td>
+									<td class="px-3.5 py-2.5 whitespace-nowrap text-sm">${window.personMergeCheckbox?.(v) || ''}${escapeHTML(v.section)}</td>
 									<td class="px-3.5 py-2.5 whitespace-nowrap text-sm">${escapeHTML(v.code)}</td><td class="px-3.5 py-2.5 whitespace-nowrap text-sm">${escapeHTML(v.name)}</td>
 									<td class="px-3.5 py-2.5 whitespace-nowrap text-sm">${escapeHTML(v.birth_date)}</td>
 									<td class="px-3.5 py-2.5 whitespace-nowrap text-sm"></td>

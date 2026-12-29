@@ -171,6 +171,7 @@
                     <?php endif; ?>
                 </div>
 
+<link rel="stylesheet" href="<?= escape_html(asset('css/person-merge.css')); ?>">
 <?php require __DIR__ . '/phase2.php'; ?>
 <script src="<?= escape_html(asset('js/persons/index.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
@@ -182,7 +183,9 @@
 <?php require_once __DIR__.'/../persons/map-assets.php'; ?>
 <script src="<?= escape_html(asset('js/persons/points-map.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/overview-map.js')); ?>"></script>
+<script src="<?= escape_html(asset('js/persons/mapping.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/persons/import.js')); ?>"></script>
+<script src="<?= escape_html(asset('js/persons/merge.js')); ?>"></script>
 
 <script>
     var currentLink = <?= json_script(base_url('persons')); ?>;

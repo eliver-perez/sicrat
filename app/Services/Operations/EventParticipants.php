@@ -68,12 +68,13 @@ final class EventParticipants extends BaseService
             $where .= ' AND '.self::NAME.' LIKE ?';
             $args[] = '%'.Values::text($filters['search'],150).'%';
         }
-        $result = $this->repository->page('SELECT a.uuid,a.estado,a.fecha,a.registro_utc,a.asistencia_en,a.asistencia_utc,'
+        $result = $this->repository->page('SELECT a.uuid,a.estado,a.fecha,a.registro_utc,a.asistencia_en,a.asistencia_utc,a.fecha_asistencia,a.importacion_utc,'
             .self::NAME.' nombre,a.nombre_externo,a.contacto_externo,p.uuid persona_uuid,u.nombre usuario_registro FROM '.self::JOIN." JOIN usuarios u ON u.id=a.registrado_por WHERE $where ORDER BY a.id DESC",$args,$filters);
         foreach ($result['rows'] as &$entry) {
             $entry['uuid'] = Values::uuidText($entry['uuid']);
             $entry['persona_uuid'] = $entry['persona_uuid'] === null ? null : Values::uuidText($entry['persona_uuid']);
             $entry['registro_ts'] = $entry['registro_utc'] === null ? null : OperationalTime::fromUtc($entry['registro_utc'])->getTimestamp();
+            $entry['importacion_utc']=OperationalTime::iso($entry['importacion_utc']);
             $entry = OperationalTime::present($entry,['fecha'=>'registro_utc','asistencia_en'=>'asistencia_utc']);
         }
         return [...$result,'summary'=>$summary];
@@ -146,13 +147,25 @@ final class EventParticipants extends BaseService
         if ($entry['estado'] === $state) return false;
         $instant = OperationalTime::now();
         $attendance = $state === 'asistio' ? $instant : null;
-        $this->repository->execute("UPDATE eventos_participantes SET estado=?,asistencia_en=?,asistencia_utc=?,registrado_por=? WHERE id=?",
+        $this->repository->execute("UPDATE eventos_participantes SET estado=?,asistencia_en=?,asistencia_utc=?,fecha_asistencia=NULL,registrado_por=? WHERE id=?",
             [$state,OperationalTime::local($attendance),$attendance,$this->context->actor(),$entry['id']]);
         $this->mirror($event,$entry['persona_proceso'] === null ? null : (int)$entry['persona_proceso'],$state);
         $this->context->history('eventos',$event,'corregir_asistencia','',
             ['participacion'=>(int)$entry['id'],'estado'=>$entry['estado'],'asistencia_en'=>$entry['asistencia_en'],'asistencia_utc'=>$entry['asistencia_utc'],'registrado_por'=>(int)$entry['registrado_por']],
             ['participacion'=>(int)$entry['id'],'estado'=>$state],$instant);
         return true;
+    }
+
+    public function imported(array $event, int $person, string $state): void
+    {
+        $entry=$this->find($event,$person);
+        if (!$entry) throw new HttpError('Participación no disponible.',409);
+        $instant=OperationalTime::now();
+        $day=$state==='asistio' ? substr($event['fecha_inicio'],0,10) : null;
+        $this->repository->execute('UPDATE eventos_participantes SET fecha_asistencia=?,importacion_utc=?,
+            asistencia_en=NULL,asistencia_utc=NULL WHERE id=?',[$day,$instant,$entry['id']]);
+        $this->context->history('eventos',$event,'asistencia_importada','',null,
+            ['participacion'=>(int)$entry['id'],'fecha_asistencia'=>$day,'importacion_utc'=>$instant],$instant);
     }
 
     private function mirror(array $event, ?int $participation, string $state): void

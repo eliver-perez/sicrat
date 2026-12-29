@@ -115,7 +115,7 @@ final class Exports
 		} else {
 			[$where,$params]=$guard->predicate($entity,$process,$business,$actor); [$extraScope,$extraParams]=$guard->predicate($entity,$process,$extra,$actor); $where.=" AND ($extraScope)"; $params=[...$params,...$extraParams];
 			if (($filters['search'] ?? '')!=='') { $where.=' AND (r.'.Catalog::entity($entity)['name'].' LIKE ?'.(in_array($entity,['peticiones','incidencias'],true) ? ' OR r.folio LIKE ?' : '').')'; $params[]='%'.$filters['search'].'%'; if (in_array($entity,['peticiones','incidencias'],true)) $params[]='%'.$filters['search'].'%'; }
-			if (($filters['state'] ?? '')!=='') { $where.=' AND r.estado=?'; $params[]=$filters['state']; }
+			if (($filters['state'] ?? '')!=='') { $where.=' AND '.($entity==='eventos' ? EventService::stateSql() : 'r.estado').'=?'; $params[]=$filters['state']; }
 			$end = match($type) {
 				'tareas'=>'COALESCE(r.fecha_limite,r.fecha_inicio)',
 				'metas'=>'r.fecha_fin',
@@ -126,8 +126,8 @@ final class Exports
 			$sql=match($type) {
 				'tareas'=>"SELECT r.id source_id,r.titulo,r.modalidad,r.estado,r.fecha_inicio,r.fecha_limite FROM tareas r WHERE $where",
 				'metas'=>"SELECT r.id source_id,r.uuid,r.titulo,r.indicador,r.origen,r.fecha_inicio,r.fecha_fin,r.cantidad FROM metas r WHERE $where",
-				'eventos'=>"SELECT r.id source_id,r.evento,COALESCE(t.nombre,'Histórico') tipo,r.fecha_inicio,r.lugar,r.control_participantes,r.estado,r.cantidad_asistentes FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo WHERE $where",
-				'asistencias'=>"SELECT a.id source_id,r.evento,COALESCE(a.nombre_externo,CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) persona,a.estado,a.asistencia_en,a.asistencia_utc FROM eventos r JOIN eventos_participantes a ON a.evento=r.id LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso LEFT JOIN personas p ON p.id=COALESCE(pp.persona,a.persona_directa) WHERE $where",
+				'eventos'=>"SELECT r.id source_id,r.evento,COALESCE(t.nombre,'Histórico') tipo,r.fecha_inicio,r.lugar,r.control_participantes,".EventService::stateSql()." estado,r.cantidad_asistentes FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo WHERE $where",
+				'asistencias'=>"SELECT a.id source_id,r.evento,COALESCE(a.nombre_externo,CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) persona,a.estado,a.asistencia_en,a.asistencia_utc,a.fecha_asistencia FROM eventos r JOIN eventos_participantes a ON a.evento=r.id LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso LEFT JOIN personas p ON p.id=COALESCE(pp.persona,a.persona_directa) WHERE $where",
 			};
 			if ($type==='asistencias') {
 				[$people,$args]=self::personScope($repository,$process,'eventos.ver',$actor); [$exports,$exportArgs]=self::personScope($repository,$process,$extra,$actor);
@@ -159,8 +159,8 @@ final class Exports
 					$task=$repository->raw('tareas',$last); $progress=(new TaskService($repository))->progress($task); $row['completadas']=$progress['completed']; $row['total']=$progress['total'];
 				} elseif ($type==='metas') { unset($row['uuid']); $goal=$repository->raw('metas',$last); $row['indicador']=GoalService::INDICATORS[$goal['indicador']]['label'] ?? $goal['indicador']; $row['avance']=(new GoalService($repository))->progress($goal,$extra); }
                 if ($type === 'asistencias') {
-                    $row['asistencia_en'] = OperationalTime::local($row['asistencia_utc'],$row['asistencia_en']);
-                    unset($row['asistencia_utc']);
+                    $row['asistencia_en'] = $row['fecha_asistencia'] ?? OperationalTime::local($row['asistencia_utc'],$row['asistencia_en']);
+                    unset($row['asistencia_utc'],$row['fecha_asistencia']);
                 }
 				foreach (['estado','modalidad','origen','control_participantes','necesidad'] as $field) if (isset($row[$field])) $row[$field]=self::label($row[$field]);
 				yield $row;

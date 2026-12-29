@@ -111,7 +111,7 @@ class GoalService extends BaseService
 			'interacciones_realizadas'=>'SELECT i.id source_id,i.persona,i.f_interaccion fecha,i.fecha_utc,ip.proceso FROM interacciones i JOIN interacciones_procesos ip ON ip.interaccion=i.id',
 			'tareas_completadas'=>"SELECT DISTINCT t.id source_id,COALESCE(a.persona,s.persona,t.persona,u.persona) persona,t.f_finalizacion fecha,t.finalizacion_utc fecha_utc,t.proceso FROM tareas t LEFT JOIN tareas_asignaciones a ON a.tarea=t.id LEFT JOIN tareas_subtareas s ON s.tarea=t.id LEFT JOIN usuarios u ON u.id=t.creado_por WHERE t.estado='completada'",
 			'encuestas_aplicadas'=>"SELECT a.id source_id,a.persona_encuestada persona,a.enviada_en fecha,a.envio_utc fecha_utc,e.proceso FROM encuestas_aplicaciones a JOIN encuestas e ON e.id=a.encuesta WHERE a.estado='enviada' AND e.privacidad='identificada'",
-			'asistencias_registradas'=>"SELECT a.id source_id,pp.persona,a.asistencia_en fecha,a.asistencia_utc fecha_utc,e.proceso FROM eventos_participantes a JOIN eventos e ON e.id=a.evento LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso WHERE a.estado='asistio'",
+			'asistencias_registradas'=>"SELECT a.id source_id,COALESCE(pp.persona,a.persona_directa) persona,COALESCE(a.fecha_asistencia,a.asistencia_en) fecha,a.asistencia_utc fecha_utc,e.proceso FROM eventos_participantes a JOIN eventos e ON e.id=a.evento LEFT JOIN personas_procesos pp ON pp.id=a.persona_proceso WHERE a.estado='asistio'",
 		};
     }
 

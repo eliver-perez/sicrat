@@ -1,0 +1,21 @@
+#merge-panel {
+    margin:auto;
+    width:min(54rem,96vw);
+    max-height:90dvh;
+    overflow:auto;
+    background:var(--bs-body-bg,#fff);
+    color:inherit;
+    border-radius:1rem;
+    box-shadow:0 12px 48px #0003;
+}
+#merge-panel::backdrop { background:#0f172a80 }
+[data-theme="dark"] #merge-panel { background:#182335; color:#edf3ff }
+#merge-panel article,#merge-panel details,#merge-panel form>label,.merge-preview { display:block; margin-block:1rem; padding:.75rem; border:1px solid #8793a84d; border-radius:.65rem; overflow-wrap:anywhere }
+#merge-panel input:not([type="checkbox"]),#merge-panel select,#merge-panel textarea { width:100%; margin-block:.3rem; min-width:0; color:inherit }
+#merge-panel .merge-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:.7rem }
+.merge-grid label { min-width:0; padding:.5rem }
+.merge-warning,.merge-different { border-inline-start:4px solid #e09b27; background:#ffbf401c; padding:.6rem }
+.merge-check { margin-inline-end:.6rem; width:1rem; height:1rem; accent-color:var(--color-primary) }
+#merge-panel .btn,#merge-selection button { margin:.25rem; white-space:normal; overflow-wrap:anywhere }
+#merge-panel .person-photo { max-width:6rem }
+#merge-panel select option { color:CanvasText; background:Canvas }

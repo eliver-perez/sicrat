@@ -100,9 +100,15 @@ class PersonImportRepository
             if (!$approximate && !in_array($column,['curp','clave_elector'],true)) continue;
             if (isset($fields[$column]) && $fields[$column] !== '') { $conditions[] = "$column=?"; $params[] = $fields[$column]; }
         }
-        if ($approximate && isset($fields['nombre_completo']) && $fields['nombre_completo'] !== '') { $conditions[]='nombre_completo=?'; $params[]=$fields['nombre_completo']; }
+        if ($approximate) {
+            foreach (['telefono','telefono_alternativo'] as $column) {
+                $digits=\App\Services\PersonEvidence::phone($fields[$column] ?? '');
+                if ($digits!=='') { $conditions[]='telefono_busqueda=?'; $params[]=$digits; }
+            }
+        }
+        if ($approximate && isset($fields['nombre_completo']) && $fields['nombre_completo'] !== '') { $conditions[]='nombre_busqueda=?'; $params[]=$fields['nombre_completo']; }
         if ($conditions === []) return [];
-        $statement = $this->db->prepare('SELECT fila,curp,clave_elector,nombre_completo FROM personas_importacion_filas WHERE importacion=? AND fila<? AND (' . implode(' OR ',$conditions) . ') ORDER BY fila LIMIT 20');
+        $statement = $this->db->prepare('SELECT fila,curp,clave_elector,nombre_completo,telefono,email FROM personas_importacion_filas WHERE importacion=? AND fila<? AND (' . implode(' OR ',$conditions) . ') ORDER BY fila LIMIT 20');
         $statement->execute($params);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }

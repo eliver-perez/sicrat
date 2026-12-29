@@ -140,7 +140,8 @@ class PersonIdentityService extends Service
                 && $this->repository->identifierExists($organization, $column, $fields[$column], $exclude)) $blocked = true;
         }
         $matches = $this->repository->matches($organization, $fields, $approximate, $exclude);
-        return ['blocked' => $blocked, 'matches' => array_map(function ($person) { return [
+        return ['blocked' => $blocked, 'matches' => array_map(function ($person) use ($fields) { return [
+            ...PersonEvidence::compare($fields,$person),
             'id' => $this->uuidBinaryToString($person['uuid']), 'code' => $person['codigo_persona'],
             'name' => trim(implode(' ', [$person['nombre'], $person['paterno'] ?? '', $person['materno'] ?? ''])),
         ]; }, $matches), 'policy' => $policy, 'more_matches' => count($matches) > 20];
@@ -221,6 +222,60 @@ class PersonIdentityService extends Service
     {
         try {(new \App\Repositories\PermissionRepository($this->repository->connection()))->require(Auth::id() ?? 0,$permission,$process);(new \App\Repositories\ScopeRepository($this->repository->connection()))->assertPerson($person,$permission,$process);return true;}
         catch(HttpError $error){if(!in_array($error->statusCode,[403,404],true))throw $error;return false;}
+    }
+
+    public function enrich(string $uuid,array $data): bool
+    {
+        $db=$this->repository->connection();
+        if (!$db->inTransaction()) throw new \LogicException('La fusión de información requiere transacción.');
+        $person=$this->repository->person($this->uuidStringToBinary($uuid));
+        $this->repository->policy((int)$person['organizacion'],true);
+        $person=$this->repository->person($this->uuidStringToBinary($uuid),true);
+        $fields=$this->normalize($data,true);
+        $fields['codigo_persona']=$data['code'] ?? '';
+        if (PersonEvidence::compare($fields,$person)['level']!=='confirmada') {
+            throw new HttpError('Confirma la identidad con un código o identificadores coincidentes antes de completar la ficha.',422);
+        }
+        $conflicts=PersonEvidence::conflicts([$person,$fields]);
+        if ($conflicts || (!empty($fields['seccion']) && $person['seccion'] && $fields['seccion']!=$person['seccion'])) {
+            throw new HttpError('Conflicto de identidad o sección. Revisa las fichas antes de fusionar.',422);
+        }
+        $address=$this->repository->address((int)$person['id'],true);
+        foreach ($this->addressFields($data) as $column=>$value) {
+            if ($value && !empty($address[$column]) && PersonEvidence::canonical($address[$column])!==PersonEvidence::canonical($value)) {
+                throw new HttpError('Domicilio distinto. Revisa la dirección antes de completar.',422);
+            }
+        }
+        $numbers=[];
+        foreach ([$person['telefono'],$person['telefono_alternativo'],$data['phone'] ?? null,$data['alternate_phone'] ?? null] as $phone) {
+            if ($phone) $numbers[PersonEvidence::phone($phone)]=$phone;
+        }
+        if (count($numbers)>2) throw new HttpError('Revisa los teléfonos. Ambos espacios están ocupados.',422);
+        $available=array_diff_key($numbers,array_flip([PersonEvidence::phone($person['telefono']),PersonEvidence::phone($person['telefono_alternativo'])]));
+        unset($data['phone'],$data['alternate_phone']);
+        foreach (['phone'=>'telefono','alternate_phone'=>'telefono_alternativo'] as $key=>$column) {
+            if (!$person[$column] && $available) $data[$key]=array_shift($available);
+        }
+        $changed=$this->update($uuid,$data,true)['changed'];
+        if ($changed) {
+            $after=$this->repository->person($this->uuidStringToBinary($uuid),true);
+            $snapshot=static function (array $item): array {
+                $values=['code'=>$item['codigo_persona']];
+                foreach (self::FIELDS as $key=>[$column]) $values[$key]=$item[$column];
+                return $values;
+            };
+            $addressAfter=$this->repository->address((int)$person['id'],true);
+            $previous=$snapshot($person);
+            $result=$snapshot($after);
+            $changes=['campos'=>array_keys(array_diff_assoc($result,$previous)),'domicilio'=>$address!==$addressAfter];
+            (new \App\Repositories\CommonRepository($db))->execute("INSERT INTO personas_fusiones
+                (organizacion,proceso,principal,usuario,fecha_utc,origen,motivo,anteriores,resultado,relaciones,diferencias)
+                VALUES (?,?,?,?,?,'importacion',?,?,?,?,?)",[$person['organizacion'],Auth::processId(),$person['id'],Auth::id(),
+                OperationalTime::now(),'Completar datos faltantes en el lote '.($data['batch_id'] ?? 'revisado'),
+                json_encode([$uuid=>$previous],JSON_THROW_ON_ERROR),json_encode(['id'=>$uuid,...$result],JSON_THROW_ON_ERROR),
+                json_encode($changes,JSON_THROW_ON_ERROR),'[]']);
+        }
+        return $changed;
     }
 
     public function update(string $uuid, array $data, bool $missingOnly = false): array

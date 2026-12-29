@@ -52,6 +52,12 @@ class PersonIdentityController extends Controller
         $response->success(['photo'=>$photo],$request->method()==='DELETE' ? 'Fotografía retirada.' : 'Fotografía actualizada.');
     }
 
+    public function merge(Request $request, Response $response): void
+    {
+        $db=new CommonRepository((new Database())->getConnection());
+        $response->success((new \App\Services\PersonMerge($db))->run($request->input()));
+    }
+
     public function show(Request $request, Response $response): void { if (!is_uuid($request->route('id'))) throw new \App\Core\HttpError('La persona no está disponible.',404); $response->success($this->service()->detail($request->route('id'))); }
     public function update(Request $request, Response $response): void { $response->success($this->service()->update($request->route('id'), $request->input()), 'Información guardada.'); }
     public function participation(Request $request, Response $response): void { $this->service()->participation($request->route('id'), $request->input()); $response->success(null, 'Participación actualizada.'); }

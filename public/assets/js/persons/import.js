@@ -1,3 +1,4 @@
+let personTemplate;
 let personImportId = null;
 let personImportAfter = 0;
 let personImportReviewComplete = false;
@@ -36,7 +37,7 @@ async function cancelImport() {
     } finally { importCancelDecision = null; resume(); }
 }
 
-const importFieldLabel = key => ({state:'Estado',municipality:'Municipio'})[key] || personLabels[key] || key;
+const importFieldLabel = key => ({code:'Código de Persona',federal_district:'Distrito federal',local_district:'Distrito local',state:'Estado',municipality:'Municipio'})[key] || personLabels[key] || key;
 const importStateLabels = {nuevo: 'Nueva persona', vinculado: 'Registro existente utilizado', completado: 'Datos faltantes completados', omitido: 'Omitida', rechazado: 'Rechazada', error: 'Error'};
 function importPlan(summary) {
     if (!summary) return;
@@ -76,6 +77,7 @@ function importPreview() {
             const line = $('<div>', {class: 'p-3 border border-default-200 mb-3'});
             line.append($('<strong>').text(`Fila ${row.row}`));
             line.append($('<p>').text(Object.entries(row.data).map(([key, value]) => `${importFieldLabel(key)}: ${value || ''}`).join(' · ')));
+            if (row.review?.level) line.append($('<p>').text('Identidad '+row.review.level+' · Validación de formato, sin verificación oficial.'));
             if (row.review?.note) line.append($('<p>',{class:'ux-help'}).text(row.review.note));
             if (row.review.error) line.append($('<p>', {class: 'text-danger'}).text(row.review.error));
             else {
@@ -89,6 +91,8 @@ function importPreview() {
                     row.review.matches.forEach(function (person) { target.append($('<option>', {value: `person:${person.id}`, text: `${person.code} · ${person.name}`})); });
                     row.review.file_matches.forEach(function (match) { target.append($('<option>', {value: `row:${match.fila}`, text: `Fila anterior ${match.fila} · ${match.nombre_completo}`})); });
                     line.append($('<p>').text(row.review.blocked ? 'Identificador repetido: no se permite crear una persona nueva.' : 'Posibles coincidencias. No se fusionará automáticamente.'));
+                    row.review.matches.forEach(match=>line.append($('<small>').text(
+                        [match.code,...(match.reasons || []),...(match.conflicts || [])].join(' · '))));
                     line.append(target);
                 }
                 if (row.decision) action.val(row.decision.action);
@@ -199,10 +203,10 @@ function InitializePersonImport() {
             response.data.fields.forEach(function (field) {
                 const selector = $('<select>', {name: field, class: 'form-input'}).append($('<option>', {value: '', text: 'No importar'}));
                 response.data.headers.forEach(function (header, position) { selector.append($('<option>', {value: position, text: header || `Columna ${position + 1}`})); });
-                const matched = response.data.headers.findIndex(header => header.toLowerCase().trim() === field || header.toLowerCase().trim() === importFieldLabel(field).toLowerCase());
-                if (matched >= 0) selector.val(String(matched));
                 box.append($('<label>').text(importFieldLabel(field)).append(selector));
             });
+            personTemplate=window.SicratMapping(document.getElementById('person-import-columns'),response.data,
+                [...box[0].querySelectorAll('select')].map(control=>[control.name,control]));
             $('#person-import-mapping').removeClass('hidden');
         }).fail(identityError).always(function () { importBusy(false); });
     });
@@ -211,7 +215,7 @@ function InitializePersonImport() {
         const mapping = Object.fromEntries(new FormData(this));
         Object.keys(mapping).forEach(key => { if (mapping[key] === '') delete mapping[key]; });
         importBusy(true);
-        identityRequest(`person-imports/${personImportId}/mapping`, 'put', {mapping: mapping, detect_duplicates: $('#import-detect').is(':checked') ? 1 : 0,mode:$('#import-mode').val()}).done(function () { $('#person-import-mapping').addClass('hidden'); if ($('#import-mode').val()==='automatic') {importBusy(false);automaticPersonImport();} else importPreview(); }).fail(function (xhr) { importBusy(false); identityError(xhr); });
+        identityRequest(`person-imports/${personImportId}/mapping`, 'put', {mapping: mapping,template:personTemplate?.value.trim(), detect_duplicates: $('#import-detect').is(':checked') ? 1 : 0,mode:$('#import-mode').val()}).done(function () { $('#person-import-mapping').addClass('hidden'); if ($('#import-mode').val()==='automatic') {importBusy(false);automaticPersonImport();} else importPreview(); }).fail(function (xhr) { importBusy(false); identityError(xhr); });
     });
     $('#person-import-next').on('click', function () {
         if (personImportBusy) return;

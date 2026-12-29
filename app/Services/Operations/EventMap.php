@@ -47,7 +47,7 @@ final class EventMap extends BaseService
     {
         [, $where,$args] = $this->selected($data);
         $from = " FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo WHERE $where";
-        $page = $this->repository->page("SELECT r.uuid,r.evento titulo,r.fecha_inicio fecha,r.estado $from ORDER BY r.id DESC",$args,$data);
+        $page = $this->repository->page("SELECT r.uuid,r.evento titulo,r.fecha_inicio fecha,".EventService::stateSql()." estado $from ORDER BY r.id DESC",$args,$data);
         foreach ($page['rows'] as &$entry) $entry['uuid'] = Values::uuidText($entry['uuid']);
         return [...$page,'total'=>(int)$this->repository->one("SELECT COUNT(*) total $from",$args)['total']];
     }

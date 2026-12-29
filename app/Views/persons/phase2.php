@@ -1,5 +1,16 @@
 <div class="card mb-5 p-4">
     <div class="ux-actions mb-4">
+        <?php if (\App\Auth\Authorization::canAny(['personas.fusionar']) && $personCapabilities['edit']): ?>
+        <button type="button" class="btn" id="merge-candidates"><i data-lucide="users-round" class="size-4"></i>Posibles duplicados</button>
+        <button type="button" class="btn" id="merge-compare"><i data-lucide="git-merge" class="size-4"></i>Fusionar personas</button>
+        <button type="button" class="btn" id="merge-log"><i data-lucide="history" class="size-4"></i>Historial de fusiones</button>
+        <dialog id="merge-panel" class="card p-5" aria-labelledby="merge-title">
+            <div class="ux-actions"><h3 id="merge-title" class="text-lg font-semibold"></h3>
+            <button type="button" class="btn" id="merge-close">Cerrar</button></div>
+            <div id="merge-content"></div>
+        </dialog>
+        <div id="merge-selection" class="ux-actions" aria-live="polite"></div>
+        <?php endif; ?>
         <?php if ($personCapabilities['import']): ?>
         <button type="button" id="person-import-open" class="btn bg-primary text-white">Importar personas</button>
         <?php endif; ?>

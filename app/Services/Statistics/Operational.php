@@ -42,8 +42,11 @@ final class Operational
             'id'=>Values::uuidText($row['uuid']),'name'=>$row['nombre']],$types),'name','id'));
         [$where,$args] = $service->criteria($type);
         $from = "FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo WHERE $where";
-        $totals = $this->repository->one("SELECT COALESCE(SUM(r.estado='programado'),0) scheduled,
+        $state = EventService::stateSql();
+        $totals = $this->repository->one("SELECT COALESCE(SUM(($state)='pendiente_cierre'),0) pending,
+            COALESCE(SUM(($state)='programado'),0) scheduled,
             COALESCE(SUM(r.estado='cancelado'),0) cancelled $from",$args);
+        $report->metric('events_pending','Eventos pendientes de cierre',(int)$totals['pending'],'eventos','actual');
         $report->metric('events_scheduled','Eventos programados',(int)$totals['scheduled'],'eventos','actual');
         $report->metric('events_cancelled','Eventos cancelados',(int)$totals['cancelled'],'eventos','actual');
         $report->chart('Distribución actual por tipo',$this->repository->rows("SELECT COALESCE(t.nombre,'Histórico') label,

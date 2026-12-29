@@ -27,7 +27,7 @@ class PersonIdentityRepository
 
     public function person(string $uuid, bool $lock = false): array
     {
-        $statement = $this->db->prepare('SELECT p.*, o.uuid organizacion_uuid, s.uuid seccion_uuid,s.seccion seccion_numero,(SELECT g.genero FROM generos g WHERE g.id=p.genero) genero_nombre FROM personas p JOIN organizaciones o ON o.id=p.organizacion LEFT JOIN secciones_electorales s ON s.id=p.seccion WHERE p.uuid=?' . ($lock ? ' FOR UPDATE' : ''));
+        $statement = $this->db->prepare('SELECT p.*, o.uuid organizacion_uuid, s.uuid seccion_uuid,s.seccion seccion_numero,(SELECT g.genero FROM generos g WHERE g.id=p.genero) genero_nombre FROM personas p JOIN organizaciones o ON o.id=p.organizacion LEFT JOIN secciones_electorales s ON s.id=p.seccion WHERE p.fusionada_en IS NULL AND p.uuid=?' . ($lock ? ' FOR UPDATE' : ''));
         $statement->execute([$uuid]);
         $person = $statement->fetch(PDO::FETCH_ASSOC);
         if (!$person) throw new HttpError('La persona no está disponible.', 404);
@@ -35,11 +35,21 @@ class PersonIdentityRepository
         return $person;
     }
 
-    public function sectionId(string $value): int
+    public function sectionId(string $value, ?string $state = null): int
     {
         if (ctype_digit($value)) {
-            $statement = $this->db->prepare('SELECT id FROM secciones_electorales WHERE seccion=? ORDER BY id LIMIT 2');
-            $statement->execute([(int) $value]);
+            $parameters=[(int)$value];
+            $sql='SELECT s.id FROM secciones_electorales s JOIN estados e ON e.id=s.estado WHERE s.seccion=?';
+            if ($state!==null && trim($state)!=='') {
+                $sql.=ctype_digit($state) ? ' AND e.id=?' : ' AND e.estado=?';
+                $parameters[]=trim($state);
+            }
+            if (\App\Core\Auth::processId()) {
+                $sql.=' AND EXISTS (SELECT 1 FROM secciones_procesos sp WHERE sp.seccion=s.id AND sp.proceso=? AND sp.activo=1)';
+                $parameters[]=\App\Core\Auth::processId();
+            }
+            $statement = $this->db->prepare($sql.' LIMIT 2');
+            $statement->execute($parameters);
             $ids = $statement->fetchAll(PDO::FETCH_COLUMN);
             if (count($ids) !== 1) throw new \InvalidArgumentException('La sección no existe o corresponde a varios estados. Selecciónala desde la ficha.');
             return (int) $ids[0];
@@ -83,6 +93,11 @@ class PersonIdentityRepository
         $neighborhood = trim((string) ($data['neighborhood'] ?? ''));
         $state = trim((string) ($data['state'] ?? ''));
         $municipality = trim((string) ($data['municipality'] ?? ''));
+        if (!empty($data['section']) && $data['section']!=='N/A') {
+            $statement=$this->db->prepare('SELECT estado FROM secciones_electorales WHERE id=?');
+            $statement->execute([$this->sectionId($data['section'],$state)]);
+            $state=(string)$statement->fetchColumn();
+        }
         if ($locality==='' && $neighborhood==='') return [];
         $select = 'SELECT l.id locality, c.id neighborhood FROM localidades l
             JOIN municipios m ON m.id=l.municipio JOIN estados e ON e.id=m.estado ';
@@ -148,30 +163,54 @@ class PersonIdentityRepository
 
     public function matches(int $organization, array $fields, bool $approximate, ?int $exclude = null): array
     {
-        $conditions = [];
-        $params = [$organization];
-        foreach (['curp', 'clave_elector'] as $column) {
-            if (isset($fields[$column]) && $fields[$column] !== '') { $conditions[] = "$column = ?"; $params[] = $fields[$column]; }
+        $lookups = array_intersect_key($fields,array_flip(['curp','clave_elector','codigo_persona']));
+        if ($approximate) {
+            $lookups['email']=$fields['email'] ?? null;
+            $lookups['nombre_busqueda']=\App\Services\PersonEvidence::canonical(implode(' ',array_filter([
+                $fields['nombre'] ?? '',$fields['paterno'] ?? '',$fields['materno'] ?? '',
+            ])));
+        }
+        $queries=$params=[];
+        $lookup=static function (string $column,string $value) use (&$queries,&$params,$organization): void {
+            $queries[]="SELECT id FROM personas WHERE organizacion=? AND $column=? AND fusionada_en IS NULL";
+            array_push($params,$organization,$value);
+        };
+        foreach ($lookups as $column=>$value) {
+            if ($value!==null && $value!=='') $lookup($column,$value);
         }
         if ($approximate) {
-            foreach (['telefono', 'email'] as $column) {
-                if (isset($fields[$column]) && $fields[$column] !== '') { $conditions[] = "$column = ?"; $params[] = $fields[$column]; }
+            foreach (['telefono','telefono_alternativo'] as $phone) {
+                $digits=\App\Services\PersonEvidence::phone($fields[$phone] ?? '');
+                if ($digits==='') continue;
+                $lookup('telefono_busqueda',$digits);
+                $lookup('telefono_alternativo_busqueda',$digits);
             }
-            $conditions[] = "TRIM(CONCAT_WS(' ', nombre, NULLIF(paterno,''), NULLIF(materno,''))) COLLATE utf8mb4_unicode_ci = ?";
-            $params[] = trim(implode(' ', array_filter([$fields['nombre'], $fields['paterno'] ?? null, $fields['materno'] ?? null],static fn($value)=>$value!==null && $value!=='')));
         }
-        if ($conditions === []) return [];
-        $sql = 'SELECT id, uuid, codigo_persona, nombre, paterno, materno, curp, clave_elector, telefono, email FROM personas p WHERE organizacion=? AND (' . implode(' OR ', $conditions) . ')';
-        if ($exclude !== null) { $sql .= ' AND id<>?'; $params[] = $exclude; }
-        [$scope, $scopeParams] = (new ScopeRepository($this->db))->predicate('personas.ver', \App\Core\Auth::processId());
-        $sql .= ' AND (' . $scope . ')'; $params = [...$params, ...$scopeParams];
-        // Las coincidencias de identificadores deben aparecer antes de homónimos frecuentes.
-        $priority = [];
-        foreach (['curp', 'clave_elector'] as $column) {
-            if (isset($fields[$column]) && $fields[$column] !== '') { $priority[] = "$column = ?"; $params[] = $fields[$column]; }
+        if (!$queries) return [];
+        // Consultas separadas permiten usar cada índice aun con nombres y teléfonos compartidos.
+        $candidates=implode(' UNION ',$queries);
+        $sql="SELECT p.id,p.uuid,p.codigo_persona,p.nombre,p.paterno,p.materno,p.curp,p.clave_elector,
+            p.telefono,p.telefono_alternativo,p.f_nacimiento,p.seccion,p.email,d.calle,d.numero_exterior,d.colonia,d.codigo_postal
+            FROM ($candidates) hits JOIN personas p ON p.id=hits.id
+            LEFT JOIN personas_domicilios d ON d.id=(SELECT a.id FROM personas_domicilios a WHERE a.persona=p.id
+                ORDER BY a.principal DESC,a.id LIMIT 1) WHERE p.organizacion=?";
+        $params[]=$organization;
+        if ($exclude!==null) {
+            $sql.=' AND p.id<>?';
+            $params[]=$exclude;
         }
-        $order = $priority === [] ? 'id' : 'CASE WHEN ' . implode(' OR ', $priority) . ' THEN 0 ELSE 1 END, id';
-        $statement = $this->db->prepare($sql . ' ORDER BY ' . $order . ' LIMIT 21');
+        [$scope,$scopeParams]=(new ScopeRepository($this->db))->predicate('personas.ver',\App\Core\Auth::processId());
+        $sql.=" AND ($scope)";
+        array_push($params,...$scopeParams);
+        $priority=[];
+        foreach (['codigo_persona','curp','clave_elector'] as $key) {
+            if (!empty($fields[$key])) {
+                $priority[]="p.$key=?";
+                $params[]=$fields[$key];
+            }
+        }
+        $order=$priority ? 'CASE WHEN '.implode(' OR ',$priority).' THEN 0 ELSE 1 END, p.id' : 'p.id';
+        $statement=$this->db->prepare($sql.' ORDER BY '.$order.' LIMIT 21');
         $statement->execute($params);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -179,7 +218,7 @@ class PersonIdentityRepository
     public function identifierExists(int $organization, string $column, string $value, ?int $exclude): bool
     {
         if (!in_array($column, ['curp', 'clave_elector'], true)) throw new \InvalidArgumentException('Campo inválido.');
-        $statement = $this->db->prepare("SELECT 1 FROM personas WHERE organizacion=? AND $column=? AND id<>? LIMIT 1 FOR UPDATE");
+        $statement = $this->db->prepare("SELECT 1 FROM personas WHERE organizacion=? AND fusionada_en IS NULL AND $column=? AND id<>? LIMIT 1 FOR UPDATE");
         $statement->execute([$organization, $value, $exclude ?? 0]);
         return (bool) $statement->fetchColumn();
     }

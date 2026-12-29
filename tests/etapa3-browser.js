@@ -141,10 +141,16 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
     await call('DOM.setFileInputFiles',{nodeId:result.nodeId,files:[fixture.fixture]});
     await clickLabel('dialog[open]','Relacionar columnas');
     await waitFor('document.querySelector("dialog[open] select[name=last_name]")');
-    await evaluate(`(()=>{const form=document.querySelector('dialog[open] form');form.elements.name.value='0';form.elements.last_name.value='1';form.elements.code.value='2';form.elements.email.value='3';})()`);
+    await evaluate(`(()=>{const form=document.querySelector('dialog[open] form');form.elements.name.value='0';form.elements.last_name.value='1';form.elements.code.value='2';form.elements.code.dispatchEvent(new Event('change',{bubbles:true}));form.elements.email.value='3';})()`);
+    await shot('columnas-plantilla');
     await clickLabel('dialog[open]','Previsualizar filas');
     await waitFor('document.querySelectorAll("dialog[open] .events-import-review fieldset").length===6');
     await shot('revision-importacion');
+    await setViewport(390);
+    await evaluate("document.documentElement.dataset.theme='dark'");
+    await shot('revision-movil-oscuro');
+    await setViewport(1280);
+    await evaluate("document.documentElement.dataset.theme='light'");
     await close();
     await call('Browser.grantPermissions',{permissions:['geolocation'],origin:await evaluate('location.origin')});
     await call('Emulation.setGeolocationOverride',{latitude:25.6701,longitude:-100.309,accuracy:14});
@@ -165,5 +171,21 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
     await shot('tipos');
     await close();
     verify(await evaluate(`performance.getEntriesByType('resource').every(r=>!/(geoapify|locationiq)/i.test(r.name))`),'La visualización no vuelve a geocodificar.');
+    await navigate('/persons/');
+    await waitFor("document.querySelector('#merge-compare')");
+    await evaluate("document.querySelector('#field-filter-search').value='Prueba volumen';document.querySelector('#btn-filter-search')?.click()");
+    await waitFor("document.querySelectorAll('.merge-check').length>=3");
+    await evaluate("[...document.querySelectorAll('.merge-check')].slice(0,3).forEach(c=>c.click())");
+    await click('#merge-compare');
+    await waitFor("document.querySelector('#merge-panel[open] .merge-grid')");
+    for (const width of [390,1280]) {
+        await setViewport(width);
+        for (const theme of ['light','dark']) {
+            await evaluate('document.documentElement.dataset.theme='+JSON.stringify(theme));
+            await pause(250);
+            verify(await evaluate("document.querySelector('#merge-panel').scrollWidth<=innerWidth"),'Comparador adaptable.');
+            await shot('comparador-'+width+'-'+theme);
+        }
+    }
     return checks;
 };

@@ -401,7 +401,7 @@ function InitializePersonIdentity(onSaved = () => {}) {
         if (personEditOnly) dialog.close();
         else showPersonConsult();
     });
-    $(document).on('click', '.person-open', function () { openPerson($(this).attr('data-id')); });
+    $(document).on('click', '.person-open', function (event) { if (event.target.matches('.merge-check')) return; openPerson($(this).attr('data-id')); });
     $(document).on('keydown', 'tr.person-open', function(event) { if (event.target===this && ['Enter',' '].includes(event.key)) { event.preventDefault(); openPerson($(this).attr('data-id')); } });
     $('#person-edit-form').on('submit', function (event) {
         event.preventDefault();

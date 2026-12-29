@@ -12,12 +12,11 @@ use App\Repositories\PersonImportRepository;
 use App\Services\Common\QueueService;
 use App\Services\Common\Values;
 use App\Services\PersonIdentityService;
-use App\Services\PersonImportService;
+use App\Services\{PersonImportService,ImportProfile,PersonEvidence};
 
 final class EventImport extends BaseService
 {
-    public const FIELDS = ['name'=>'Nombre','last_name'=>'Apellido paterno','last_name_2'=>'Apellido materno',
-        'code'=>'Código de Persona','phone'=>'Teléfono','email'=>'Correo'];
+    public const FIELDS = \App\Services\ImportProfile::LABELS;
 
     protected function entity(): string { return 'eventos'; }
 
@@ -104,8 +103,9 @@ final class EventImport extends BaseService
     {
         if ($import['estado'] !== 'cargado') throw new HttpError('El mapeo ya fue fijado.',409);
         $mapping = PersonImportService::mapping($import,$data['mapping'] ?? [],self::FIELDS);
-        if (!isset($mapping['name']) && !isset($mapping['code'])) throw new \InvalidArgumentException('Relaciona Nombre o Código de Persona.');
+        if (!array_intersect(['name','code','curp','elector_key'],array_keys($mapping))) throw new \InvalidArgumentException('Relaciona Nombre o Código de Persona.');
         if (count(array_unique($mapping)) !== count($mapping)) throw new \InvalidArgumentException('Asigna cada columna a un solo campo.');
+        (new ImportProfile($staging->connection()))->save($import,$mapping,$data['template'] ?? null);
         $staging->updateImport($import['id'],['mapeo'=>Values::json($mapping),'estado'=>'revision']);
         return ['total'=>(int)$import['total']];
     }
@@ -128,6 +128,8 @@ final class EventImport extends BaseService
         $summary = $staging->summary($id);
         if (!$summary['pendiente']) $staging->updateImport($id,['estado'=>'revisado']);
         return ['rows'=>$rows,'summary'=>$summary,'next_after'=>$rows ? end($rows)['row'] : $after,'total'=>(int)$import['total'],
+            'fields'=>self::FIELDS,
+            'can_fill'=>$this->organizationPermission('personas.editar',(int)$event['proceso']),
             'can_create'=>$this->organizationPermission('personas.crear',(int)$event['proceso'])];
     }
 
@@ -141,30 +143,44 @@ final class EventImport extends BaseService
         $code = '';
         try {
             foreach ($mapping as $name=>$column) $data[$name] = trim($values[$column] ?? '');
+            $data=ImportProfile::clean($data);
             $code = Values::text($data['code'] ?? '',32,true);
             $review = ['kind'=>'insuficiente','message'=>'Se requiere un nombre con apellido o un código válido.','matches'=>[]];
-            if ($code !== '' || (!empty($data['name']) && (!empty($data['last_name']) || !empty($data['last_name_2'])))) {
-                $fields = $identity->normalize($data,!empty($code) && empty($data['name']));
+            if ($code !== '' || !empty($data['curp']) || !empty($data['elector_key']) || (!empty($data['name']) && (!empty($data['last_name']) || !empty($data['last_name_2'])))) {
+                $data=(new ImportProfile($staging->connection()))->resolve($data);
+                $address=$identity->addressFields($data);
+                $identity->addressChanges($address);
+                $fields = $identity->normalize($data,empty($data['name']));
+                $fields+=$address;
                 $fields['nombre_completo'] = trim(implode(' ',array_filter([$fields['nombre'] ?? '',$fields['paterno'] ?? '',$fields['materno'] ?? ''])));
+                if (PersonEvidence::conflicts([$fields])) throw new \InvalidArgumentException('Las fechas de los documentos de identidad no concuerdan.');
                 if ($code !== '') {
-                    $match = $this->repository->one('SELECT id,uuid,codigo_persona FROM personas WHERE organizacion=? AND codigo_persona=?',[$event['organizacion'],$code]);
+                    $match = $this->repository->one('SELECT COALESCE(f.uuid,p.uuid) uuid,COALESCE(f.codigo_persona,p.codigo_persona) codigo_persona FROM personas p LEFT JOIN personas f ON f.id=p.fusionada_en WHERE p.organizacion=? AND p.codigo_persona=?',[$event['organizacion'],$code]);
                     if (!$match) throw new \InvalidArgumentException('El código no corresponde a una Persona de la organización.');
                     $person = $this->context->person(Values::uuidText($match['uuid']),'eventos.asistencia',(int)$event['proceso'],false);
+                    $data['code']=$match['codigo_persona'];
                     $linked = (new EventParticipants($this->repository))->find($event,(int)$person['id']);
+                    $profiles=new PersonIdentityRepository($staging->connection());
+                    $person=$profiles->person($match['uuid']);
+                    $person+=$profiles->address((int)$person['id']) ?? [];
                     $differences = [];
-                    foreach (['nombre','paterno','materno','telefono','email'] as $key) {
+                    $fields['codigo_persona']=$data['code'];
+                    $quality=PersonEvidence::compare($person,$fields);
+                    foreach (['nombre','paterno','materno','telefono','email','curp','clave_elector','f_nacimiento','seccion'] as $key) {
                         if (!empty($fields[$key]) && mb_strtolower($fields[$key]) !== mb_strtolower((string)$person[$key])) $differences[] = $key;
                     }
                     $reference = Values::uuidText($match['uuid']);
-                    $review = ['kind'=>$linked ? 'vinculada' : ($differences ? 'ambigua' : 'existente'),'matches'=>[
-                        ['id'=>$reference,'code'=>$match['codigo_persona'],'name'=>trim(implode(' ',array_filter([$person['nombre'],$person['paterno'],$person['materno']])))]],
+                    $review = ['level'=>$quality['level'],'kind'=>$linked ? 'vinculada' : ($differences ? 'ambigua' : 'existente'),'matches'=>[
+                        [...$quality,'id'=>$reference,'code'=>$match['codigo_persona'],'name'=>trim(implode(' ',array_filter([$person['nombre'],$person['paterno'],$person['materno']])))]],
                         'differences'=>$differences];
                     $duplicate = $this->repository->one("SELECT fila FROM personas_importacion_filas WHERE importacion=? AND fila<?
                         AND codigo_evento=? ORDER BY fila LIMIT 1",[$id,$row['fila'],$code]);
                     if ($duplicate) $review = ['kind'=>'duplicada','message'=>'Código repetido en la fila '.(int)$duplicate['fila'].'.'];
+                    if (($review['level'] ?? '')==='conflicto') $differences[]='identidad';
                     if (!$duplicate && !$differences && !$linked) $decision = ['action'=>'existing','person'=>$reference];
                     if ($duplicate) $decision = ['action'=>'skip'];
                     // Una asistencia comprobada puede actualizar un vínculo existente, previa confirmación del lote.
+                    if (($review['level'] ?? '')==='conflicto') $review['differences']=$differences;
                     if (!$duplicate && !$differences && $linked) $decision = ['action'=>'existing','person'=>$reference];
                 } else {
                     $inspection = $identity->inspect((int)$event['organizacion'],$fields);
@@ -174,15 +190,31 @@ final class EventImport extends BaseService
                         catch (HttpError $error) { if (!in_array($error->statusCode,[403,404],true)) throw $error; }
                     }
                     $fileMatches = $staging->fileMatches($id,(int)$row['fila'],$fields,true);
-                    $review = ['kind'=>$inspection['matches'] || $fileMatches ? 'ambigua' : 'nueva','matches'=>$matches,
+                    $level=PersonEvidence::classify($inspection);
+                    $review = ['level'=>$level,'blocked'=>$inspection['blocked'],'kind'=>$inspection['matches'] || $fileMatches ? 'ambigua' : 'nueva','matches'=>$matches,
                         'rows'=>array_map('intval',array_column($fileMatches,'fila'))];
+                    if (empty($data['name']) && !$matches) {
+                        $review=['kind'=>'insuficiente','message'=>'El identificador no corresponde a una ficha disponible.'];
+                    }
+                    if ($level==='confirmada' && count($matches)===1 && !$fileMatches) {
+                        $decision=['action'=>'existing','person'=>$matches[0]['id']];
+                        $review['kind']='existente';
+                    }
                     if ($fileMatches) {
                         $review['message'] = 'Coincidencia con otra fila. Usa un código para diferenciar homónimos.';
                         foreach ($fileMatches as $match) {
                             $earlier = $staging->rows($id,(int)$match['fila']-1,1)[0];
                             $sameContact = (!empty($fields['telefono']) && $fields['telefono'] === $earlier['telefono'])
                                 || (!empty($fields['email']) && strcasecmp($fields['email'],$earlier['email'] ?? '') === 0);
-                            if ($sameContact && strcasecmp($fields['nombre_completo'],$earlier['nombre_completo'] ?? '') === 0) {
+                            $prior=json_decode($earlier['normalizados'] ?? '{}',true);
+                            $conflicts=PersonEvidence::conflicts([$fields,$identity->normalize($prior ?? [],true)]);
+                            if ($conflicts) {
+                                $review['level']='conflicto';
+                                $review['differences']=$conflicts;
+                                continue;
+                            }
+                            if ($sameContact && PersonEvidence::canonical($fields['nombre_completo'])===PersonEvidence::canonical($earlier['nombre_completo'] ?? '')
+                                && PersonEvidence::compare($fields,$identity->normalize($prior ?? [],true))['level']==='confirmada') {
                                 $review = ['kind'=>'duplicada','message'=>'Nombre y contacto repetidos en la fila '.(int)$match['fila'].'.'];
                                 $decision = ['action'=>'skip'];
                                 break;
@@ -198,6 +230,7 @@ final class EventImport extends BaseService
         elseif ($decision) $state = 'listo';
         $update = ['datos'=>'[]','normalizados'=>Values::json($data),'revision'=>Values::json($review),'estado'=>$state,
             'decision'=>$decision ? Values::json($decision) : null,'nombre_completo'=>$fields['nombre_completo'] ?? null,
+            'curp'=>$fields['curp'] ?? null,'clave_elector'=>$fields['clave_elector'] ?? null,
             'telefono'=>$fields['telefono'] ?? null,'email'=>$fields['email'] ?? null,'codigo_evento'=>$code ?: null];
         $staging->updateRow($id,(int)$row['fila'],$update);
         return [...$row,...$update];
@@ -214,12 +247,16 @@ final class EventImport extends BaseService
             $row = $staging->rows($import['id'],$number-1,1)[0] ?? [];
             if ((int)($row['fila'] ?? 0) !== $number || !in_array($row['estado'],['decision','listo'],true)) throw new HttpError('Fila no disponible.',404);
             $review = json_decode($row['revision'],true,512,JSON_THROW_ON_ERROR);
-            $action = Catalog::choice($choice['action'] ?? null,['existing','new','skip','pending']);
+            $action = Catalog::choice($choice['action'] ?? null,['existing','new','skip','pending','fill']);
             $decision = ['action'=>$action];
-            if ($action === 'new' && ($review['kind'] !== 'nueva' || !$this->organizationPermission('personas.crear',(int)$event['proceso']))) {
+            if ($action==='new') $decision['reviewed']=array_column($review['matches'] ?? [],'id');
+            if ($action === 'new' && (!in_array($review['kind'],['nueva','ambigua'],true) || !empty($review['blocked']) || !$this->organizationPermission('personas.crear',(int)$event['proceso']))) {
                 throw new HttpError('Se requiere una fila nueva y permiso de alta con alcance de organización.',403);
             }
-            if ($action === 'existing') {
+            if (in_array($action,['existing','fill'],true)) {
+                if ($action==='fill' && (($review['level'] ?? null)!=='confirmada' || !$this->organizationPermission('personas.editar',(int)$event['proceso']))) {
+                    throw new HttpError('Completar requiere identidad confirmada y permiso de edición.',403);
+                }
                 $person = $choice['person'] ?? '';
                 if (!in_array($person,array_column($review['matches'] ?? [],'id'),true)) throw new HttpError('Persona no disponible para esa fila.',404);
                 $decision['person'] = $person;
@@ -305,7 +342,7 @@ final class EventImport extends BaseService
         $decision = json_decode($row['decision'] ?? 'null',true);
         try {
             $this->repository->transaction(function () use ($staging,$event,$id,$row,$number,$review,$decision,$state) {
-                $result = ['kind'=>$review['kind']];
+                $result = ['kind'=>$review['kind'],'level'=>$review['level'] ?? 'insuficiente'];
                 $status = 'omitido';
                 $participants = new EventParticipants($this->repository);
                 $current = $this->targets((int)$event['id'],true);
@@ -323,17 +360,29 @@ final class EventImport extends BaseService
                         $identityRepository->policy((int)$event['organizacion'],true);
                         $identity = new PersonIdentityService($identityRepository);
                         $source = json_decode($row['normalizados'],true,512,JSON_THROW_ON_ERROR);
-                        if ($identity->inspect((int)$event['organizacion'],$identity->normalize($source))['matches']) {
+                        $again=$identity->inspect((int)$event['organizacion'],$identity->normalize($source));
+                        if ($again['blocked'] || array_diff(array_column($again['matches'],'id'),$decision['reviewed'] ?? [])) {
                             throw new HttpError('Apareció una coincidencia desde la revisión. Revisa la identidad.',422);
                         }
-                        $data = array_intersect_key($source,array_flip(['name','last_name','last_name_2']));
+                        $data = [...$source,'confirm_duplicate'=>true];
                         $created = $identity->create([...$data,'organization'=>Values::uuidText($staging->organizationUuid((int)$event['organizacion']))]);
                         if (!$created['created']) throw new HttpError('Apareció una coincidencia desde la revisión. Revisa la identidad.',422);
                         $person = ['id'=>$created['record']];
                     } else {
                         $person = $this->context->person($decision['person'],'eventos.asistencia',(int)$event['proceso'],false);
                         $normalized = json_decode($row['normalizados'],true);
-                        if (!empty($normalized['code']) && strcasecmp($normalized['code'],$person['codigo_persona']) !== 0) {
+                        if ($decision['action']==='fill') {
+                            if (!$this->organizationPermission('personas.editar',(int)$event['proceso'])) throw new HttpError('Permiso de edición retirado.',422);
+                            $repo=new PersonIdentityRepository($staging->connection());
+                            $identity=new PersonIdentityService($repo);
+                            $repo->policy((int)$event['organizacion'],true);
+                            $locked=$repo->person(Values::binary($decision['person']),true);
+                            $fields=$identity->normalize($normalized,true);
+                            $fields['codigo_persona']=$normalized['code'] ?? '';
+                            if (PersonEvidence::compare($fields,$locked)['level']!=='confirmada') throw new HttpError('Revisa la identidad actual.',422);
+                            $result['filled']=$identity->enrich($decision['person'],[...$normalized,'batch_id'=>$id]);
+                        }
+                        if (!empty($normalized['code']) && !$this->repository->one('SELECT id FROM personas WHERE organizacion=? AND codigo_persona=? AND COALESCE(fusionada_en,id)=?',[$current['organizacion'],$normalized['code'],$person['id']])) {
                             throw new HttpError('El código de Persona cambió desde la revisión.',422);
                         }
                     }
@@ -352,6 +401,10 @@ final class EventImport extends BaseService
                         if (!$participants->link($current,$person,$state)) throw new HttpError('No se pudo vincular a la persona.',422);
                         $status = $decision['action'] === 'new' ? 'nuevo' : 'vinculado';
                     }
+                }
+                if (in_array($status,['nuevo','vinculado','completado'],true)) {
+                    $participants->imported($current,(int)$person['id'],$state);
+                    $result['attendance']=$state==='asistio';
                 }
                 $staging->updateRow($id,$number,['estado'=>$status,'resultado'=>Values::json($result)]);
             });
@@ -378,14 +431,15 @@ final class EventImport extends BaseService
         }
         $staging->updateImport($id,['estado'=>'terminado','resultado_evento'=>Values::json(['closure'=>$closure])]);
         $this->repository->execute("UPDATE personas_importacion_filas SET datos='[]',normalizados=NULL,telefono=NULL,email=NULL,
-            nombre_completo=NULL,codigo_evento=NULL,decision=NULL,revision=NULL WHERE importacion=?",[$id]);
+            nombre_completo=NULL,curp=NULL,clave_elector=NULL,codigo_evento=NULL,decision=NULL,revision=NULL WHERE importacion=?",[$id]);
         $this->context->history('eventos',$event,'importacion_terminada','Lote '.$id,null,['lote'=>$id,'cierre'=>$closure,...$summary]);
     }
 
     private function status(PersonImportRepository $staging, array $event, array $import): array
     {
         $job = empty($import['trabajo_evento']) ? null : $this->repository->one('SELECT estado FROM trabajos WHERE id=?',[$import['trabajo_evento']]);
-        return ['id'=>$import['id'],'state'=>$import['estado'],'headers'=>json_decode($import['encabezados'],true),'fields'=>self::FIELDS,
+        return ['id'=>$import['id'],'state'=>$import['estado'],'headers'=>json_decode($import['encabezados'],true),
+            'templates'=>(new ImportProfile($staging->connection()))->templates((int)$event['organizacion']),'fields'=>self::FIELDS,
             'total'=>(int)$import['total'],'summary'=>$staging->summary($import['id']),'job'=>$job['estado'] ?? null,'job_id'=>$import['trabajo_evento'],
             'created_at_utc'=>OperationalTime::iso($import['registro_utc']),'expires_at_utc'=>OperationalTime::iso($import['expira_utc']),
             'can_finalize'=>EventService::canFinalizeImport($event) && (new EventService($this->repository))->canRecord($event,'eventos.editar'),
@@ -431,6 +485,11 @@ final class EventImport extends BaseService
             WHERE importacion=? AND (estado IN ('nuevo','vinculado','completado') OR
             (estado='omitido' AND JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.confirmed'))='true'))",[$id])['total'];
         $after = Values::integer($data['after'] ?? 0,0,PersonImportService::MAX_ROWS);
+        $counts=$this->repository->one("SELECT SUM(JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.attendance'))='true') attended,
+            SUM(JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.filled'))='true') filled,
+            SUM(JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.level'))='conflicto') conflicts
+            FROM personas_importacion_filas WHERE importacion=?",[$id]);
+        $summary+=array_map('intval',$counts);
         $rows = array_map(static fn($row)=>['row'=>(int)$row['fila'],'state'=>$row['estado'],...json_decode($row['resultado'] ?? '{}',true)],$staging->rows($id,$after));
         return ['summary'=>$summary,'rows'=>$rows,'next_after'=>$rows ? end($rows)['row'] : $after,'outcome'=>json_decode($import['resultado_evento'] ?? 'null',true)];
     }

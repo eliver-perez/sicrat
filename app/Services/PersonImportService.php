@@ -14,7 +14,7 @@ use OpenSpout\Common\Entity\Cell\FormulaCell;
 
 class PersonImportService extends Service
 {
-    private const TERRITORY_CONTEXT = ['state'=>true,'municipality'=>true];
+    private const TERRITORY_CONTEXT = ['state'=>true,'municipality'=>true,'local_district'=>true,'federal_district'=>true,'code'=>true];
     public const MAX_ROWS = 20000;
     public const MAX_BYTES = 10485760;
     private PersonIdentityService $identity;
@@ -61,7 +61,7 @@ class PersonImportService extends Service
             if ($db->inTransaction()) $db->commit();
             if ($number < 2) throw new InvalidArgumentException('El archivo no contiene personas.');
             $this->repository->updateImport($id,['total'=>$number-1]);
-            return ['id'=>$id,'headers'=>$headers,'total'=>$number-1,'fields'=>array_keys(PersonIdentityService::FIELDS + PersonIdentityService::ADDRESS_FIELDS + self::TERRITORY_CONTEXT),'expires_in_hours'=>24];
+            return ['id'=>$id,'headers'=>$headers,'templates'=>(new ImportProfile($db))->templates($organizationId),'total'=>$number-1,'fields'=>array_keys(PersonIdentityService::FIELDS + PersonIdentityService::ADDRESS_FIELDS + self::TERRITORY_CONTEXT),'expires_in_hours'=>24];
         } catch (\Throwable $exception) {
             if ($db->inTransaction()) $db->rollBack();
             $this->repository->remove($id);
@@ -172,7 +172,8 @@ class PersonImportService extends Service
             $import = $this->repository->get($id);
             if ($import['estado'] !== 'cargado') throw new HttpError('El mapeo ya fue fijado. Carga un archivo nuevo para cambiarlo.',409);
             $normalized = self::mapping($import,$data['mapping'] ?? [],PersonIdentityService::FIELDS + PersonIdentityService::ADDRESS_FIELDS + self::TERRITORY_CONTEXT);
-            if (!isset($normalized['name'])) throw new InvalidArgumentException('Asigna una columna al nombre.');
+            if (!isset($normalized['name']) && !isset($normalized['code'])) throw new InvalidArgumentException('Asigna el nombre o un código interno.');
+            (new ImportProfile($this->repository->connection()))->save($import,$normalized,$data['template'] ?? null);
             $mode=$data['mode'] ?? 'batches';
             if (!in_array($mode,['batches','automatic'],true)) throw new InvalidArgumentException('Selecciona una modalidad de importación.');
             $this->repository->updateImport($id,['mapeo'=>json_encode($normalized,JSON_THROW_ON_ERROR),'detectar_duplicados'=>$mode==='automatic' ? 1 : $this->normalizeStatus($data['detect_duplicates'] ?? 1),'modo'=>$mode,'estado'=>'revision']);
@@ -206,6 +207,19 @@ class PersonImportService extends Service
         } finally { $this->repository->release($id); }
     }
 
+    private function resolveCode(array $data,int $organization): array
+    {
+        if (empty($data['code'])) return $data;
+        $record=(new \App\Repositories\CommonRepository($this->repository->connection()))->one(
+            'SELECT p.uuid FROM personas a JOIN personas p ON p.id=COALESCE(a.fusionada_en,a.id) AND p.organizacion=a.organizacion
+            WHERE a.organizacion=? AND a.codigo_persona=?',[$organization,$data['code']]);
+        if (!$record) throw new InvalidArgumentException('Código de Persona no disponible.');
+        $person=$this->identity->detail($this->uuidBinaryToString($record['uuid']));
+        $data['code']=$person['code'];
+        if (trim($data['name'] ?? '')==='') $data['name']=$person['name'];
+        return $data;
+    }
+
     private function reviewBatch(string $id,array $import,int $after): array
     {
             // La revisión secuencial permite encontrar coincidencias dentro del propio archivo.
@@ -220,9 +234,14 @@ class PersonImportService extends Service
                 $data=[];
                 foreach ($mapping as $field=>$column) $data[$field]=$values[$column] ?? null;
                 try {
+                    $data=(new ImportProfile($this->repository->connection()))->resolve(ImportProfile::clean($data));
+                    $data=$this->resolveCode($data,(int)$import['organizacion']);
                     $fields = $this->identity->normalize($data);
-                    $data = [...$data,...$identityRepository->importTerritory($data)];
-                    $this->identity->addressChanges($this->identity->addressFields($data));
+                    if (PersonEvidence::conflicts([$fields])) throw new InvalidArgumentException('Las fechas de los identificadores no concuerdan.');
+                    $fields['codigo_persona']=$data['code'] ?? '';
+                    $address=$this->identity->addressFields($data);
+                    $this->identity->addressChanges($address);
+                    $fields+=$address;
                     $data['coordinate_source'] = 'importacion';
                     $inspection = $this->identity->inspect((int) $import['organizacion'],$fields,(bool) $import['detectar_duplicados']);
                     if (!empty($data['locality'])) {
@@ -232,6 +251,9 @@ class PersonImportService extends Service
                     $normalizedName = trim(implode(' ',array_filter([$fields['nombre'],$fields['paterno'],$fields['materno']],static fn($value)=>$value!==null && $value!=='')));
                     $fileMatches = $this->repository->fileMatches($id,(int) $row['fila'],[...$fields,'nombre_completo'=>$normalizedName],(bool) $import['detectar_duplicados']);
                     $inspection['file_matches']=$fileMatches;
+                    if (!empty($data['code'])) $inspection['blocked']=true;
+                    $inspection['level']=$fileMatches ? 'probable' : PersonEvidence::classify($inspection);
+                    $inspection['note']='Identidad '. $inspection['level'].'. Revisión de formato, sin verificación oficial.';
                     if ($import['modo']==='automatic') foreach ($fileMatches as $match) {
                         $previous=$this->repository->rows($id,(int)$match['fila']-1,1)[0];
                         if ($previous['estado']==='listo' && !$previous['decision']) {
@@ -351,7 +373,9 @@ class PersonImportService extends Service
                             $detail=$this->identity->detail($person);
                             $orgId=(new PersonIdentityRepository($db))->organization($this->uuidStringToBinary($detail['organization']));
                             if ($orgId!==(int) $import['organizacion']) throw new HttpError('La persona no pertenece a esta organización.',404);
-                            if ($decision['action']==='fill') $this->identity->update($person,$data,true);
+                            if ($decision['action']==='fill') {
+                                $this->identity->enrich($person,[...$data,'batch_id'=>$id]);
+                            }
                             $state=$decision['action']==='fill' ? 'completado' : 'vinculado';
                             $result=['person'=>$person,'code'=>$detail['code']];
                         }

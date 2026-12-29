@@ -17,7 +17,7 @@ class ScopeRepository
     {
         if (!in_array($alias,['p','candidate'],true)) throw new \InvalidArgumentException('Alias de alcance inválido.');
         $effective = (new PermissionRepository($this->db))->require($actor ?? Auth::id() ?? 0,$permission,$process);
-        if ($effective['super']) return ['1=1',[]];
+        if ($effective['super']) return ["$alias.fusionada_en IS NULL",[]];
         $scopes = $effective['scopes'][$permission];
         $user = $effective['user'];
         $params = [(int) $user['organizacion']];
@@ -38,7 +38,7 @@ class ScopeRepository
             }
         }
         if ($parts === ['1=1']) $params = [(int) $user['organizacion']];
-        return ["$alias.organizacion=? AND (" . ($parts === [] ? '0=1' : implode(' OR ',$parts)) . ')',$params];
+        return ["$alias.fusionada_en IS NULL AND $alias.organizacion=? AND (" . ($parts === [] ? '0=1' : implode(' OR ',$parts)) . ')',$params];
     }
 
     public function assertPerson(int $person, string $permission, ?int $process, ?int $actor = null): void

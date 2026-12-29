@@ -28,6 +28,7 @@ class Authorization
         'persons.create' => ['personas.crear'],
         'persons.update' => ['personas.editar'],
         'persons.participate' => ['personas.participar'],
+        'persons.merge' => ['personas.fusionar'],
         'persons.import' => ['personas.importar'],
         'users.read' => ['usuarios.administrar'],
         'users.create' => ['usuarios.administrar'],

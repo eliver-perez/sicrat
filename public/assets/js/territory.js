@@ -115,6 +115,63 @@
         stateSelect.replaceChildren(...catalog.states.map(row=>option(row.code,row.name)));
         const controls = node('div',null,'territory-controls territory-explorer-controls');
         controls.append(stateField,field('División territorial',divisionSelect));
+        const districtType=node('select'), district=node('select');
+        districtType.name='district-type';
+        district.name='district';
+        const typeField=field('Tipo de distrito',districtType), districtField=field('Distrito',district);
+        controls.append(typeField,districtField);
+
+        async function districtOptions(signal,filterType) {
+            typeField.hidden=districtField.hidden=type!=='seccion';
+            if (typeField.hidden) return;
+            districtType.replaceChildren(option('','Todos'));
+            for (const [key,label] of [['distrito_local','Local'],['distrito_federal','Federal']]) {
+                if (state.divisions[key]) districtType.append(option(key,label));
+            }
+            districtType.value=parent?.type.startsWith('distrito_') ? parent.type : filterType;
+            await populateDistricts(signal);
+        }
+
+        async function populateDistricts(signal) {
+            const source=districtType.value, code=parent?.code;
+            district.replaceChildren(option('','Todos'));
+            district.disabled=true;
+            if (!source) return;
+            const entries=[];
+            for (let offset=0;;) {
+                const result=await layer({state:state.code,type:source,mode:'list',limit:100,offset},signal);
+                if (signal.aborted || source!==districtType.value) return;
+                for (const area of result.areas) entries.push(option(area.code,title(area,source)));
+                if (!result.pagination.has_more || !result.areas.length) break;
+                offset+=result.areas.length;
+            }
+            district.append(...entries);
+            if (code && entries.some(entry=>entry.value===code)) district.value=code;
+            district.disabled=!entries.length;
+        }
+
+        async function filterSections() {
+            const source=districtType.value, code=district.value, view=snapshot();
+            const selected=selection, term=search.value;
+            const signal=stateRequest.signal;
+            try {
+                let next=null;
+                if (source && code) {
+                    const query={state:state.code,type:source,code};
+                    const info=await layer({...query,mode:'info'},signal);
+                    const shape=await layer({...query,mode:'detail'},signal);
+                    if (signal.aborted || district.value!==code || districtType.value!==source) return;
+                    next={type:source,code,name:title({code},source),count:info.sections,
+                        geometry:shape.features[0],credits:shape.metadata,view,stateView,search:'',offset:0};
+                }
+                const keep=selected && (!next || selected.relations?.some(item=>item.type===source && item.code===code));
+                parent=next;
+                chooseDivision('seccion',view,{term,code:keep ? selected.code : null},null,source);
+            } catch (error) { if (!signal.aborted) status.textContent=error.message; }
+        }
+        districtType.onchange=()=>{district.value='';filterSections();};
+        district.onchange=filterSections;
+
         const trail = node('nav',null,'territory-trail');
         trail.setAttribute('aria-label','Ruta territorial');
         const historyNote = node('p',null,'territory-history');
@@ -422,6 +479,7 @@
 
         function showDetails(data) {
             selection.sections=data.sections;
+            selection.relations=data.relations;
             const facts=node('dl');
             const add=(key,value)=>facts.append(node('dt',key),node('dd',value));
             add('Estado',state.name);
@@ -479,7 +537,7 @@
             });
         }
 
-        async function chooseDivision(nextType,view=null,selected=null,known=null) {
+        async function chooseDivision(nextType,view=null,selected=null,known=null,filterType='') {
             recordRequest?.abort();
             clearTimeout(typing);
             for (const request of [stateRequest,viewportRequest,listRequest,selectionRequest]) request?.abort();
@@ -508,10 +566,12 @@
             pagination=null;
             status.textContent='Consultando cartografía…';
             try {
+                await districtOptions(signal,filterType);
+                if (signal.aborted) return;
                 if (!map) {
                     await window.SicratMaps.ready();
                     if (signal.aborted) return;
-                    map=window.SicratMaps.create(canvas,[23.6345,-102.5528],5,{preferCanvas:true});
+                    map=window.SicratMaps.create(canvas,[23.6345,-102.5528],5,{preferCanvas:true,scrollWheelZoom:true});
                     map.on('movestart',()=>{if (resumed) {viewRevision++;fitState=false;}});
                     const showZoom=()=>zoomLabel.textContent='Zoom '+map.getZoom();
                     map.on('zoomend',showZoom);

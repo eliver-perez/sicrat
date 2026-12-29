@@ -179,6 +179,7 @@
 <?php if ($isWork || $isRecord) { ?><link rel="stylesheet" href="<?= escape_html(asset('css/operations-workspace.css')); ?>"><?php } ?>
 <?php if ($isRecord) { ?><link rel="stylesheet" href="<?= escape_html(asset('css/records.css')); ?>"><?php } ?>
 <?php if ($isRecord) { ?><script src="<?= escape_html(asset('js/persons/points-map.js')); ?>"></script><?php } ?>
+<script src="<?= escape_html(asset('js/persons/mapping.js')); ?>"></script>
 <?php foreach ($isWork ? ['event-selection','work-map','work-survey','workspace'] :
     ($isRecord ? ['workspace','record-map','records'] : ['event-selection','event-import','events']) as $script) { ?>
 <script src="<?= escape_html(asset('js/operations/'.$script.'.js')); ?>"></script>

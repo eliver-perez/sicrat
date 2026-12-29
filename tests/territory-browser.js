@@ -89,6 +89,15 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate}) => {
     await waitFor("document.querySelector('.territory-info dl')?.textContent.includes('San Pedro Garza García')");
     verify(await evaluate("document.querySelector('.territory-trail').textContent.includes('Distrito federal 01/Sección 0356')"),
         'La selección desde el mapa actualiza la ruta y la ficha.');
+    verify(await evaluate("document.querySelector('[name=district-type]').value==='distrito_federal' && document.querySelector('[name=district]').value==='01'"),
+        'La sección hereda tipo y clave del distrito.');
+    const beforeWheel=await evaluate('qaTerritoryMap.getZoom()');
+    await evaluate("qaTerritoryMap.getContainer().dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-120,clientX:360,clientY:390}))");
+    await waitFor('qaTerritoryMap.getZoom()>'+beforeWheel);
+    await new Promise(resolve=>setTimeout(resolve,330));
+    verify(await evaluate("document.querySelector('.territory-controls').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:100}))"),
+        'La rueda fuera del mapa conserva el desplazamiento de página.');
+    await evaluate('void qaTerritoryMap.setZoom('+beforeWheel+', {animate:false})');
     await capture('seccion');
     const detailPosition=await evaluate('[qaTerritoryMap.getCenter().lat,qaTerritoryMap.getCenter().lng,qaTerritoryMap.getZoom()]');
     await clickText('Personas');
@@ -126,6 +135,16 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate}) => {
     await waitFor("document.querySelector('.territory-info button')?.textContent==='Ver secciones'");
     await clickText('Ver secciones');
     await waitFor("document.querySelector('.territory-trail').textContent.includes('Distrito local 18') && document.querySelector('.territory-list button')");
+    verify(await evaluate("document.querySelector('[name=district-type]').value==='distrito_local' && document.querySelector('[name=district]').value==='18'"),
+        'La lista hereda el distrito local.');
+    await change('[name=district-type]','distrito_federal');
+    await waitFor("document.querySelector('[name=district]').options.length===15");
+    await change('[name=district]','01');
+    await waitFor("document.querySelector('.territory-trail').textContent.includes('Distrito federal 01') && document.querySelector('.territory-list button')");
+    await waitFor("!document.querySelector('.territory-status').textContent.includes('Consultando')");
+    await capture('filtro-federal');
+    await change('[name=district-type]','');
+    await waitFor("document.querySelector('[name=district]').disabled && !document.querySelector('.territory-trail').textContent.includes('Distrito federal')");
     await change('[name=territory-type]','municipio');
     await change('.territory-results input','San Pedro','input');
     await waitFor("document.querySelector('.territory-list button')?.textContent==='San Pedro Garza García'");

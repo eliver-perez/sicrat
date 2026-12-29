@@ -100,7 +100,7 @@ window.SicratEvents = function (app) {
         const choose = text('button',event.titulo,'events-row-title');
         choose.type = 'button'; choose.dataset.selectEvent = event.uuid;
         const compact = text('div','','events-row-compact');
-        compact.append(text('span',event.tipo),badge(event.estado));
+        compact.append(text('span',event.tipo),badge(event.display_state || event.estado));
         wrap.append(choose,text('time',date(event.fecha),'events-row-date'),compact);
         return wrap;
     }
@@ -123,7 +123,7 @@ window.SicratEvents = function (app) {
         if (!result.rows.length && offset) return loadList(Math.max(0,offset-limit));
         eventRows = result.rows;
         const target = node('operation-list');
-        app.table(target,[['Evento y fecha',eventTitle],['Tipo','tipo'],['Estado',event=>badge(event.estado)]],eventRows,(cell,event)=>{
+        app.table(target,[['Evento y fecha',eventTitle],['Tipo','tipo'],['Estado',event=>badge(event.display_state || event.estado)]],eventRows,(cell,event)=>{
             cell.append(icon('Ver detalle','eye',()=>app.open(event.uuid)));
             if (app.can('eventos.editar') && event.estado !== 'cancelado') cell.append(icon('Editar evento','pencil',()=>edit(event.uuid)));
         });
@@ -195,7 +195,7 @@ window.SicratEvents = function (app) {
     function renderHeading(event) {
         const header = text('header');
         const line = text('div','','ux-actions');
-        line.append(text('h5',event.evento),badge(event.estado));
+        line.append(text('h5',event.evento),badge(event.display_state || event.estado));
         header.append(line,text('p',[event.type_name,[date(event.fecha_inicio),event.fecha_fin && date(event.fecha_fin)].filter(Boolean).join(' – '),event.lugar].filter(Boolean).join(' · ')));
         node('events-heading').replaceChildren(header);
         const actions = node('events-actions');
@@ -263,7 +263,8 @@ window.SicratEvents = function (app) {
             }],['Asistencia',entry=>{
                 const label = text('div');
                 label.append(badge(entry.estado));
-                if (entry.asistencia_en) label.append(text('small',attendanceDate(entry),'events-row-date'));
+                if (entry.fecha_asistencia) label.append(text('small',entry.fecha_asistencia+' · Sin hora','events-row-date'));
+                else if (entry.asistencia_en) label.append(text('small',attendanceDate(entry),'events-row-date'));
                 return label;
             }]];
             if (event.can_attend) columns.unshift(['Selección',checkButton]);
@@ -458,7 +459,7 @@ window.SicratEvents = function (app) {
 
     function matches(event,query) {
         return normalized(event.titulo).includes(normalized(query.search))
-            && (!query.state || query.state === event.estado)
+            && (!query.state || query.state === (event.display_state || event.estado))
             && (!query.type || eventTypes.find(type=>type.uuid===query.type)?.nombre===event.tipo)
             && (!query.from || event.fecha.slice(0,10)>=query.from)
             && (!query.to || event.fecha.slice(0,10)<=query.to);

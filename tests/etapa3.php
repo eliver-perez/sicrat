@@ -71,7 +71,7 @@ phase3Ok($eventsPath.'/'.$aggregate3.'/attendance','POST',['count'=>341]);
 phase3Ok($eventsPath.'/'.$cancel3,'PUT',['state'=>'cancelado']);
 phase3Status(409,$eventsPath.'/'.$cancel3.'/attendance','POST',['state'=>'asistio','external_name'=>'Asistencia ficticia']);
 phase3Status(422,$eventsPath,'POST',['title'=>'Propósito sin autorizar','type'=>$ordinary,'start'=>'2020-12-12 10:00','administrative'=>1]);
-verify(count(phase3Ok($eventsPath.'?type='.$type.'&state=programado&from=2020-12-12&to=2020-12-12')['rows'])===1,'Filtros de tipo, periodo y estado se combinan.');
+verify(count(phase3Ok($eventsPath.'?type='.$type.'&state=pendiente_cierre&from=2020-12-12&to=2020-12-12')['rows'])===1,'Filtros de tipo, periodo y estado se combinan.');
 phase3Ok($typesPath.'/'.$ordinary,'PUT',['active'=>0]);
 verify(!isset(array_column(phase3Ok($typesPath.'?active=1')['rows'],null,'uuid')[$ordinary])
     && phase3Ok($eventsPath.'/'.$middle)['type_name']==='Reunión QA1212','La desactivación preserva el nombre histórico.');
@@ -222,7 +222,7 @@ verify($report3['status']===200 && str_starts_with($report3['headers']['content-
 verify(phase3Ok($eventsPath.'/'.$future3)['estado']==='programado','Importar invitados no finaliza el evento.');
 $new3 = $repo3->one("SELECT id,telefono,email FROM personas WHERE nombre='Ana' AND paterno='Ficticia'");
 verify($new3 && !$repo3->one('SELECT id FROM personas_procesos WHERE persona=?',[$new3['id']]) && $new3['telefono']===null && $new3['email']===null,
-    'Alta mínima con vínculo directo y sin inscripción electoral.');
+    'Alta con contacto y vínculo directo y sin inscripción electoral.');
 verify((int)$repo3->one('SELECT COUNT(*) total FROM personas_importacion_filas WHERE importacion=? AND normalizados IS NOT NULL',[$batch3])['total']===0,'Al terminar se purgan datos de revisión.');
 
 $coverageEvent = $build('QA1212 · Cobertura territorial', $type,['administrative'=>1,
@@ -345,6 +345,8 @@ if (in_array('--etapa3-volumen',$argv,true)) {
         'Importación de 3 000 filas conserva tramos acotados y vincula todas las personas.');
     $event3Metrics['Importación 3000'] = ['upload_and_review_ms'=>$reviewMs,'worker_ms'=>round((hrtime(true)-$started)/1e6,2)];
 }
+if (in_array('--rc2',$argv,true)) require __DIR__.'/rc2.php';
+
 file_put_contents($temporaryDirectory.'/etapa3.json',json_encode(['single'=>$one,'map'=>$aggregate3,'none'=>$middle,'event'=>$future3,
     'process'=>$processIds[0],'fixture'=>$csv,'coverage'=>$coverageEvent,'metrics'=>$event3Metrics,'memory_php'=>memory_get_peak_usage(true)],JSON_PRETTY_PRINT));
 echo 'Etapa 3: '.($checks-$stage3Checks)." comprobaciones HTTP y de base de datos.\n";

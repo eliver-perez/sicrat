@@ -43,7 +43,7 @@ class PersonsRepository
                     ON se.id = p.seccion
                 LEFT JOIN usuarios r
                     ON r.id = p.registrado_por
-            WHERE 1=1
+            WHERE p.fusionada_en IS NULL
         ";
 
         $params = [];
@@ -67,7 +67,7 @@ class PersonsRepository
         $where = $this->filters(['section'=>null,'search'=>$search],$params);
         $from = " FROM personas p JOIN secciones_electorales se ON se.id=p.seccion
             LEFT JOIN usuarios r ON r.id=p.registrado_por
-            WHERE p.organizacion=? AND p.seccion IN ($sections) AND ".self::ACTIVE_IN_PROCESS.$where;
+            WHERE p.fusionada_en IS NULL AND p.organizacion=? AND p.seccion IN ($sections) AND ".self::ACTIVE_IN_PROCESS.$where;
         $statement = $this->db->prepare(($count ? 'SELECT COUNT(*)' : "SELECT p.uuid,TRIM(CONCAT_WS(' ',p.nombre,p.paterno,p.materno)) name,
             se.seccion section_number").$from.($count ? '' : " ORDER BY p.paterno,p.nombre,p.id LIMIT ".($limit+1)." OFFSET $offset"));
         $statement->execute([$organization,...$args,$process,$process,...$params]);
@@ -122,6 +122,8 @@ class PersonsRepository
             $conditions[] = "CONVERT(($field) USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ?";
             $params[] = '%' . $search . '%';
         }
+        $conditions[]='EXISTS(SELECT 1 FROM personas anterior WHERE anterior.fusionada_en=p.id AND anterior.organizacion=p.organizacion AND CONVERT(anterior.codigo_persona USING utf8mb4) COLLATE utf8mb4_unicode_ci=?)';
+        $params[]=$search;
         return ' AND (' . implode(' OR ', $conditions) . ')';
     }
 

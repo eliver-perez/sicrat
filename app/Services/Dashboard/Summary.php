@@ -205,6 +205,8 @@ final class Summary
         if (!$this->canRead('eventos')) return;
         $this->upcoming=(new EventService($this->repository))->upcoming();
         [$where,$args]=$this->operations->predicate('eventos',$this->process,'eventos.ver');
+        $pending=$this->repository->one("SELECT COUNT(*) total FROM eventos r WHERE ($where) AND (".EventService::stateSql().")='pendiente_cierre'",$args);
+        if ($pending['total']) $this->kpi('eventos','Pendientes de cierre',(int)$pending['total'],'Con fecha prevista vencida','clock','operations/?module=eventos&state=pendiente_cierre');
         $this->sources[]=["a.entidad='eventos' AND EXISTS(SELECT 1 FROM eventos r WHERE r.id=a.entidad_id AND ($where))",$args];
         $this->kpi('eventos','Eventos próximos',$this->upcoming['total'],'En los próximos siete días','clock',
             'operations/?module=eventos&state=upcoming');

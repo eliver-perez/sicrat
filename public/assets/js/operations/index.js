@@ -72,7 +72,7 @@ function InitializeValues(url) {
 		const state=app.node('operation-filter').elements.state;
 		app.definition.states.forEach(value=>window.SicratPhase3.option(state,value,transport?.needs[value] || app.label(value)));
         const contextualStates = {
-            eventos: {upcoming:'Próximos siete días'},
+            eventos: {pendiente_cierre:'Pendiente de cierre',upcoming:'Próximos siete días'},
             tareas: {open:'Pendientes de cierre'},
             metas: {activa:'Activa'},
             peticiones: {open:'Abiertas y en trámite'},

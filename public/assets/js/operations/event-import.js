@@ -4,7 +4,7 @@ window.SicratEventImport = async function (app,events,event) {
     const modal = events.dialog('Importar participantes · '+event.evento,true);
     const body = modal.body;
     const base = events.path(event.uuid)+'/imports';
-    const labels = {read:'Filas leídas',valid:'Filas válidas',existing:'Personas existentes',created:'Personas nuevas',linked:'Nuevas vinculaciones',
+    const labels = {filled:'Personas completadas',attended:'Asistencias registradas',conflicts:'Conflictos de identidad',read:'Filas leídas',valid:'Filas válidas',existing:'Personas existentes',created:'Personas nuevas',linked:'Nuevas vinculaciones',
         updated:'Participaciones actualizadas',already_linked:'Ya vinculadas',duplicates:'Duplicados omitidos',unresolved:'Pendientes de revisión',
         skipped_review:'Omitidos por decisión',rejected:'Filas rechazadas'};
     const types = {nueva:'Persona nueva',existente:'Coincidencia por código',vinculada:'Ya vinculada',ambigua:'Revisión de identidad',
@@ -119,20 +119,20 @@ window.SicratEventImport = async function (app,events,event) {
         const valid = nextView();
         const form = text('form','','op-form-fields');
         const columns = {'':'Sin asignar',...Object.fromEntries(data.headers.map((label,index)=>[index,'Columna '+(index+1)+' · '+(label || '(sin título)')]))};
-        const guesses = {name:['nombre','nombres'],last_name:['apellido','paterno','apellido paterno'],
-            last_name_2:['materno','apellido materno'],code:['codigo','codigo de persona','codigo persona'],phone:['telefono','celular'],email:['correo','email']};
-        const norm = value=>value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').trim();
+        const controls=[];
         form.append(text('p',data.total+' filas para previsualizar. Relaciona los encabezados con los campos autorizados.','ux-full ux-help'));
         for (const [key,label] of Object.entries(data.fields)) {
-            const index = data.headers.findIndex(header=>guesses[key]?.includes(norm(header)));
+
             const field = app.field(form,key,label,'select','',false,columns);
             field.insertBefore(field.querySelector('option[value=""]'),field.firstChild);
-            field.value = index < 0 ? '' : String(index);
+            controls.push([key,field]);
         }
+        const template=window.SicratMapping(form,data,controls);
         events.submit(form,'Previsualizar filas','eye').parentElement.prepend(back());
         form.onchange = () => modal.dirty(true);
         form.addEventListener('submit',app.guard(async()=>{
-            await operation('configure',{mapping:app.values(form)});
+            const mapping=Object.fromEntries(controls.filter(([,field])=>field.value!=='').map(([key,field])=>[key,field.value]));
+            await operation('configure',{mapping,template:template.value.trim()});
             if (valid()) {modal.dirty(false); await review(0);}
         }));
         body.append(form);
@@ -153,6 +153,9 @@ window.SicratEventImport = async function (app,events,event) {
             const person = [entry.data.name,entry.data.last_name,entry.data.last_name_2].filter(Boolean).join(' ');
             row.append(text('legend','Fila '+entry.row+(person ? ' · '+person : '')));
             row.append(text('p',types[entry.review.kind] || 'Fila revisada'));
+            if (entry.review.level) row.append(text('p','Identidad '+entry.review.level+' · Revisión de formato, sin verificación oficial.'));
+            const mapped=Object.entries(entry.data || {}).filter(([key,value])=>value && data.fields?.[key] && !['name','last_name','last_name_2','code'].includes(key));
+            if (mapped.length) row.append(text('small',mapped.map(([key,value])=>data.fields[key]+' · '+value).join(' / ')));
             if (entry.data.code) row.append(text('p','Código del archivo · '+entry.data.code));
             if (entry.review.message) row.append(text('p',entry.review.message));
             if (entry.review.differences?.length) row.append(text('p','Discrepancias para revisar · '+entry.review.differences.join(', ')));
@@ -160,11 +163,13 @@ window.SicratEventImport = async function (app,events,event) {
             const configurable = !['duplicada','insuficiente','invalida'].includes(entry.review.kind);
             if (configurable) {
                 const values = {'':'Revisar más tarde',skip:'Omitir esta fila'};
-                if (entry.review.kind==='nueva' && data.can_create) values.new = 'Crear Persona y vincularla';
+                if (['nueva','ambigua'].includes(entry.review.kind) && !entry.review.blocked && data.can_create) values.new = 'Crear Persona y vincularla';
                 entry.review.matches?.forEach(match=>{
+                    if (data.can_fill && entry.review.level==='confirmada') values['fill:'+match.id]='Fusionar campos vacíos · '+match.name;
+                    if (match.reasons?.length) row.append(text('small',[match.code,...match.reasons,...match.conflicts].join(' · ')));
                     values[match.id] = 'Vincular · '+[match.name,match.code].filter(Boolean).join(' · ');
                 });
-                const selected = entry.decision?.person || entry.decision?.action || '';
+                const selected = entry.decision?.action==='fill' ? 'fill:'+entry.decision.person : entry.decision?.person || entry.decision?.action || '';
                 const field = app.field(row,'row_'+entry.row,'Decisión','select',selected,false,values);
                 fields.push({field,row:entry.row,selected});
             }
@@ -173,15 +178,24 @@ window.SicratEventImport = async function (app,events,event) {
         choices.addEventListener('change',()=>modal.dirty(true));
         body.append(choices);
         async function persist(allNew = false) {
-            if (allNew) fields.filter(({field})=>[...field.options].some(option=>option.value==='new') && !field.value)
+            if (allNew) fields.filter(({row})=>data.rows.find(entry=>entry.row===row).review.kind==='nueva').filter(({field})=>[...field.options].some(option=>option.value==='new') && !field.value)
                 .forEach(({field})=>field.value='new');
             const rows = fields.filter(({field,selected})=>field.value!==selected).map(item=>({
-                row:item.row, action:['new','skip'].includes(item.field.value) ? item.field.value : (item.field.value ? 'existing' : 'pending'),person:item.field.value
+                row:item.row, action:item.field.value.startsWith('fill:') ? 'fill' : ['new','skip'].includes(item.field.value) ? item.field.value : (item.field.value ? 'existing' : 'pending'),person:item.field.value.replace(/^fill:/,'')
             }));
             if (rows.length) await operation('decide',{rows});
             modal.dirty(false);
         }
         footer(back(),
+            ...(fields.some(({field})=>field.querySelector('option[value^="fill:"]')) ? [
+                btn('Fusionar confirmadas de esta página','git-merge',async()=>{
+                    for (const {field} of fields) {
+                        const option=field.querySelector('option[value^="fill:"]');
+                        if (option && field.value===option.value.slice(5)) field.value=option.value;
+                    }
+                    await persist(); await review(after);
+                })
+            ] : []),
             ...(data.can_create && fields.some(({field})=>field.querySelector('option[value="new"]')) ? [
                 btn('Autorizar altas nuevas de esta página','user-plus',async()=>{
                     if (await window.SicratFeedback.confirm('¿Autorizar el alta de las filas nuevas visibles con nombre y apellidos?',{confirm:'Autorizar altas'})) {
@@ -200,17 +214,18 @@ window.SicratEventImport = async function (app,events,event) {
         const data = await operation('status');
         if (!valid()) return;
         const form = text('form','','op-form-fields');
-        const state = app.field(form,'state','Estado de participación','select','invitado',true,
-            {invitado:'Invitado',asistio:'Asistió · asistencia comprobada'});
-        const finalize = app.check(form,'finalize','Marcar evento como finalizado al concluir la importación.');
+        const state = app.field(form,'state','Modalidad','select',event.historical ? 'asistio' : 'invitado',true,
+            {invitado:'Registrar participantes únicamente',asistio:'Registrar participantes y marcar asistencia'});
+        const finalize = app.check(form,'finalize','¿Ya se realizó? Se sugiere finalizar el evento al concluir la importación sin pendientes.');
         const message = text('p',`${data.total} filas revisadas. ${data.summary.decision} pendientes y ${data.summary.invalido} inválidas se incluirán en el informe de incidencias.`,'ux-full events-import-status');
         form.append(message);
         const toggle = () => {
             finalize.disabled = !(data.can_finalize && state.value==='asistio');
-            finalize.checked = !finalize.disabled;
+            finalize.checked = false;
             finalize.closest('label').hidden = finalize.disabled;
         };
         state.addEventListener('change',toggle); toggle();
+        if (event.historical) form.append(text('p','La asistencia se registrará con la fecha del evento y sin hora de llegada.','ux-full ux-help'));
         events.submit(form,'Confirmar importación','upload').parentElement.prepend(btn('Regresar a la revisión','chevron-left',()=>review(0)));
         form.addEventListener('submit',app.guard(async()=>{
             if (!await window.SicratFeedback.confirm('¿Enviar el lote revisado a Servicios del sistema?',{confirm:'Confirmar importación'})) return;

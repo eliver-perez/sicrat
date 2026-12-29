@@ -12,7 +12,18 @@ use chillerlan\QRCode\Output\QRGdImagePNG;
 class EventService extends BaseService
 {
 	protected function entity(): string { return 'eventos'; }
-    public const STATES = ['programado','en_curso','finalizado','cancelado'];
+    public const STATES = ['programado','en_curso','pendiente_cierre','finalizado','cancelado'];
+
+    public static function stateSql(): string
+    {
+        // Usar la hora local sólo para eventos históricos sin instante verificable.
+        $utc=OperationalTime::now();
+        $local=OperationalTime::local($utc);
+        return "CASE WHEN r.estado IN ('programado','en_curso') AND
+            CASE WHEN r.fecha_fin IS NULL THEN COALESCE(r.inicio_programado_utc<='$utc',r.fecha_inicio<='$local')
+                 ELSE COALESCE(r.fin_programado_utc<='$utc',r.fecha_fin<='$local') END
+            THEN 'pendiente_cierre' ELSE r.estado END";
+    }
 
     public function types(array $filters, ?array $data = null, ?string $reference = null): array
     {
@@ -68,13 +79,14 @@ class EventService extends BaseService
         if (($filters['state'] ?? '') === 'upcoming') {
             $now = OperationalTime::instant()->setTimezone(OperationalTime::zone());
             $end = $now->modify('+7 days');
+            $where .= " AND (".self::stateSql().")<>'pendiente_cierre'";
             $where .= " AND r.estado IN ('programado','en_curso') AND
                 ((r.inicio_programado_utc>=? AND r.inicio_programado_utc<?) OR
                 (r.inicio_programado_utc IS NULL AND r.fecha_inicio>=? AND r.fecha_inicio<?))";
             array_push($parameters,OperationalTime::now($now),OperationalTime::now($end),
                 $now->format(OperationalTime::SQL),$end->format(OperationalTime::SQL));
         } elseif (($filters['state'] ?? '') !== '') {
-            $where .= ' AND r.estado=?';
+            $where .= ' AND '.self::stateSql().'=?';
             $parameters[] = Catalog::choice($filters['state'],self::STATES);
         }
         if (($filters['type'] ?? '') !== '') {
@@ -93,7 +105,7 @@ class EventService extends BaseService
     {
         [$where,$parameters] = $this->criteria($filters);
         $order = ($filters['state'] ?? '') === 'upcoming' ? 'r.inicio_programado_utc IS NULL,r.inicio_programado_utc,r.fecha_inicio,r.id' : 'r.id DESC';
-        $result = $this->repository->page("SELECT r.uuid,r.evento titulo,r.estado,r.fecha_inicio fecha,r.version,
+        $result = $this->repository->page("SELECT r.uuid,r.evento titulo," . self::stateSql() . " estado,r.fecha_inicio fecha,r.version,
             r.zona_programacion,r.inicio_programado_utc,COALESCE(t.nombre,'Histórico') tipo,r.lugar FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo
             WHERE $where ORDER BY $order",$parameters,$filters);
         foreach ($result['rows'] as &$event) {
@@ -107,7 +119,7 @@ class EventService extends BaseService
     {
         [$where,$args] = $this->criteria(['state'=>'upcoming']);
         $total = $this->repository->one("SELECT COUNT(*) total FROM eventos r WHERE $where",$args);
-        $rows = $this->repository->rows("SELECT r.uuid,r.evento title,r.fecha_inicio date,r.estado state,r.zona_programacion,r.inicio_programado_utc,
+        $rows = $this->repository->rows("SELECT r.uuid,r.evento title,r.fecha_inicio date,".self::stateSql()." state,r.zona_programacion,r.inicio_programado_utc,
             COALESCE(t.nombre,'Histórico') type FROM eventos r LEFT JOIN eventos_tipos t ON t.id=r.tipo_operativo
             WHERE $where ORDER BY r.inicio_programado_utc IS NULL,r.inicio_programado_utc,r.fecha_inicio,r.id LIMIT 6",$args);
         foreach ($rows as &$row) {
@@ -140,7 +152,13 @@ class EventService extends BaseService
             }
             $location = (new EventLocation($this->repository))->changes($context['organization'],$data['location'] ?? null);
             $instant = OperationalTime::now();
-			$row=$this->newRow('eventos',[...$location,...$this->schedule($start,$end,OperationalTime::zone()),'registro_utc'=>$instant,'administrativo'=>$administrative,'organizacion'=>$context['organization'],'proceso'=>$process,'evento'=>Values::text($data['title'] ?? null,180),'descripcion'=>Values::text($data['description'] ?? '',10000,true),'tipo_operativo'=>$type['id'],'control_participantes'=>$mode,'lugar'=>Values::text($data['place'] ?? '',255,true),'fecha_inicio'=>$start,'fecha_fin'=>$end,'creado_por'=>$context['actor'],'responsable'=>array_key_first($persons),'estado'=>'programado','notas'=>Values::text($data['notes'] ?? '',4000,true),'permite_externos'=>$mode==='individual' ? Values::integer($data['external'] ?? 0,0,1) : 0,'qr_habilitado'=>$mode==='individual' ? Values::integer($data['qr'] ?? 0,0,1) : 0],instant:$instant);
+            $state='programado';
+            if (Values::integer($data['held'] ?? 0,0,1)) {
+                $this->context->require('eventos',$process,'eventos.editar');
+                if (OperationalTime::utc($end ?? $start)>$instant) throw new HttpError('La fecha prevista aún no termina.',422);
+                $state='finalizado';
+            }
+			$row=$this->newRow('eventos',[...$location,...$this->schedule($start,$end,OperationalTime::zone()),'registro_utc'=>$instant,'administrativo'=>$administrative,'organizacion'=>$context['organization'],'proceso'=>$process,'evento'=>Values::text($data['title'] ?? null,180),'descripcion'=>Values::text($data['description'] ?? '',10000,true),'tipo_operativo'=>$type['id'],'control_participantes'=>$mode,'lugar'=>Values::text($data['place'] ?? '',255,true),'fecha_inicio'=>$start,'fecha_fin'=>$end,'creado_por'=>$context['actor'],'responsable'=>array_key_first($persons),'estado'=>$state,'notas'=>Values::text($data['notes'] ?? '',4000,true),'permite_externos'=>$mode==='individual' ? Values::integer($data['external'] ?? 0,0,1) : 0,'qr_habilitado'=>$mode==='individual' ? Values::integer($data['qr'] ?? 0,0,1) : 0],instant:$instant);
 			foreach ($persons as $person) {
 				$this->repository->execute('INSERT INTO eventos_responsables (evento,persona) VALUES (?,?)',[$row['id'],$person['id']]);
 				$this->repository->execute('INSERT INTO operaciones_personas (entidad,registro,persona) VALUES (\'eventos\',?,?)',[$row['id'],$person['id']]);
@@ -151,6 +169,8 @@ class EventService extends BaseService
 	public function detail(string $uuid): array
 	{
 		$row=parent::detail($uuid);
+        $row['display_state']=self::canFinalizeImport($row) ? 'pendiente_cierre' : $row['estado'];
+        $row['historical']=($row['inicio_programado_utc'] ?? OperationalTime::utc($row['fecha_inicio'])) < OperationalTime::now();
 		$row['type_name']=$row['tipo_operativo']===null ? 'Histórico' : $this->repository->one('SELECT nombre FROM eventos_tipos WHERE id=?',[$row['tipo_operativo']])['nombre'];
         $type = $row['tipo_operativo'] === null ? null : $this->repository->one('SELECT uuid FROM eventos_tipos WHERE id=?',[$row['tipo_operativo']]);
         $row['type_uuid'] = $type ? Values::uuidText($type['uuid']) : null;
@@ -247,7 +267,7 @@ class EventService extends BaseService
 
     public static function canFinalizeImport(array $row,?\DateTimeInterface $reference = null): bool
     {
-        $deadline = $row['fin_programado_utc'] ?? $row['inicio_programado_utc'] ?? null;
+        $deadline = isset($row['fecha_fin']) ? ($row['fin_programado_utc'] ?? null) : ($row['inicio_programado_utc'] ?? null);
         $now = OperationalTime::now($reference);
         return in_array($row['estado'],['programado','en_curso'],true)
             && ($deadline === null ? ($row['fecha_fin'] ?? $row['fecha_inicio']) <= OperationalTime::local($now) : $deadline <= $now);

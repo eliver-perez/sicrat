@@ -50,6 +50,9 @@
 .events-import-status { padding:.6rem; background:var(--color-default-50); border-radius:.45rem }
 .events-import-review { display:grid; gap:.55rem; max-height:48dvh; overflow:auto }
 .events-import-review fieldset { border:1px solid var(--color-default-200); border-radius:.45rem; padding:.45rem .7rem }
+.events-import-review fieldset > small { display:block; margin-bottom:.45rem; overflow-wrap:anywhere }
+.events-import-review fieldset > label { display:grid; gap:.35rem; margin-top:.4rem; min-width:0 }
+.events-import-review select { width:100%; min-width:0 }
 .events-import-review legend { padding-inline:.25rem; font-weight:600 }
 .events-import-review p { margin:.15rem 0; font-size:.85rem }
 .events-import-progress { width:100%; margin:.35rem 0; accent-color:var(--sicrat-primary) }
@@ -101,3 +104,6 @@
     place-items:center;
     box-shadow:0 1px 4px #0005;
 }
+
+.events-state[data-state="pendiente_cierre"] { background:#ffedd5; color:#9a3412 }
+.events-state[data-state="en_curso"] { background:#dbeafe; color:#1e40af }

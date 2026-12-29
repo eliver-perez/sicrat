@@ -110,6 +110,7 @@ $router->get('/api/auth/elections', [\App\Controllers\ElectoralContextController
 $router->post('/api/auth/election', [\App\Controllers\ElectoralContextController::class, 'select'], 'authenticated');
 
 $router->get('/api/persons/map', [PersonsController::class, 'map'], 'persons.read');
+$router->post('/api/person-merges', [\App\Controllers\PersonIdentityController::class,'merge'], 'persons.merge');
 $router->get('/api/persons/{id}', [\App\Controllers\PersonIdentityController::class, 'show'], 'persons.read');
 $router->put('/api/persons/{id}', [\App\Controllers\PersonIdentityController::class, 'update'], 'persons.update');
 $router->get('/api/persons/{id}/photos', [\App\Controllers\PersonIdentityController::class,'gallery'], 'persons.read');
