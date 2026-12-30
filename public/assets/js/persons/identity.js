@@ -122,6 +122,11 @@ function showPersonConsult() {
         section.append(filled.length ? list : $('<p>',{class:'ux-help'}).text('Sin dato'));
         box.append(section);
     });
+    if (person.pending_geography) {
+        const original=Object.values(person.pending_geography).filter(Boolean).join(' · ');
+        box.append($('<section>',{class:'ux-full'}).append($('<h6>').text('Domicilio pendiente de clasificación'),
+            $('<p>',{class:'ux-help'}).text(original)));
+    }
     const point = SicratPersonMap.coordinates(person.latitude,person.longitude);
     if (point) {
         const section = $('<section>',{class:'ux-full'}).append($('<h6>').text('Ubicación'));
@@ -249,100 +254,11 @@ function showPersonStructure(person) {
 }
 
 function mountPersonTerritory(parent, person = {}) {
-    const target = $('<input>',{type:'hidden',name:'neighborhood',value:person.neighborhood || ''});
-    const locality = $('<input>',{type:'hidden',name:'locality',value:person.locality || ''});
-    const summary = $('<span>',{class:'block'}).text(person.location
-        ? [person.location.neighborhood,person.location.localidad,person.location.municipio,person.location.estado].filter(Boolean).join(' · ')
-        : 'Sin localidad');
-    const choose = $('<button>',{type:'button',class:'btn btn-sm text-primary'}).append(SicratUI.icon('map-pin'),document.createTextNode('Seleccionar localidad'));
-    choose.on('click',()=>choosePersonNeighborhood(target,summary,person.location,locality,$(parent).closest('form').find('[name=postal_code]')));
-    const field = $('<div>').append($('<span>',{class:'block'}).text('Localidad y colonia'),target,locality,summary,choose);
-    parent.append(field[0]);
-    return field[0];
-}
-
-function choosePersonNeighborhood(target, summary, current, localityTarget, postal) {
-    const dialog = $('<dialog>', {id:'person-neighborhood-dialog',class:'card p-5 w-full max-w-xl', 'aria-label':'Seleccionar localidad y colonia'});
-    const form = $('<form>', {class:'ux-form-grid'});
-    dialog.append($('<h6>', {class:'card-title mb-4'}).text('Seleccionar localidad y colonia'),form);
-    const fields = ['Estado','Municipio','Localidad','Colonia'].map(label => {
-        const select = $('<select>', {class:'form-input', 'aria-label':label,required:label!=='Colonia',disabled:true});
-        form.append($('<label>').text(label).append(select)); return select;
-    });
-    const [state, municipality, locality, neighborhood] = fields;
-    const confirm = $('<button>', {type:'submit',class:'btn bg-primary text-white',disabled:true}).text('Usar esta ubicación');
-    const cancel = $('<button>', {type:'button',class:'btn'}).text('Cancelar').on('click',()=>dialog[0].close());
-    const status = $('<p>', {class:'ux-full ux-help',role:'status'});
-    const clear = $('<button>',{type:'button',class:'btn'}).text('Quitar selección').on('click',()=>{
-        target.val('').removeData('location'); localityTarget.val(''); summary.text('Sin localidad'); dialog[0].close();
-    });
-    const postalChoices = $('<select>',{class:'form-input','aria-label':'Códigos postales del catálogo'});
-    const usePostal = $('<button>',{type:'button',class:'btn btn-sm'}).text('Usar código postal').on('click',()=>{
-        if (postal.length && !postal.val() && postalChoices.val()) postal.val(postalChoices.val());
-        updateChoice();
-    });
-    const postalOptions = $('<div>',{class:'ux-actions ux-full',hidden:true}).append(postalChoices,usePostal);
-    form.append(status,postalOptions,$('<div>', {class:'ux-actions ux-modal-footer ux-full'}).append(clear,cancel,confirm));
-    $('body').append(dialog);
-    dialog[0].showModal();
-    const requests = new Map(); let changed = false;
-    function updateChoice() {
-        confirm.prop('disabled',!locality.val());
-        postalOptions.prop('hidden',!postal.length || !!postal.val() || postalChoices[0].options.length<2);
-        usePostal.prop('disabled',!postalChoices.val());
-    }
-    function clearFrom(index) {
-        postalChoices.empty().append($('<option>',{value:'',text:'Código postal del catálogo'}));
-        for (let i=index;i<fields.length;i++) {
-            requests.get(i)?.abort(); requests.delete(i);
-            fields[i].empty().append($('<option>', {value:'',text:i===3?'Sin colonia':'Selecciona'})).prop('disabled',true);
-        }
-        updateChoice();
-    }
-    function options(index,path,key,label,selected) {
-        clearFrom(index); status.text('Cargando opciones…');
-        const request = $.getJSON(`${homeURL}/api/${path}`); requests.set(index,request);
-        return request.then(response => {
-            if (!dialog[0].open || requests.get(index)!==request) return false;
-            const rows = response.data[key];
-            rows.forEach(item => fields[index].append($('<option>', {value:item.id,text:item[label] + (index===3 && item.codigo_postal ? ` · CP ${item.codigo_postal}` : ''),'data-postal':index===3 ? item.codigo_postal : null})));
-            fields[index].prop('disabled',!rows.length);
-            if (selected) fields[index].val(String(selected));
-            if (index===3) {
-                for (const code of response.data.postal_codes || []) postalChoices.append($('<option>',{value:code,text:code}));
-            }
-            status.text(rows.length ? '' : (index===3 ? 'Puedes usar la localidad sin seleccionar una colonia.' : 'No hay opciones registradas para esta selección.'));
-            updateChoice(); return true;
-        },xhr => { if (xhr.statusText!=='abort' && dialog[0].open) { status.text('No fue posible cargar las opciones. Vuelve a seleccionar o abre el selector de nuevo.'); identityError(xhr); } return false; });
-    }
-    state.on('change',()=>{changed=true;clearFrom(1);if(state.val())options(1,`states/${state.val()}/municipalities`,'municipalities','municipio');});
-    municipality.on('change',()=>{changed=true;clearFrom(2);if(municipality.val())options(2,`municipalities/${municipality.val()}/localities`,'localities','localidad');});
-    locality.on('change',()=>{changed=true;clearFrom(3);if(locality.val())options(3,`localities/${locality.val()}/neighborhoods`,'neighborhoods','colonia');});
-    neighborhood.on('change',()=>{
-        const suggestion = neighborhood.find(':selected').attr('data-postal');
-        if (suggestion) postalChoices.val(suggestion);
-        updateChoice();
-    });
-    postalChoices.on('change',updateChoice);
-    form.on('submit',event=>{
-        event.preventDefault(); if (!locality.val() || confirm.prop('disabled')) return;
-        target.val(neighborhood.val() || '');
-        localityTarget.val(locality.val());
-        summary.text([neighborhood.val() && neighborhood.find(':selected').text(),locality.find(':selected').text(),municipality.find(':selected').text(),state.find(':selected').text()].filter(Boolean).join(' · '));
-        current = {state:state.val(),municipality:municipality.val(),locality:locality.val()};
-        target.data('location',current); dialog[0].close();
-    });
-    dialog.on('close',()=>{requests.forEach(request=>request.abort());dialog.remove();});
-    (async()=>{
-        const location = target.data('location') || current;
-        await options(0,'states','states','estado',location?.state);
-        if (changed || !dialog[0].open || !state.val()) return;
-        await options(1,`states/${state.val()}/municipalities`,'municipalities','municipio',location?.municipality);
-        if (changed || !dialog[0].open || !municipality.val()) return;
-        await options(2,`municipalities/${municipality.val()}/localities`,'localities','localidad',location?.locality);
-        if (changed || !dialog[0].open || !locality.val()) return;
-        await options(3,`localities/${locality.val()}/neighborhoods`,'neighborhoods','colonia',target.val());
-    })();
+    const field=document.createElement('div');
+    field.className='ux-full';
+    parent.append(field);
+    window.SicratGeography.territory(field,person);
+    return field;
 }
 
 const personTrail=[];

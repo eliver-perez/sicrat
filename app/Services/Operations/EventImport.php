@@ -12,7 +12,7 @@ use App\Repositories\PersonImportRepository;
 use App\Services\Common\QueueService;
 use App\Services\Common\Values;
 use App\Services\PersonIdentityService;
-use App\Services\{PersonImportService,ImportProfile,PersonEvidence};
+use App\Services\{ImportGeography,PersonImportService,ImportProfile,PersonEvidence};
 
 final class EventImport extends BaseService
 {
@@ -85,6 +85,7 @@ final class EventImport extends BaseService
             $import = $staging->get($id,(int)$event['id']);
             if (!in_array($action,['status','results'],true)) $event = $this->targets($reference);
             return match ($action) {
+                'geography'=>(new ImportGeography($this->repository))->review($id,$data),
                 'configure'=>$this->configure($staging,$import,$data),
                 'review'=>$this->review($staging,$event,$import,$data),
                 'decide'=>$this->decide($staging,$event,$import,$data),
@@ -105,7 +106,7 @@ final class EventImport extends BaseService
         $mapping = PersonImportService::mapping($import,$data['mapping'] ?? [],self::FIELDS);
         if (!array_intersect(['name','code','curp','elector_key'],array_keys($mapping))) throw new \InvalidArgumentException('Relaciona Nombre o Código de Persona.');
         if (count(array_unique($mapping)) !== count($mapping)) throw new \InvalidArgumentException('Asigna cada columna a un solo campo.');
-        (new ImportProfile($staging->connection()))->save($import,$mapping,$data['template'] ?? null);
+        (new ImportProfile($staging->connection()))->save($import,$mapping,$data['template'] ?? null,$data['geography'] ?? []);
         $staging->updateImport($import['id'],['mapeo'=>Values::json($mapping),'estado'=>'revision']);
         return ['total'=>(int)$import['total']];
     }
@@ -119,10 +120,13 @@ final class EventImport extends BaseService
         if ($pending !== null && $after >= $pending) throw new HttpError('Revisa los lotes en orden.',409);
         $mapping = json_decode($import['mapeo'],true,512,JSON_THROW_ON_ERROR);
         $people = new PersonIdentityService(new PersonIdentityRepository($this->repository->connection()));
+        $profile=(new ImportProfile($staging->connection()))->batch($import);
         $rows = [];
         foreach ($staging->rows($id,$after) as $row) {
-            if ($row['estado'] === 'pendiente') $row = $this->inspectRow($staging,$people,$event,$id,$row,$mapping);
-            $rows[] = ['row'=>(int)$row['fila'],'data'=>json_decode($row['normalizados'] ?? '{}',true),
+            if ($row['estado'] === 'pendiente') $row = $this->inspectRow($staging,$people,$event,$id,$row,$mapping,$profile);
+            $visible=json_decode($row['normalizados'] ?? '{}',true);
+            unset($visible['_geo']);
+            $rows[] = ['row'=>(int)$row['fila'],'data'=>$visible,
                 'review'=>json_decode($row['revision'] ?? '{}',true),'decision'=>json_decode($row['decision'] ?? 'null',true)];
         }
         $summary = $staging->summary($id);
@@ -133,7 +137,7 @@ final class EventImport extends BaseService
             'can_create'=>$this->organizationPermission('personas.crear',(int)$event['proceso'])];
     }
 
-    private function inspectRow(PersonImportRepository $staging, PersonIdentityService $identity, array $event, string $id, array $row, array $mapping): array
+    private function inspectRow(PersonImportRepository $staging, PersonIdentityService $identity, array $event, string $id, array $row, array $mapping,ImportProfile $profile): array
     {
         $values = json_decode($row['datos'],true,512,JSON_THROW_ON_ERROR);
         $data = [];
@@ -147,7 +151,7 @@ final class EventImport extends BaseService
             $code = Values::text($data['code'] ?? '',32,true);
             $review = ['kind'=>'insuficiente','message'=>'Se requiere un nombre con apellido o un código válido.','matches'=>[]];
             if ($code !== '' || !empty($data['curp']) || !empty($data['elector_key']) || (!empty($data['name']) && (!empty($data['last_name']) || !empty($data['last_name_2'])))) {
-                $data=(new ImportProfile($staging->connection()))->resolve($data);
+                $data=$profile->resolve($data);
                 $address=$identity->addressFields($data);
                 $identity->addressChanges($address);
                 $fields = $identity->normalize($data,empty($data['name']));
@@ -228,6 +232,7 @@ final class EventImport extends BaseService
         }
         if (in_array($review['kind'],['invalida','insuficiente'],true)) $state = 'invalido';
         elseif ($decision) $state = 'listo';
+        $review['geography']=$data['_geo']['reason'] ?? null;
         $update = ['datos'=>'[]','normalizados'=>Values::json($data),'revision'=>Values::json($review),'estado'=>$state,
             'decision'=>$decision ? Values::json($decision) : null,'nombre_completo'=>$fields['nombre_completo'] ?? null,
             'curp'=>$fields['curp'] ?? null,'clave_elector'=>$fields['clave_elector'] ?? null,
@@ -360,6 +365,7 @@ final class EventImport extends BaseService
                         $identityRepository->policy((int)$event['organizacion'],true);
                         $identity = new PersonIdentityService($identityRepository);
                         $source = json_decode($row['normalizados'],true,512,JSON_THROW_ON_ERROR);
+                        $source=(new ImportGeography($this->repository))->apply($source,$id);
                         $again=$identity->inspect((int)$event['organizacion'],$identity->normalize($source));
                         if ($again['blocked'] || array_diff(array_column($again['matches'],'id'),$decision['reviewed'] ?? [])) {
                             throw new HttpError('Apareció una coincidencia desde la revisión. Revisa la identidad.',422);
@@ -371,6 +377,7 @@ final class EventImport extends BaseService
                     } else {
                         $person = $this->context->person($decision['person'],'eventos.asistencia',(int)$event['proceso'],false);
                         $normalized = json_decode($row['normalizados'],true);
+                        if ($decision['action']==='fill') $normalized=(new ImportGeography($this->repository))->apply($normalized,$id);
                         if ($decision['action']==='fill') {
                             if (!$this->organizationPermission('personas.editar',(int)$event['proceso'])) throw new HttpError('Permiso de edición retirado.',422);
                             $repo=new PersonIdentityRepository($staging->connection());

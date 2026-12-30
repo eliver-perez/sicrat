@@ -27,7 +27,7 @@ class PersonIdentityService extends Service
     ];
     public const ADDRESS_FIELDS = ['street' => ['calle',150], 'exterior_number' => ['numero_exterior',20],
         'interior_number' => ['numero_interior',20], 'postal_code' => ['codigo_postal',10], 'references' => ['referencias',255],
-        'locality' => ['localidad',10], 'neighborhood' => ['colonia',10], 'latitude' => ['latitud',12], 'longitude' => ['longitud',12]];
+        'state'=>['estado',5], 'municipality'=>['municipio',10], 'locality' => ['localidad',10], 'neighborhood' => ['colonia',10], 'latitude' => ['latitud',12], 'longitude' => ['longitud',12]];
 
     public function __construct(private PersonIdentityRepository $repository, private PersonCode $codes = new PersonCode()) {}
 
@@ -75,7 +75,7 @@ class PersonIdentityService extends Service
             $value = $value === null ? null : trim((string) $value);
             if ($value !== null && (!mb_check_encoding($value, 'UTF-8') || str_contains($value, "\0") || mb_strlen($value) > $length)) throw new InvalidArgumentException('El domicilio supera la longitud permitida.');
             $value = $value === '' ? null : $value;
-            if (in_array($key, ['locality','neighborhood'], true) && $value !== null) {
+            if (in_array($key, ['locality','neighborhood','municipality','state'], true) && $value !== null) {
                 $value = $this->normalizeRequiredInt($value, 'Selecciona una localidad o colonia válida.');
             }
             if (in_array($key, ['latitude', 'longitude'], true) && $value !== null) {
@@ -83,7 +83,11 @@ class PersonIdentityService extends Service
                 if (!is_numeric($value) || (float) $value < -$bound || (float) $value > $bound) throw new InvalidArgumentException('Las coordenadas no son válidas.');
                 $value = number_format((float) $value, 7, '.', '');
             }
-            $fields[$column] = $value;
+            $fields[$column] = $key==='postal_code' && in_array($value,['0','00000'],true) ? null : $value;
+        }
+        if (isset($data['_geo']['raw']) && ($data['coordinate_source'] ?? null)==='importacion' && is_array($data['_geo']['raw'])) {
+            $fields['geografia_original']=json_encode($data['_geo']['raw'],JSON_THROW_ON_ERROR);
+            $fields['geografia_pendiente']=(int)!empty($data['_geo']['pending']);
         }
         return $fields;
     }
@@ -94,18 +98,27 @@ class PersonIdentityService extends Service
         $oldLocality = $previous['localidad'] ?? ($oldNeighborhood ? $this->repository->neighborhoodLocality((int) $oldNeighborhood) : null);
         $locality = array_key_exists('localidad', $fields) ? $fields['localidad'] : $oldLocality;
         $neighborhood = array_key_exists('colonia', $fields) ? $fields['colonia'] : $oldNeighborhood;
-        if (isset($fields['colonia']) || ($neighborhood && array_key_exists('localidad', $fields))) {
-            $parent = $this->repository->neighborhoodLocality((int) $neighborhood);
-            if ($parent === null || (array_key_exists('localidad', $fields) && (int) $locality !== $parent)) {
-                throw new InvalidArgumentException('La colonia no pertenece a la localidad seleccionada.');
+        if (array_intersect_key($fields,array_flip(['estado','municipio','localidad','colonia']))) {
+            $city=array_key_exists('municipio',$fields) ? $fields['municipio'] : ($previous['municipio'] ?? null);
+            $state=array_key_exists('estado',$fields) ? $fields['estado'] : ($previous['estado'] ?? null);
+            if (isset($fields['localidad']) && !array_key_exists('municipio',$fields) && !$neighborhood) {
+                $city=$state=null;
             }
-            // Los clientes anteriores enviaban únicamente la colonia.
-            $locality = $fields['localidad'] = $parent;
-        }
-        if (isset($fields['localidad']) && !$this->repository->territory((int) $locality, null)) {
-            throw new InvalidArgumentException('La localidad seleccionada no existe.');
+            if ($neighborhood || $locality || $city || $state) {
+                $location=$this->repository->territory($locality,$neighborhood,$city,$state);
+                if (!$location) throw new InvalidArgumentException('La colonia, localidad, municipio y estado deben ser compatibles.');
+                if ($neighborhood && $location['parent'] && !$locality) {
+                    if (array_key_exists('localidad',$fields) && $previous && $oldLocality) throw new InvalidArgumentException('La colonia tiene localidad vinculada.');
+                    $fields['localidad']=$location['parent'];
+                }
+                $fields['municipio']=$location['municipality'];
+                $fields['estado']=$location['state'];
+            }
         }
 
+        if (!isset($fields['geografia_original']) && !empty($previous['geografia_pendiente']) && isset($fields['colonia']) && $fields['colonia']!=$oldNeighborhood) {
+            $fields['geografia_pendiente']=0;
+        }
         $current = [...($previous ?? []), ...$fields];
         $changed = static fn ($key) => array_key_exists($key, $fields)
             && (string) ($fields[$key] ?? '') !== (string) (($key === 'localidad' ? $oldLocality : ($previous[$key] ?? null)) ?? '');
@@ -124,7 +137,7 @@ class PersonIdentityService extends Service
             $fields['coordenadas_obtenidas_en'] = OperationalTime::local($obtained);
             $fields['coordenadas_revision'] = 0;
         } elseif ($latitude !== null && $longitude !== null && array_filter(
-            ['calle','numero_exterior','colonia','localidad','codigo_postal'], $changed
+            ['calle','numero_exterior','colonia','localidad','municipio','estado','codigo_postal'], $changed
         )) {
             $fields['coordenadas_revision'] = 1;
         }
@@ -197,7 +210,11 @@ class PersonIdentityService extends Service
         $address = $this->repository->address((int) $person['id']);
         foreach (self::ADDRESS_FIELDS as $key => [$column]) $data[$key] = $address[$column] ?? null;
         $data['locality'] ??= $data['neighborhood'] ? $this->repository->neighborhoodLocality((int) $data['neighborhood']) : null;
-        $data['location'] = $data['locality'] ? $this->repository->territory((int) $data['locality'], $data['neighborhood'] === null ? null : (int) $data['neighborhood']) : null;
+        $data['location'] = ($data['locality'] || $data['neighborhood'] || $data['municipality'] || $data['state'])
+            ? $this->repository->territory($data['locality'],$data['neighborhood'],$data['municipality'],$data['state']) : null;
+        $data['municipality'] ??= $data['location']['municipality'] ?? null;
+        $data['state'] ??= $data['location']['state'] ?? null;
+        $data['pending_geography']=!empty($address['geografia_pendiente']) ? json_decode($address['geografia_original'],true) : null;
         $data['coordinates_origin'] = $data['latitude'] !== null && $data['longitude'] !== null ? ($address['origen_coordenadas'] ?? 'historica') : null;
         $coordinatesUtc = $address['coordenadas_obtenidas_utc'] ?? null;
         $data['coordinates_obtained_at'] = OperationalTime::local($coordinatesUtc,$address['coordenadas_obtenidas_en'] ?? null);
@@ -241,9 +258,13 @@ class PersonIdentityService extends Service
             throw new HttpError('Conflicto de identidad o sección. Revisa las fichas antes de fusionar.',422);
         }
         $address=$this->repository->address((int)$person['id'],true);
-        foreach ($this->addressFields($data) as $column=>$value) {
+        $incoming=$this->addressFields($data);
+        foreach ($incoming as $column=>$value) {
+            if (in_array($column,['geografia_original','geografia_pendiente'],true)) continue;
             if ($value && !empty($address[$column]) && PersonEvidence::canonical($address[$column])!==PersonEvidence::canonical($value)) {
-                throw new HttpError('Domicilio distinto. Revisa la dirección antes de completar.',422);
+                // Mantener íntegro el domicilio previo. La identidad y la asistencia se resuelven por separado.
+                $data=array_diff_key($data,self::ADDRESS_FIELDS,['_geo'=>true]);
+                break;
             }
         }
         $numbers=[];

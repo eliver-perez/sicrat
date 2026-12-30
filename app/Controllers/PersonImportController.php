@@ -24,6 +24,10 @@ class PersonImportController extends Controller
         if (!is_array($decisions)) throw new \InvalidArgumentException('Decisiones inválidas.');
         $this->service()->decisions($request->route('id'),$decisions); $response->success();
     }
+    public function geography(Request $request,Response $response): void
+    {
+        $response->success($this->service()->geography($request->route('id'),$request->input()));
+    }
     public function confirm(Request $request, Response $response): void { $response->success($this->service()->confirm($request->route('id'))); }
     public function apply(Request $request, Response $response): void { $response->success($this->service()->apply($request->route('id'))); }
     public function automatic(Request $request, Response $response): void { $response->success($this->service()->automatic($request->route('id'))); }

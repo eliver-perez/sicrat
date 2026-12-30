@@ -7,6 +7,7 @@
     <?php
     $tabs = ['modules'=>'Módulos','levels'=>'Niveles y reglas','permissions'=>'Roles y permisos'];
     if (\App\Core\Auth::isSuperAdmin()) {
+        $tabs['geography']='Geografía';
         $tabs['geocoding'] = 'Geocodificación';
         $tabs['photos'] = 'Fotografías';
         $tabs['territory'] = 'Cartografía territorial';
@@ -100,7 +101,7 @@
     </form>
 </section>
 <?php endif; ?>
-<?php if (\App\Core\Auth::isSuperAdmin()) { require __DIR__.'/geocoding.php'; require __DIR__.'/territory.php'; } ?>
+<?php if (\App\Core\Auth::isSuperAdmin()) { require __DIR__.'/geography.php'; require __DIR__.'/geocoding.php'; require __DIR__.'/territory.php'; } ?>
 <script src="<?= escape_html(asset('js/phase3.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/administration/index.js')); ?>"></script>
 <script>var currentLink = <?= json_script(base_url('administration')); ?>;</script>

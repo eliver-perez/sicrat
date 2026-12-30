@@ -1,3 +1,4 @@
+<?php require_once __DIR__.'/geography-assets.php'; ?>
 <?php
 $personCapabilities ??= [
     'edit' => \App\Auth\Authorization::canAny(['personas.editar']),

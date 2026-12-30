@@ -57,6 +57,8 @@ $router->get('/api/electoral-process-character', [ElectoralProcessController::cl
 /**
  * LOCATION ROUTES
  */
+$router->get('/api/geography',[LocationController::class,'geography'],'catalogs.read');
+$router->post('/api/geography/{action}',[LocationController::class,'geography'],'authenticated');
 $router->get('/api/states', [LocationController::class, 'states'], 'catalogs.read');
 $router->get('/api/states/{id}/municipalities', [LocationController::class, 'municipalities'], 'catalogs.read');
 $router->get('/api/municipalities/{id}/localities', [LocationController::class, 'localities'], 'catalogs.read');
@@ -135,6 +137,7 @@ $router->delete('/api/person-imports/{id}', [\App\Controllers\PersonImportContro
 $router->put('/api/person-imports/{id}/mapping', [\App\Controllers\PersonImportController::class, 'configure'], 'persons.import');
 $router->post('/api/person-imports/{id}/preview', [\App\Controllers\PersonImportController::class, 'preview'], 'persons.import');
 $router->put('/api/person-imports/{id}/decisions', [\App\Controllers\PersonImportController::class, 'decisions'], 'persons.import');
+$router->post('/api/person-imports/{id}/geography', [\App\Controllers\PersonImportController::class, 'geography'], 'persons.import');
 $router->post('/api/person-imports/{id}/confirm', [\App\Controllers\PersonImportController::class, 'confirm'], 'persons.import');
 $router->post('/api/person-imports/{id}/apply', [\App\Controllers\PersonImportController::class, 'apply'], 'persons.import');
 $router->post('/api/person-imports/{id}/automatic', [\App\Controllers\PersonImportController::class, 'automatic'], 'persons.import');

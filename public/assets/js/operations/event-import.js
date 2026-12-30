@@ -132,7 +132,7 @@ window.SicratEventImport = async function (app,events,event) {
         form.onchange = () => modal.dirty(true);
         form.addEventListener('submit',app.guard(async()=>{
             const mapping=Object.fromEntries(controls.filter(([,field])=>field.value!=='').map(([key,field])=>[key,field.value]));
-            await operation('configure',{mapping,template:template.value.trim()});
+            await operation('configure',{mapping,template:template.value.trim(),geography:template.geography()});
             if (valid()) {modal.dirty(false); await review(0);}
         }));
         body.append(form);
@@ -144,6 +144,7 @@ window.SicratEventImport = async function (app,events,event) {
         const data = await operation('review',{after});
         if (!valid()) return;
         body.replaceChildren();
+        window.SicratGeography.groups(body,input=>operation('geography',input));
         const count = data.total-data.summary.pendiente;
         body.append(text('p',`${count} de ${data.total} filas revisadas · ${data.summary.decision} requieren una decisión`,'events-import-status'));
         const choices = text('form','','ux-inline-form events-import-review');
@@ -157,6 +158,7 @@ window.SicratEventImport = async function (app,events,event) {
             const mapped=Object.entries(entry.data || {}).filter(([key,value])=>value && data.fields?.[key] && !['name','last_name','last_name_2','code'].includes(key));
             if (mapped.length) row.append(text('small',mapped.map(([key,value])=>data.fields[key]+' · '+value).join(' / ')));
             if (entry.data.code) row.append(text('p','Código del archivo · '+entry.data.code));
+            if (entry.review.geography) row.append(text('p',entry.review.geography,'ux-help'));
             if (entry.review.message) row.append(text('p',entry.review.message));
             if (entry.review.differences?.length) row.append(text('p','Discrepancias para revisar · '+entry.review.differences.join(', ')));
             if (entry.review.rows?.length) row.append(text('p','Coincidencias en las filas '+entry.review.rows.join(', ')));

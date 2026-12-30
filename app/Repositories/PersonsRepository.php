@@ -122,7 +122,10 @@ class PersonsRepository
             $conditions[] = "CONVERT(($field) USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ?";
             $params[] = '%' . $search . '%';
         }
-        $conditions[]='EXISTS(SELECT 1 FROM personas anterior WHERE anterior.fusionada_en=p.id AND anterior.organizacion=p.organizacion AND CONVERT(anterior.codigo_persona USING utf8mb4) COLLATE utf8mb4_unicode_ci=?)';
+        // Materializar una sola vez los códigos históricos. La pareja evita cruzar organizaciones.
+        $conditions[]='(p.organizacion,p.id) IN (
+            SELECT anterior.organizacion,anterior.fusionada_en FROM personas anterior
+            WHERE anterior.fusionada_en IS NOT NULL AND CONVERT(anterior.codigo_persona USING utf8mb4) COLLATE utf8mb4_unicode_ci=?)';
         $params[]=$search;
         return ' AND (' . implode(' OR ', $conditions) . ')';
     }

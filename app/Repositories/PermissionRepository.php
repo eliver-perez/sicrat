@@ -14,6 +14,22 @@ class PermissionRepository
 
     public function __construct(private PDO $db) {}
 
+    /** Completar sólo entradas nuevas de la plantilla, sin alterar las excepciones locales. */
+    public function seedOrganizationAdministrator(): void
+    {
+        // La plantilla base se aplica a cuentas actuales y futuras. Las excepciones de usuario y elección prevalecen.
+        $this->db->exec("INSERT INTO permisos_usuarios_tipo(uuid,permiso,tipo,contexto,valor,alcance,f_actualizacion)
+            SELECT UNHEX(REPLACE(UUID(),'-','')),p.id,t.id,c.contexto,1,IF(p.ambito='electoral','eleccion','organizacion'),NOW()
+            FROM usuarios_tipos t JOIN permisos p ON (p.id IN ('personas.ver','personas.crear','personas.editar','personas.importar','personas.fusionar')
+                OR (p.modulo IS NOT NULL AND p.id NOT IN ('estadisticas.publicar','mensajes.administracion_global','mensajes.comunicacion_fuera_equipo')))
+            CROSS JOIN (SELECT 'global' contexto UNION ALL SELECT 'plantilla') c
+            WHERE t.codigo='administrador' AND t.organizacion IS NULL
+                AND (c.contexto='global' AND p.ambito IN ('global','ambos') OR c.contexto='plantilla' AND p.ambito IN ('electoral','ambos'))
+                AND NOT EXISTS (
+                SELECT 1 FROM permisos_usuarios_tipo x WHERE x.tipo=t.id AND x.permiso=p.id AND x.proceso IS NULL
+                AND ((x.contexto='global')=(c.contexto='global') OR x.valor=0 OR x.alcance<>'organizacion'))");
+    }
+
     public static function delegableRights(array $rights): array
     {
         $expanded = [];
@@ -77,10 +93,11 @@ class PermissionRepository
                 if ($row['proceso'] !== null && !isset($specific[$row['permiso']])) { $electoral[$row['permiso']] = []; $specific[$row['permiso']] = true; }
                 $electoral[$row['permiso']][] = $row;
             }
-            // Una excepción electoral del módulo prevalece sobre la plantilla global de administración.
-            if (isset($specific['territorio.ver']) || isset($electoral['territorio.ver']) &&
-                array_filter($electoral['territorio.ver'],static fn($row)=>(int)$row['valor']===0)) {
-                unset($inherited['territorio.ver']);
+            // Una denegación de plantilla o el alcance específico de la elección prevalecen sobre el global.
+            foreach ($electoral as $code=>$rows) {
+                if (isset($specific[$code]) || array_filter($rows,static fn($row)=>(int)$row['valor']===0)) {
+                    unset($inherited[$code]);
+                }
             }
             foreach ($electoral as $code => $rows) { $canonical[$code]=true; $inherited[$code] = [...($inherited[$code] ?? []), ...$rows]; }
         }

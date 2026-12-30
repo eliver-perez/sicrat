@@ -1,0 +1,50 @@
+'use strict';
+
+module.exports=async ({directory,call,evaluate,waitFor,navigate,shot,click,verify,setViewport,pause})=>{
+    const sample=JSON.parse(require('node:fs').readFileSync(directory+'/geography.json','utf8'));
+    await navigate('/persons/');
+    await waitFor('typeof openPerson==="function" && !!document.querySelector("#merge-compare")');
+    await evaluate('openPerson('+JSON.stringify(sample.person)+');true');
+    await waitFor('document.querySelector("#person-detail[open] #person-edit") && !document.querySelector("#person-edit").disabled');
+    await click('#person-edit');
+    await waitFor('document.querySelector("#person-edit-fields [name=neighborhood]")?.value');
+    verify(await evaluate('!document.getElementById("person-neighborhood-dialog") && document.querySelector("#person-edit-fields [name=municipality]").value=='+sample.city),'Captura de domicilio integrada.');
+    const field='#person-edit-fields input[aria-label=Colonia]';
+    await evaluate('(()=>{const f=document.querySelector('+JSON.stringify(field)+');f.focus();f.value="01013";f.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
+    await waitFor('document.querySelector("#person-edit-fields [role=listbox]:not([hidden]) [role=option]")?.textContent.includes("01013")');
+    await click('#person-edit-fields [role=listbox]:not([hidden]) [role=option]');
+    verify(await evaluate('document.querySelector("#person-edit-fields [name=postal_code]").value==="02000"'),'El selector conserva el CP particular.');
+    for (const width of [1280,390]) {
+        await setViewport(width);
+        await evaluate('document.documentElement.dataset.theme="'+(width===390?'dark':'light')+'";document.querySelector("#person-edit-fields [name=state]").parentElement.scrollIntoView({block:"center"})');
+        await pause(300);
+        verify(await evaluate('document.getElementById("person-detail").scrollWidth<=innerWidth'),'Domicilio adaptable.');
+        await shot('domicilio-'+width);
+    }
+    await evaluate(`[...document.querySelectorAll('#person-edit-fields button')].find(b=>b.textContent.includes("Crear nueva colonia")).click();true`);
+    await waitFor('document.querySelector("#person-edit-fields input[placeholder*=catálogo]")');
+    await evaluate(`(()=>{document.querySelector('#person-edit-fields input[placeholder^="Nombre de la colonia"]').value='Barrio visual';document.querySelector('#person-edit-fields input[placeholder*=catálogo]').value='01099';[...document.querySelectorAll('#person-edit-fields button')].find(b=>b.textContent==='Guardar colonia').click();return true;})()`);
+    await waitFor('document.querySelector("#person-edit-fields input[aria-label=Colonia]").value.includes("Barrio visual")');
+    verify(await evaluate('document.querySelector("#person-edit-fields [name=postal_code]").value==="02000"'),'Alta directa con CP de catálogo independiente.');
+    await evaluate(`[...document.querySelectorAll('#person-edit-fields button')].find(b=>b.textContent.includes("Crear nueva localidad")).click();true`);
+    await waitFor(`document.querySelector('#person-edit-fields input[placeholder^="Nombre de la localidad"]')`);
+    await evaluate(`(()=>{document.querySelector('#person-edit-fields input[placeholder^="Nombre de la localidad"]').value='Ejido visual';[...document.querySelectorAll('#person-edit-fields button')].find(b=>b.textContent==='Guardar localidad').click();return true;})()`);
+    await waitFor('document.querySelector("#person-edit-fields [name=locality]").value');
+    verify(await evaluate('document.querySelector("#person-edit-fields input[aria-label^=Localidad]").value.includes("Ejido visual")'),'Alta directa de localidad.');
+    await evaluate('document.getElementById("person-detail").close()');
+    await setViewport(1280);
+    await navigate('/administration/?tab=geography');
+    await waitFor('document.querySelector("#geo-list tbody tr") && !document.querySelector("#administration-geography").hidden');
+    await evaluate('document.getElementById("geo-query").value="San Bernabé";document.getElementById("geo-query").dispatchEvent(new Event("input"));true');
+    await waitFor('document.querySelector("#geo-list").textContent.includes("San Bernabé")');
+    await waitFor('document.querySelectorAll("#geo-list tbody tr").length===3 && document.querySelectorAll("#geo-list tbody input[type=checkbox]:enabled").length===1');
+    await shot('catalogo-geografico');
+    await evaluate('document.getElementById("geo-kind").value="review";document.getElementById("geo-query").value="20208";document.getElementById("geo-kind").dispatchEvent(new Event("change"));true');
+    await waitFor('document.getElementById("geo-list").textContent.includes("Ejemplo postal")');
+    await click('#geo-list tbody button');
+    await waitFor('document.getElementById("geo-editor").textContent.includes("Sin asociación confirmada")');
+    await shot('revision-postal');
+    await navigate('/administration/?tab=geocoding');
+    await waitFor('document.querySelectorAll("#geocoding-providers section").length===2');
+    await shot('geocodificacion');
+};

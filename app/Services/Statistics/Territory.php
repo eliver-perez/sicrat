@@ -23,8 +23,8 @@ final class Territory
             [$where,$args] = $this->access->personScope();
             $row = $this->repository->one("SELECT COUNT(*) total,COALESCE(SUM(EXISTS(
                 SELECT 1 FROM personas_domicilios d LEFT JOIN colonias c ON c.id=d.colonia
-                JOIN localidades l ON l.id=COALESCE(d.localidad,c.localidad)
-                WHERE d.persona=p.id AND (d.localidad IS NULL OR d.colonia IS NULL OR d.localidad=c.localidad))),0) linked
+                LEFT JOIN localidades l ON l.id=COALESCE(d.localidad,c.localidad) JOIN municipios m ON m.id=COALESCE(l.municipio,c.municipio,d.municipio)
+                WHERE d.persona=p.id AND (d.localidad IS NULL OR d.colonia IS NULL OR c.localidad IS NULL OR d.localidad=c.localidad))),0) linked
                 FROM personas p WHERE $where",$args);
             $report->metric('territory_linked','Registros con referencia territorial',(int)$row['linked'],'registros','actual');
             $report->metric('territory_missing','Registros sin referencia territorial',(int)$row['total']-(int)$row['linked'],'registros','actual');

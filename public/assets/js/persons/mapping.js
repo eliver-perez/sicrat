@@ -54,5 +54,6 @@ window.SicratMapping = function (form, data, fields) {
     }
     picker.addEventListener('change',apply);
     apply();
+    name.geography=window.SicratGeography.mapping(block,picker,data.templates || []);
     return name;
 };

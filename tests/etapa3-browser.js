@@ -36,6 +36,10 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
         return {session:session.status,election:response.status};
     })()`);
     verify(election.session===200 && election.election===200,'Elección desechable seleccionada. '+JSON.stringify(election));
+    if (fs.existsSync(path.join(directory,'geography.json'))) {
+        await require('./geography-browser.js')({call,evaluate,waitFor,navigate,shot,click,verify,setViewport,directory,pause});
+        if (process.argv.includes('--only-geography')) return checks;
+    }
     await navigate('/operations/?module=eventos&event='+fixture.single);
     await waitFor('document.querySelector("#events-heading h5")?.textContent.includes("Brigada en plaza")');
     await waitFor('document.querySelector("#events-participant-list tbody tr")');
@@ -138,13 +142,34 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
     await waitFor('document.querySelector("dialog[open] input[type=file]")');
     const {root} = await call('DOM.getDocument');
     const result = await call('DOM.querySelector',{nodeId:root.nodeId,selector:'dialog[open] input[type=file]'});
+    const geoFixture=path.join(directory,'geography.json');
+    const geoSample=fs.existsSync(geoFixture) && JSON.parse(fs.readFileSync(geoFixture,'utf8'));
+    if (geoSample) {
+        const unique=path.join(directory,'grupos.csv');
+        const rows=fs.readFileSync(fixture.fixture,'utf8').trim().split(/\r?\n/);
+        fs.writeFileSync(unique,rows.map((row,i)=>row+(i===0?',Colonia,Municipio':',Barrio sin clasificar,'+geoSample.city)).join('\n')+'\n',{mode:0o600});
+        fixture.fixture=unique;
+    }
     await call('DOM.setFileInputFiles',{nodeId:result.nodeId,files:[fixture.fixture]});
     await clickLabel('dialog[open]','Relacionar columnas');
     await waitFor('document.querySelector("dialog[open] select[name=last_name]")');
     await evaluate(`(()=>{const form=document.querySelector('dialog[open] form');form.elements.name.value='0';form.elements.last_name.value='1';form.elements.code.value='2';form.elements.code.dispatchEvent(new Event('change',{bubbles:true}));form.elements.email.value='3';})()`);
+    await evaluate('document.querySelector("dialog[open] fieldset legend").scrollIntoView({block:"center"})');
+    await pause(300);
+    if (geoSample) await evaluate(`(()=>{const form=document.querySelector('dialog[open] form');form.elements.neighborhood.value='4';form.elements.municipality.value='5';return true})()`);
     await shot('columnas-plantilla');
     await clickLabel('dialog[open]','Previsualizar filas');
     await waitFor('document.querySelectorAll("dialog[open] .events-import-review fieldset").length===6');
+    await click('dialog[open] details summary');
+    if (geoSample) {
+        await waitFor('document.querySelector("dialog[open] details")?.textContent.includes("Barrio sin clasificar")');
+        await evaluate('document.querySelector("dialog[open] details").scrollIntoView({block:"start"})');
+        await pause(300);
+        await shot('grupos-geograficos');
+        await clickLabel('dialog[open] details','Dejar pendiente');
+        verify(await evaluate('document.querySelectorAll("dialog[open] .events-import-review fieldset").length===6'),'La revisión geográfica conserva las decisiones de identidad.');
+    }
+    await waitFor('document.querySelector("dialog[open] details")?.textContent.includes("Sin decisiones pendientes")');
     await shot('revision-importacion');
     await setViewport(390);
     await evaluate("document.documentElement.dataset.theme='dark'");
@@ -172,9 +197,9 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
     await close();
     verify(await evaluate(`performance.getEntriesByType('resource').every(r=>!/(geoapify|locationiq)/i.test(r.name))`),'La visualización no vuelve a geocodificar.');
     await navigate('/persons/');
-    await waitFor("document.querySelector('#merge-compare')");
+    await waitFor("document.querySelector('#merge-compare') && document.querySelectorAll('#select-filter-section option').length>1 && document.querySelectorAll('.merge-check').length>=3 && !searching");
     await evaluate("document.querySelector('#field-filter-search').value='Prueba volumen';document.querySelector('#btn-filter-search')?.click()");
-    await waitFor("document.querySelectorAll('.merge-check').length>=3");
+    await waitFor("!searching && document.querySelectorAll('.merge-check').length>=3 && document.querySelector('#table-persons tbody').textContent.includes('Prueba volumen')");
     await evaluate("[...document.querySelectorAll('.merge-check')].slice(0,3).forEach(c=>c.click())");
     await click('#merge-compare');
     await waitFor("document.querySelector('#merge-panel[open] .merge-grid')");

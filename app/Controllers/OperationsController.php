@@ -234,7 +234,7 @@ class OperationsController extends Controller
     }
     public function eventImportWrite(Request $request,Response $response): void
     {
-        $action = Catalog::choice($request->route('tool'),['configure','review','decide','confirm','resume']);
+        $action = Catalog::choice($request->route('tool'),['configure','geography','review','decide','confirm','resume']);
         $response->success((new EventImport($this->repository))->command($request->route('id'),$request->route('batch'),$action,$request->input()));
     }
 	public function categories(Request $request,Response $response): void {

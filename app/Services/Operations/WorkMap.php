@@ -143,7 +143,7 @@ final class WorkMap extends BaseService
             LEFT JOIN personas_domicilios d ON d.persona=p.id AND d.principal=1 AND NOT EXISTS (
                 SELECT 1 FROM personas_domicilios other WHERE other.persona=d.persona AND other.principal=1 AND other.id<>d.id)
             LEFT JOIN colonias c ON c.id=d.colonia LEFT JOIN localidades l ON l.id=COALESCE(d.localidad,c.localidad)
-            LEFT JOIN municipios m ON m.id=l.municipio LEFT JOIN estados e ON e.id=m.estado
+            LEFT JOIN municipios m ON m.id=COALESCE(l.municipio,c.municipio,d.municipio) LEFT JOIN estados e ON e.id=m.estado
             GROUP BY m.id,m.municipio,e.estado HAVING personas>=?",
             [$row['id'],$row['organizacion'],SurveyResults::MINIMUM]);
         if (($row['privacidad'] ?? null) === 'anonima') {

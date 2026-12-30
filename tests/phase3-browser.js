@@ -82,7 +82,7 @@ async function main() {
         console.log(`Etapa 4: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);
         return;
     }
-    if (process.argv.includes('--only-etapa3')) {
+    if (process.argv.includes('--only-etapa3') || process.argv.includes('--only-geography')) {
         checks += await require('./etapa3-browser.js')({directory,call,evaluate,waitFor,navigate,pause});
         assert.deepEqual(failures,[]);
         console.log(`Etapa 3: ${checks} comprobaciones en Chrome sin excepciones JavaScript.`);

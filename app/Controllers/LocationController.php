@@ -25,6 +25,43 @@ class LocationController extends Controller
         return new LocationService($repository);
     }
 
+    public function geography(Request $request,Response $response): void
+    {
+        $repo=new \App\Repositories\CommonRepository((new Database())->getConnection());
+        $catalog=new \App\Services\PostalCatalog($repo);
+        if ($request->method()==='GET') {
+            $response->success(match($request->query('action')) {
+                'context'=>$catalog->context(),
+                'review'=>$this->postalReview($catalog,$request),
+                default=>$catalog->search($request->query()),
+            });
+            return;
+        }
+        $input=$request->input();
+        if ($request->route('action')==='capture') {
+            \App\Auth\Authorization::requireOperation(!empty($input['person']) ? 'persons.update' : 'persons.create');
+            if (!empty($input['person'])) {
+                $person=(new \App\Repositories\PersonIdentityRepository($repo->connection()))->person(\App\Services\Common\Values::binary($input['person']));
+                (new \App\Repositories\ScopeRepository($repo->connection()))->assertPerson((int)$person['id'],'personas.editar',\App\Core\Auth::processId());
+            }
+            $response->success($catalog->save(array_intersect_key($input,array_flip(['kind','municipality','name','cp','locality']))));
+            return;
+        }
+        \App\Auth\Authorization::requireOperation('catalogs.create');
+        $response->success(match($request->route('action')) {
+            'save'=>$catalog->save($input),
+            'annotate'=>$catalog->annotate($input),
+            'merge'=>(new \App\Services\PostalMerge($repo))->run($input),
+            default=>throw new InvalidArgumentException('Acción inválida.'),
+        });
+    }
+
+    private function postalReview(\App\Services\PostalCatalog $catalog,Request $request): array
+    {
+        \App\Auth\Authorization::requireOperation('catalogs.create');
+        return $catalog->differences($request->query());
+    }
+
     public function states(Request $request, Response $response)
     {
         try {

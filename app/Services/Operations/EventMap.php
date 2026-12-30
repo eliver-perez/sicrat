@@ -19,15 +19,15 @@ final class EventMap extends BaseService
         // Publicación estable por evento y municipio. Nunca se trasladan puntos de domicilios ni cortes por filtros.
         $groups = $this->repository->rows("SELECT m.municipio,e.estado,COUNT(*) total
             FROM eventos_participantes a JOIN personas_domicilios d ON d.persona=a.persona_directa AND d.principal=1
-            LEFT JOIN colonias c ON d.colonia=c.id JOIN localidades l ON l.id=COALESCE(d.localidad,c.localidad)
-            JOIN municipios m ON m.id=l.municipio JOIN estados e ON e.id=m.estado
+            LEFT JOIN colonias c ON d.colonia=c.id LEFT JOIN localidades l ON l.id=COALESCE(d.localidad,c.localidad)
+            JOIN municipios m ON m.id=COALESCE(l.municipio,c.municipio,d.municipio) JOIN estados e ON e.id=m.estado
             WHERE a.evento=? AND a.estado='asistio' AND NOT EXISTS (
                 SELECT 1 FROM personas_domicilios other WHERE other.persona=d.persona AND other.principal=1 AND other.id<>d.id)
             GROUP BY m.id,m.municipio,e.estado HAVING COUNT(*)>=?",[$event['id'],self::THRESHOLD]);
         $missing = $this->repository->one("SELECT COUNT(*) total FROM eventos_participantes a
             WHERE a.evento=? AND a.estado='asistio' AND NOT EXISTS (
                 SELECT 1 FROM personas_domicilios d LEFT JOIN colonias c ON c.id=d.colonia
-                WHERE d.persona=a.persona_directa AND d.principal=1 AND COALESCE(d.localidad,c.localidad) IS NOT NULL
+                WHERE d.persona=a.persona_directa AND d.principal=1 AND COALESCE(d.localidad,c.localidad,c.municipio,d.municipio) IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM personas_domicilios other WHERE other.persona=d.persona AND other.principal=1 AND other.id<>d.id))",[$event['id']]);
         if ((int)$missing['total'] >= self::THRESHOLD) $groups[] = ['municipio'=>'','estado'=>'','total'=>$missing['total']];
         $this->repository->insert('INSERT INTO eventos_cobertura (evento,datos) VALUES (?,?)',[$event['id'],Values::json(array_map(

@@ -74,57 +74,26 @@ class PersonIdentityRepository
         $statement = $this->db->prepare('SELECT localidad FROM colonias WHERE id=?');
         $statement->execute([$value]);
         $result = $statement->fetchColumn();
-        return $result === false ? null : (int) $result;
+        return !$result ? null : (int) $result;
     }
 
-    public function territory(?int $locality, ?int $neighborhood): ?array
+    public function territory(?int $locality, ?int $neighborhood, ?int $municipality=null, ?int $state=null): ?array
     {
-        $statement = $this->db->prepare('SELECT c.colonia neighborhood,l.id locality,l.localidad,m.id municipality,
-            m.municipio,e.id state,e.estado FROM localidades l
-            JOIN municipios m ON m.id=l.municipio JOIN estados e ON e.id=m.estado
-            LEFT JOIN colonias c ON c.id=? AND c.localidad=l.id WHERE l.id=?');
-        $statement->execute([$neighborhood, $locality]);
-        return $statement->fetch(PDO::FETCH_ASSOC) ?: null;
-    }
-
-    public function importTerritory(array $data): array
-    {
-        $locality = trim((string) ($data['locality'] ?? ''));
-        $neighborhood = trim((string) ($data['neighborhood'] ?? ''));
-        $state = trim((string) ($data['state'] ?? ''));
-        $municipality = trim((string) ($data['municipality'] ?? ''));
-        if (!empty($data['section']) && $data['section']!=='N/A') {
-            $statement=$this->db->prepare('SELECT estado FROM secciones_electorales WHERE id=?');
-            $statement->execute([$this->sectionId($data['section'],$state)]);
-            $state=(string)$statement->fetchColumn();
-        }
-        if ($locality==='' && $neighborhood==='') return [];
-        $select = 'SELECT l.id locality, c.id neighborhood FROM localidades l
-            JOIN municipios m ON m.id=l.municipio JOIN estados e ON e.id=m.estado ';
-        $select .= $neighborhood==='' ? 'LEFT JOIN colonias c ON 1=0' : 'JOIN colonias c ON c.localidad=l.id';
-        $criteria = [];
-        $parameters = [];
-        foreach ([[$locality,'l.id','l.localidad'],[$neighborhood,'c.id','c.colonia'],[$municipality,'m.id','m.municipio'],[$state,'e.id','e.estado']] as [$value,$id,$name]) {
-            if ($value==='') continue;
-            $criteria[] = (ctype_digit($value) ? $id : $name).'=?';
-            $parameters[] = $value;
-        }
-        $query = $select.' WHERE '.implode(' AND ',$criteria);
-        $statement = $this->db->prepare($query.' LIMIT 2');
-        $statement->execute($parameters);
-        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
-        $postal = trim((string) ($data['postal_code'] ?? ''));
-        if (count($rows)>1 && $postal!=='') {
-            $statement = $this->db->prepare($query.' AND (l.codigo_postal=? OR c.codigo_postal=?
-                OR EXISTS (SELECT 1 FROM codigos_postales cp WHERE cp.localidad=l.id AND cp.codigo_postal=?
-                    AND (cp.colonia IS NULL OR cp.colonia=c.id))) LIMIT 2');
-            $statement->execute([...$parameters,$postal,$postal,$postal]);
-            $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
-        }
-        if (count($rows)!==1) {
-            throw new \InvalidArgumentException('La localidad o colonia no se identifica de forma única. Revisa el nombre, municipio y estado.');
-        }
-        return $rows[0];
+        $query=$this->db->prepare('SELECT c.colonia neighborhood,c.codigo_postal cp,l.id locality,l.localidad,
+            m.id municipality,m.municipio,e.id state,e.estado,c.localidad parent
+            FROM (SELECT ? city,? settlement,? area,? entity) input
+            LEFT JOIN colonias c ON c.id=input.settlement
+            LEFT JOIN localidades l ON l.id=COALESCE(input.area,c.localidad)
+            LEFT JOIN municipios m ON m.id=COALESCE(c.municipio,l.municipio,input.city)
+            JOIN estados e ON e.id=COALESCE(m.estado,input.entity)
+            WHERE (input.settlement IS NULL OR c.id IS NOT NULL)
+              AND (input.area IS NULL OR l.id IS NOT NULL)
+              AND (input.city IS NULL OR input.city=m.id)
+              AND (input.entity IS NULL OR input.entity=e.id)
+              AND (l.id IS NULL OR l.municipio=m.id)
+              AND (c.localidad IS NULL OR c.localidad=l.id)');
+        $query->execute([$municipality,$neighborhood,$locality,$state]);
+        return $query->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
     public function policy(int $organization, bool $lock = false): array
@@ -189,7 +158,7 @@ class PersonIdentityRepository
         if (!$queries) return [];
         // Consultas separadas permiten usar cada índice aun con nombres y teléfonos compartidos.
         $candidates=implode(' UNION ',$queries);
-        $sql="SELECT p.id,p.uuid,p.codigo_persona,p.nombre,p.paterno,p.materno,p.curp,p.clave_elector,
+        $sql="SELECT p.id,p.uuid,p.codigo_persona,p.nombre,p.paterno,p.materno,p.nombre_busqueda,p.curp,p.clave_elector,
             p.telefono,p.telefono_alternativo,p.f_nacimiento,p.seccion,p.email,d.calle,d.numero_exterior,d.colonia,d.codigo_postal
             FROM ($candidates) hits JOIN personas p ON p.id=hits.id
             LEFT JOIN personas_domicilios d ON d.id=(SELECT a.id FROM personas_domicilios a WHERE a.persona=p.id

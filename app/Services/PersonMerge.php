@@ -109,7 +109,9 @@ final class PersonMerge
 
                 if ($address) {
                     $data['address']=trim(implode(' · ',array_filter([$address['calle'],$address['numero_exterior'],$address['numero_interior'],
-                        $address['codigo_postal'],$address['referencias'],!empty($address['colonia']) ? 'Colonia '.$address['colonia'] : null,
+                        $address['codigo_postal'],$address['referencias'],!empty($address['estado']) ? 'Estado '.$address['estado'] : null,
+                        !empty($address['municipio']) ? 'Municipio '.$address['municipio'] : null,
+                        !empty($address['colonia']) ? 'Colonia '.$address['colonia'] : null,
                         !empty($address['localidad']) ? 'Localidad '.$address['localidad'] : null]))) ?: 'Domicilio '.$address['id'];
                 }
                 $before[$uuid]=$data;

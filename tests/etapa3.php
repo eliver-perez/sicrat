@@ -345,6 +345,7 @@ if (in_array('--etapa3-volumen',$argv,true)) {
         'Importación de 3 000 filas conserva tramos acotados y vincula todas las personas.');
     $event3Metrics['Importación 3000'] = ['upload_and_review_ms'=>$reviewMs,'worker_ms'=>round((hrtime(true)-$started)/1e6,2)];
 }
+if (in_array('--geography-volume',$argv,true) || in_array('--geography-people',$argv,true)) require __DIR__.'/geography-volume.php';
 if (in_array('--rc2',$argv,true)) require __DIR__.'/rc2.php';
 
 file_put_contents($temporaryDirectory.'/etapa3.json',json_encode(['single'=>$one,'map'=>$aggregate3,'none'=>$middle,'event'=>$future3,

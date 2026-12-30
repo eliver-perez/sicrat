@@ -73,11 +73,14 @@ function importPreview() {
         personImportAfter = response.data.next_after;
         personImportReviewComplete = response.data.review_complete && !response.data.has_more_review;
         const box = $('#person-import-preview').empty();
+        window.SicratGeography.groups(box[0],async input=>(await identityRequest(`person-imports/${personImportId}/geography`,'post',input)).data);
         personImportRows.forEach(function (row) {
+            delete row.data._geo;
             const line = $('<div>', {class: 'p-3 border border-default-200 mb-3'});
             line.append($('<strong>').text(`Fila ${row.row}`));
             line.append($('<p>').text(Object.entries(row.data).map(([key, value]) => `${importFieldLabel(key)}: ${value || ''}`).join(' · ')));
             if (row.review?.level) line.append($('<p>').text('Identidad '+row.review.level+' · Validación de formato, sin verificación oficial.'));
+            if (row.review?.geography) line.append($('<p>',{class:'ux-help'}).text(row.review.geography));
             if (row.review?.note) line.append($('<p>',{class:'ux-help'}).text(row.review.note));
             if (row.review.error) line.append($('<p>', {class: 'text-danger'}).text(row.review.error));
             else {
@@ -215,7 +218,7 @@ function InitializePersonImport() {
         const mapping = Object.fromEntries(new FormData(this));
         Object.keys(mapping).forEach(key => { if (mapping[key] === '') delete mapping[key]; });
         importBusy(true);
-        identityRequest(`person-imports/${personImportId}/mapping`, 'put', {mapping: mapping,template:personTemplate?.value.trim(), detect_duplicates: $('#import-detect').is(':checked') ? 1 : 0,mode:$('#import-mode').val()}).done(function () { $('#person-import-mapping').addClass('hidden'); if ($('#import-mode').val()==='automatic') {importBusy(false);automaticPersonImport();} else importPreview(); }).fail(function (xhr) { importBusy(false); identityError(xhr); });
+        identityRequest(`person-imports/${personImportId}/mapping`, 'put', {mapping: mapping,template:personTemplate?.value.trim(),geography:personTemplate.geography(), detect_duplicates: $('#import-detect').is(':checked') ? 1 : 0,mode:$('#import-mode').val()}).done(function () { $('#person-import-mapping').addClass('hidden'); if ($('#import-mode').val()==='automatic') {importBusy(false);automaticPersonImport();} else importPreview(); }).fail(function (xhr) { importBusy(false); identityError(xhr); });
     });
     $('#person-import-next').on('click', function () {
         if (personImportBusy) return;

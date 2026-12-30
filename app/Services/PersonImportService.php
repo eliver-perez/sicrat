@@ -173,7 +173,7 @@ class PersonImportService extends Service
             if ($import['estado'] !== 'cargado') throw new HttpError('El mapeo ya fue fijado. Carga un archivo nuevo para cambiarlo.',409);
             $normalized = self::mapping($import,$data['mapping'] ?? [],PersonIdentityService::FIELDS + PersonIdentityService::ADDRESS_FIELDS + self::TERRITORY_CONTEXT);
             if (!isset($normalized['name']) && !isset($normalized['code'])) throw new InvalidArgumentException('Asigna el nombre o un código interno.');
-            (new ImportProfile($this->repository->connection()))->save($import,$normalized,$data['template'] ?? null);
+            (new ImportProfile($this->repository->connection()))->save($import,$normalized,$data['template'] ?? null,$data['geography'] ?? []);
             $mode=$data['mode'] ?? 'batches';
             if (!in_array($mode,['batches','automatic'],true)) throw new InvalidArgumentException('Selecciona una modalidad de importación.');
             $this->repository->updateImport($id,['mapeo'=>json_encode($normalized,JSON_THROW_ON_ERROR),'detectar_duplicados'=>$mode==='automatic' ? 1 : $this->normalizeStatus($data['detect_duplicates'] ?? 1),'modo'=>$mode,'estado'=>'revision']);
@@ -228,13 +228,14 @@ class PersonImportService extends Service
             $mapping = json_decode($import['mapeo'],true,512,JSON_THROW_ON_ERROR);
             $result = [];
             $identityRepository = new PersonIdentityRepository($this->repository->connection());
+            $profile=(new ImportProfile($this->repository->connection()))->batch($import);
             foreach ($this->repository->reviewRows($id,max(0,$after)) as $row) {
                 if ($row['estado'] !== 'pendiente') { $result[]=$this->previewRow($row); continue; }
                 $values = json_decode($row['datos'],true,512,JSON_THROW_ON_ERROR);
                 $data=[];
                 foreach ($mapping as $field=>$column) $data[$field]=$values[$column] ?? null;
                 try {
-                    $data=(new ImportProfile($this->repository->connection()))->resolve(ImportProfile::clean($data));
+                    $data=$profile->resolve(ImportProfile::clean($data));
                     $data=$this->resolveCode($data,(int)$import['organizacion']);
                     $fields = $this->identity->normalize($data);
                     if (PersonEvidence::conflicts([$fields])) throw new InvalidArgumentException('Las fechas de los identificadores no concuerdan.');
@@ -244,14 +245,15 @@ class PersonImportService extends Service
                     $fields+=$address;
                     $data['coordinate_source'] = 'importacion';
                     $inspection = $this->identity->inspect((int) $import['organizacion'],$fields,(bool) $import['detectar_duplicados']);
-                    if (!empty($data['locality'])) {
-                        $territory = $identityRepository->territory((int) $data['locality'],isset($data['neighborhood']) ? (int) $data['neighborhood'] : null);
+                    if (!empty($data['locality']) || !empty($data['neighborhood'])) {
+                        $territory = $identityRepository->territory($data['locality'] ?? null,isset($data['neighborhood']) ? (int) $data['neighborhood'] : null);
                         $inspection['territory'] = ['locality'=>$territory['localidad'] ?? '', 'neighborhood'=>$territory['neighborhood'] ?? ''];
                     }
                     $normalizedName = trim(implode(' ',array_filter([$fields['nombre'],$fields['paterno'],$fields['materno']],static fn($value)=>$value!==null && $value!=='')));
                     $fileMatches = $this->repository->fileMatches($id,(int) $row['fila'],[...$fields,'nombre_completo'=>$normalizedName],(bool) $import['detectar_duplicados']);
                     $inspection['file_matches']=$fileMatches;
                     if (!empty($data['code'])) $inspection['blocked']=true;
+                    $inspection['geography']=$data['_geo']['reason'] ?? null;
                     $inspection['level']=$fileMatches ? 'probable' : PersonEvidence::classify($inspection);
                     $inspection['note']='Identidad '. $inspection['level'].'. Revisión de formato, sin verificación oficial.';
                     if ($import['modo']==='automatic') foreach ($fileMatches as $match) {
@@ -288,7 +290,7 @@ class PersonImportService extends Service
     {
         $review = $row['revision'] ? json_decode($row['revision'],true,512,JSON_THROW_ON_ERROR) : null;
         $data = json_decode($row['normalizados'] ?? $row['datos'],true,512,JSON_THROW_ON_ERROR);
-        unset($data['coordinate_source']);
+        unset($data['coordinate_source'],$data['_geo']);
         foreach ($review['territory'] ?? [] as $key=>$label) {
             if (array_key_exists($key,$data)) $data[$key] = $label;
         }
@@ -328,6 +330,17 @@ class PersonImportService extends Service
         } finally { $this->repository->release($id); }
     }
 
+    public function geography(string $id,array $input): array
+    {
+        Authorization::requireOperation('persons.import');
+        $this->repository->acquire($id);
+        try {
+            $batch=$this->repository->get($id);
+            if (!in_array($batch['estado'],['revision','revisado'],true)) throw new HttpError('Revisión cerrada.',409);
+            return (new ImportGeography(new \App\Repositories\CommonRepository($this->repository->connection())))->review($id,$input);
+        } finally { $this->repository->release($id); }
+    }
+
     public function confirm(string $id): array
     {
         Authorization::requireOperation('persons.import');
@@ -362,6 +375,9 @@ class PersonImportService extends Service
                     elseif ($decision['action']==='skip') { $state='omitido'; }
                     else {
                         $data=json_decode($row['normalizados'],true,512,JSON_THROW_ON_ERROR);
+                        if (in_array($decision['action'],['new','fill'],true)) {
+                            $data=(new ImportGeography(new \App\Repositories\CommonRepository($db)))->apply($data,$id);
+                        }
                         if ($decision['action']==='new') {
                             $organizationUuid = $this->repository->organizationUuid((int) $import['organizacion']);
                             $created=$this->identity->create([...$data,'organization'=>$this->uuidBinaryToString($organizationUuid),'confirm_duplicate'=>true],(bool) $import['detectar_duplicados']);
@@ -426,6 +442,7 @@ class PersonImportService extends Service
                 try {
                     $this->repository->get($id); // Revalida permiso efectivo y alcance, incluso entre lotes.
                     $data=json_decode($row['normalizados'],true,512,JSON_THROW_ON_ERROR);
+                    $data=(new ImportGeography(new \App\Repositories\CommonRepository($db)))->apply($data,$id);
                     // Reinspección bajo el bloqueo de identidad: una coincidencia sobrevenida jamás se confirma sola.
                     $created=$this->identity->create([...$data,'organization'=>$organization],true);
                     $changes=$created['created']

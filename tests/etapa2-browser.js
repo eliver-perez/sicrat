@@ -85,14 +85,11 @@ module.exports = async ({directory,call,evaluate,waitFor,navigate,pause}) => {
     await waitFor('document.querySelector("#person-edit-fields .person-photo canvas")?.hidden===false');
     check(await evaluate('document.querySelector("#person-edit-fields .person-photo canvas").width===96'),'Vista previa vertical.');
     await evaluate(`Array.from(document.querySelectorAll('#person-edit-fields button')).find(b=>b.textContent.includes('Descartar selección')).click()`);
-    await evaluate("Array.from(document.querySelectorAll('#person-edit-fields button')).find(b=>b.textContent.includes('Seleccionar localidad')).click()");
-    await waitFor('document.querySelector("#person-neighborhood-dialog select[aria-label=Estado]")?.options.length>1');
-    await waitFor('document.querySelector("#person-neighborhood-dialog select[aria-label=Localidad]")?.value');
-    await waitFor('document.querySelector("#person-neighborhood-dialog button[type=submit]")?.disabled===false');
-    check(await evaluate('document.querySelector("#person-neighborhood-dialog select[aria-label=Colonia]").value===""'),
-        'Selector confirma localidad sin colonia.');
+    await waitFor('document.querySelector("#person-edit-fields [name=locality]")?.value');
+    check(await evaluate('!document.querySelector("#person-edit-fields [name=neighborhood]").value && !document.getElementById("person-neighborhood-dialog")'),
+        'Captura directa de localidad sin colonia.');
     await shot('localidad-rural');
-    await evaluate('document.getElementById("person-neighborhood-dialog").close(); document.getElementById("person-detail").close()');
+    await evaluate('document.getElementById("person-detail").close()');
     await navigate('/administration/?tab=photos');
     await waitFor("document.querySelector('#photo-settings [name=edge]')?.value==='1920'");
     check(await evaluate("document.querySelector('#photo-settings [name=count]').value==='10'"),'Límites de galería del Superadministrador.');

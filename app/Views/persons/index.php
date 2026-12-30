@@ -4,6 +4,12 @@
     $personCapabilities = ['create'=>\App\Auth\Authorization::canAny(['personas.crear']), 'edit'=>\App\Auth\Authorization::canAny(['personas.editar']), 'participate'=>\App\Auth\Authorization::canAny(['personas.participar']), 'import'=>\App\Auth\Authorization::canAny(['personas.importar']) && (\App\Core\Auth::isSuperAdmin() || in_array('organizacion',$_SESSION['SICRAT_PERMISSION_SCOPES']['personas.importar'] ?? [],true))];
 
     $personCapabilities['automatic']=$personCapabilities['import'] && $personCapabilities['create'] && (\App\Core\Auth::isSuperAdmin() || in_array('organizacion',$_SESSION['SICRAT_PERMISSION_SCOPES']['personas.ver'] ?? [],true));
+    $personCapabilities['merge']=true;
+    foreach (['personas.ver','personas.editar','personas.fusionar'] as $permission) {
+        if (!\App\Core\Auth::isSuperAdmin() && !in_array('organizacion',$_SESSION['SICRAT_PERMISSION_SCOPES'][$permission] ?? [],true)) {
+            $personCapabilities['merge']=false;
+        }
+    }
     require_once __DIR__.'/../layout/title.php';
 ?>
 
@@ -146,8 +152,8 @@
                                                 <label>Calle<input class="form-input" name="street" maxlength="150"></label>
                                                 <label>Número exterior<input class="form-input" name="exterior_number" maxlength="20"></label>
                                                 <label>Número interior<input class="form-input" name="interior_number" maxlength="20"></label>
-                                                <label>Código postal<input class="form-input" name="postal_code" inputmode="numeric" maxlength="10"></label>
-                                                <div id="person-quick-territory"></div>
+                                                <label>Código postal<input class="form-input" name="postal_code" inputmode="numeric" maxlength="5"></label>
+                                                <div id="person-quick-territory" class="ux-full"></div>
                                                 <label>Referencias<input class="form-input" name="references" maxlength="255"></label>
                                             </div>
                                         </details>

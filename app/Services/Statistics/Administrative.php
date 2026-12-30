@@ -122,8 +122,8 @@ final class Administrative
             SUM(EXISTS(SELECT 1 FROM personas_domicilios d WHERE d.persona=p.id
                 AND d.codigo_postal REGEXP '^[0-9]{5}$')) postal,
             SUM(EXISTS(SELECT 1 FROM personas_domicilios d LEFT JOIN colonias c ON c.id=d.colonia
-                JOIN localidades l ON l.id=COALESCE(d.localidad,c.localidad) JOIN municipios m ON m.id=l.municipio
-                WHERE d.persona=p.id AND (d.colonia IS NULL OR d.localidad IS NULL OR c.localidad=d.localidad))) valid
+                LEFT JOIN localidades l ON l.id=COALESCE(d.localidad,c.localidad) JOIN municipios m ON m.id=COALESCE(l.municipio,c.municipio,d.municipio)
+                WHERE d.persona=p.id AND (d.colonia IS NULL OR d.localidad IS NULL OR c.localidad IS NULL OR c.localidad=d.localidad))) valid
             FROM personas p LEFT JOIN secciones_electorales se ON se.id=p.seccion WHERE $where",$args);
         $total = (int)$facts['total'];
         $report->metric('quality_total','Registros revisados',$total,'personas','actual');

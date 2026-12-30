@@ -23,15 +23,17 @@ final class ImportProfile
 
     public function templates(int $organization): array
     {
-        $rows=(new CommonRepository($this->db))->rows('SELECT nombre,columnas FROM personas_plantillas
+        $rows=(new CommonRepository($this->db))->rows('SELECT nombre,columnas,geografia FROM personas_plantillas
             WHERE organizacion=? AND usuario=? ORDER BY nombre',[$organization,Auth::id()]);
         $profiles=[];
-        foreach ($rows as $row) $profiles[]=['name'=>$row['nombre'],'headers'=>json_decode($row['columnas'],true)];
+        foreach ($rows as $row) $profiles[]=['name'=>$row['nombre'],'headers'=>json_decode($row['columnas'],true),'geography'=>json_decode($row['geografia'] ?? '{}',true)];
         return $profiles;
     }
 
-    public function save(array $batch,array $mapping,mixed $name): void
+    public function save(array $batch,array $mapping,mixed $name,array $input=[]): void
     {
+        $options=(new ImportGeography(new CommonRepository($this->db)))->options($input);
+        $this->db->prepare('UPDATE personas_importaciones SET geografia=? WHERE id=?')->execute([Values::json($options),$batch['id']]);
         if ($name===null || $name==='') return;
         $headers=json_decode($batch['encabezados'],true,512,JSON_THROW_ON_ERROR);
         $columns=[];
@@ -40,9 +42,9 @@ final class ImportProfile
             if ($label==='' || mb_strlen($label)>120) throw new \InvalidArgumentException('La plantilla requiere encabezados breves con nombre.');
             $columns[$key]=$label;
         }
-        (new CommonRepository($this->db))->execute('INSERT INTO personas_plantillas(organizacion,usuario,nombre,columnas)
-            VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE columnas=VALUES(columnas)',
-            [$batch['organizacion'],Auth::id(),Values::text($name,90),Values::json($columns)]);
+        (new CommonRepository($this->db))->execute('INSERT INTO personas_plantillas(organizacion,usuario,nombre,columnas,geografia)
+            VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE columnas=VALUES(columnas),geografia=VALUES(geografia)',
+            [$batch['organizacion'],Auth::id(),Values::text($name,90),Values::json($columns),Values::json($options)]);
     }
 
     public static function clean(array $data): array
@@ -70,10 +72,18 @@ final class ImportProfile
         return $data;
     }
 
+    private ?ImportGeography $geography=null;
+
+    public function batch(array $import): self
+    {
+        $this->geography=new ImportGeography(new CommonRepository($this->db),json_decode($import['geografia'] ?? '{}',true),$import['id']);
+        return $this;
+    }
+
     public function resolve(array $data): array
     {
         $catalog=new PersonIdentityRepository($this->db);
-        $data=[...$data,...$catalog->importTerritory($data)];
+        $this->geography ??= new ImportGeography(new CommonRepository($this->db));
         if (!empty($data['section']) && $data['section']!=='N/A') {
             $repo=new CommonRepository($this->db);
             $section=$repo->one('SELECT s.uuid,s.estado,e.estado entidad,s.distrito_local,s.distrito_federal
@@ -90,6 +100,7 @@ final class ImportProfile
         } elseif (!empty($data['local_district']) || !empty($data['federal_district'])) {
             throw new \InvalidArgumentException('Falta la sección para validar el distrito.');
         }
+        $data=$this->geography->resolve($data);
         $data['coordinate_source']='importacion';
         return $data;
     }

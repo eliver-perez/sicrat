@@ -17,14 +17,21 @@ class PersonIdentityController extends Controller
 {
     private function service(): PersonIdentityService { return new PersonIdentityService(new PersonIdentityRepository((new Database())->getConnection())); }
 
+    private function manualInput(Request $request): array
+    {
+        $values=$request->input();
+        unset($values['_geo']);
+        return $values;
+    }
+
     public function store(Request $request, Response $response): void
     {
         $db = (new Database())->getConnection();
         $identity = new PersonIdentityService(new PersonIdentityRepository($db));
         $file = $request->file('photo');
         $person = $file === null || ($file['error'] ?? null) === UPLOAD_ERR_NO_FILE
-            ? $identity->create($request->input())
-            : (new PersonPhotoService(new CommonRepository($db)))->create($file,$request->input(),$identity);
+            ? $identity->create($this->manualInput($request))
+            : (new PersonPhotoService(new CommonRepository($db)))->create($file,$this->manualInput($request),$identity);
         if (!$person['created']) {
             $response->json(['success' => false, 'message' => $person['blocked'] ? 'Ya existe una persona con ese identificador.' : 'Hay posibles coincidencias. Revisa antes de continuar.', 'data' => $person], 409);
             return;
@@ -59,7 +66,7 @@ class PersonIdentityController extends Controller
     }
 
     public function show(Request $request, Response $response): void { if (!is_uuid($request->route('id'))) throw new \App\Core\HttpError('La persona no está disponible.',404); $response->success($this->service()->detail($request->route('id'))); }
-    public function update(Request $request, Response $response): void { $response->success($this->service()->update($request->route('id'), $request->input()), 'Información guardada.'); }
+    public function update(Request $request, Response $response): void { $response->success($this->service()->update($request->route('id'), $this->manualInput($request)), 'Información guardada.'); }
     public function participation(Request $request, Response $response): void { $this->service()->participation($request->route('id'), $request->input()); $response->success(null, 'Participación actualizada.'); }
     public function mapSettings(Request $request, Response $response): void { $response->success($this->service()->mapSettings($request->route('id'),$request->method()==='GET' ? null : $request->input())); }
     public function policy(Request $request, Response $response): void { $response->success($this->service()->policy($request->route('id'), $request->method() === 'GET' ? null : $request->input()), 'Configuración de identidad.'); }
