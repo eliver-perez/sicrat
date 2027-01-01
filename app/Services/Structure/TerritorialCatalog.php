@@ -170,7 +170,8 @@ final class TerritorialCatalog
                 {$this->stateCode('m.estado')} state,e.estado context FROM municipios m JOIN estados e ON e.id=m.estado",[]],
             'seccion'=>["SELECT s.id,CAST(s.seccion AS CHAR) code,CONCAT('Sección ',s.seccion) name,
                 {$this->stateCode('s.estado')} state,CONCAT_WS(' · ',e.estado,m.municipio) context FROM secciones_electorales s
-                JOIN estados e ON e.id=s.estado JOIN municipios m ON m.id=s.municipio",[]],
+                JOIN estados e ON e.id=s.estado JOIN municipios m ON m.id=s.municipio
+                WHERE EXISTS(SELECT 1 FROM secciones_procesos sp WHERE sp.seccion=s.id AND sp.proceso=? AND sp.activo=1)",[$this->process]],
             'distrito_federal','distrito_local'=>[
                 "SELECT a.id,a.clave code,a.nombre name,v.entidad state,$districtContext context
                 FROM geo_territorial_areas a JOIN geo_territorial_versiones v ON v.id=a.version AND v.publicado IS NOT NULL

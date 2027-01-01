@@ -63,16 +63,13 @@ final class SectionBatch
                 throw new HttpError("La versión INE seleccionada está fuera de vigencia para $date.",422);
             }
             $version=(int)$release['id'];
-            if (!$release['activa'] && empty($context['f_eleccion'])) {
-                throw new HttpError('Esta edición histórica requiere una fecha de elección para validar su vigencia.',422);
-            }
             if ($action==='options') {
                 $options=[];
                 foreach ($this->db->rows("SELECT tipo,clave,nombre FROM geo_territorial_areas
                     WHERE version=? AND tipo IN ('municipio_electoral','distrito_local','distrito_federal') ORDER BY clave",[$version]) as $row) {
                     $options[array_search($row['tipo'],self::TYPES,true)][]=['code'=>$row['clave'],'name'=>$row['nombre']];
                 }
-                return ['version'=>$release['version'],'period'=>$release['proceso'],'options'=>$options,'release'=>$version];
+                return ['version'=>$release['version'],'period'=>$release['proceso'] ?: Catalog::historicalPeriod($release),'cutoff'=>$release['corte'],'options'=>$options,'release'=>$version];
             }
             if (!in_array($action,['preview','confirm'],true) || !in_array($input['method'] ?? '',['file','catalog'],true)) {
                 throw new InvalidArgumentException('Selecciona un método de alta.');

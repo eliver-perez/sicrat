@@ -1,0 +1,151 @@
+{
+  "source": "INE",
+  "state": "19",
+  "version": "ine-pef-2026-2027-octubre",
+  "cutoff": "2026-10-15",
+  "catalog_cutoff": "2026-10-19",
+  "downloaded": "2027-01-01",
+  "process": "Marco electoral 2026–2027 · Nuevo León",
+  "process_evidence": "https://repositoriodocumental.ine.mx/xmlui/handle/123456789/189757",
+  "attribution": "Instituto Nacional Electoral",
+  "reference": "https://cartografia.ine.mx/productosCartograficos/catalogos",
+  "originals": {
+    "mgs.zip": {
+      "url": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=mgs&entidad=19&archivo=19.7z",
+      "file": "mgs.zip",
+      "original_sha256": "329e25e25563f2c92554c5bab3f27b252405aae5226567d2054b22c4318008a4",
+      "sha256": "329e25e25563f2c92554c5bab3f27b252405aae5226567d2054b22c4318008a4",
+      "bytes": 1848229
+    },
+    "CM.zip": {
+      "url": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CM&entidad=19&archivo=Cat%C3%A1logo+de+Municipios.xlsx",
+      "file": "CM.zip",
+      "original_sha256": "3b836fdb2da49414e48eee1ac06a6de809e5133a2ecbe05357be56034ed7e0ae",
+      "sha256": "3b836fdb2da49414e48eee1ac06a6de809e5133a2ecbe05357be56034ed7e0ae",
+      "bytes": 5985
+    },
+    "CDEL.zip": {
+      "url": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CDEL&entidad=19&archivo=Cat%C3%A1logo+de+Distritos+Electorales+Locales.xlsx",
+      "file": "CDEL.zip",
+      "original_sha256": "fe55246b8367f72bbff066c05793d9c3643ddc1c6da18fc3dfe832df2f9ad8da",
+      "sha256": "fe55246b8367f72bbff066c05793d9c3643ddc1c6da18fc3dfe832df2f9ad8da",
+      "bytes": 5013
+    },
+    "CDEF.zip": {
+      "url": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CDEF&entidad=19&archivo=Cat%C3%A1logo+de+Distritos.xlsx",
+      "file": "CDEF.zip",
+      "original_sha256": "d10175e6f02e675e0d99454aa6099eda632deeaa3f956630fdc69442e3d776ce",
+      "sha256": "d10175e6f02e675e0d99454aa6099eda632deeaa3f956630fdc69442e3d776ce",
+      "bytes": 4778
+    },
+    "Csecc.zip": {
+      "url": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=Csecc&entidad=19&archivo=Cat%C3%A1logo+de+Secciones.xlsx",
+      "file": "Csecc.zip",
+      "original_sha256": "28dfdc2c1da56fe51faad791eee4f0678c179b0b99e6d0747f2d85682d575f6c",
+      "sha256": "28dfdc2c1da56fe51faad791eee4f0678c179b0b99e6d0747f2d85682d575f6c",
+      "bytes": 87796
+    },
+    "CSDEL.zip": {
+      "url": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CSDEL&entidad=19&archivo=Cat%C3%A1logo+de+Secciones+con+Distritos+Electorales+Locales.xlsx",
+      "file": "CSDEL.zip",
+      "original_sha256": "965f792a138792fcf91b2d2ac90c77415d1caacbd2fbd097f028766cdd36149b",
+      "sha256": "965f792a138792fcf91b2d2ac90c77415d1caacbd2fbd097f028766cdd36149b",
+      "bytes": 82209
+    }
+  },
+  "layers": {
+    "estado": {
+      "expected": 1,
+      "count": 1,
+      "original_crs": [
+        "PROJCS[\"WGS_1984_UTM_Zone_14N\",GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"False_Easting\",500000.0],PARAMETER[\"False_Northing\",0.0],PARAMETER[\"Central_Meridian\",-99.0],PARAMETER[\"Scale_Factor\",0.9996],PARAMETER[\"Latitude_Of_Origin\",0.0],UNIT[\"Meter\",1.0]]"
+      ],
+      "catalogs": [
+        "CM.zip"
+      ],
+      "optimization": "simplificación conjunta de cobertura",
+      "vertices": 3734,
+      "view_vertices": 3196,
+      "points": 0
+    },
+    "municipio_electoral": {
+      "expected": 51,
+      "count": 51,
+      "original_crs": [
+        "PROJCS[\"WGS_1984_UTM_Zone_14N\",GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"False_Easting\",500000.0],PARAMETER[\"False_Northing\",0.0],PARAMETER[\"Central_Meridian\",-99.0],PARAMETER[\"Scale_Factor\",0.9996],PARAMETER[\"Latitude_Of_Origin\",0.0],UNIT[\"Meter\",1.0]]"
+      ],
+      "catalogs": [
+        "CM.zip"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 50803,
+      "view_vertices": 50803,
+      "points": 0
+    },
+    "distrito_local": {
+      "expected": 26,
+      "count": 26,
+      "original_crs": [
+        "PROJCS[\"WGS_1984_UTM_Zone_14N\",GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"False_Easting\",500000.0],PARAMETER[\"False_Northing\",0.0],PARAMETER[\"Central_Meridian\",-99.0],PARAMETER[\"Scale_Factor\",0.9996],PARAMETER[\"Latitude_Of_Origin\",0.0],UNIT[\"Meter\",1.0]]"
+      ],
+      "catalogs": [
+        "CDEL.zip"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 24472,
+      "view_vertices": 24472,
+      "points": 0
+    },
+    "distrito_federal": {
+      "expected": 14,
+      "count": 14,
+      "original_crs": [
+        "PROJCS[\"WGS_1984_UTM_Zone_14N\",GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"False_Easting\",500000.0],PARAMETER[\"False_Northing\",0.0],PARAMETER[\"Central_Meridian\",-99.0],PARAMETER[\"Scale_Factor\",0.9996],PARAMETER[\"Latitude_Of_Origin\",0.0],UNIT[\"Meter\",1.0]]"
+      ],
+      "catalogs": [
+        "CDEF.zip"
+      ],
+      "optimization": "simplificación conjunta de cobertura",
+      "vertices": 16951,
+      "view_vertices": 11877,
+      "points": 0
+    },
+    "seccion": {
+      "expected": 3156,
+      "count": 3156,
+      "original_crs": [
+        "PROJCS[\"WGS_1984_UTM_Zone_14N\",GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"False_Easting\",500000.0],PARAMETER[\"False_Northing\",0.0],PARAMETER[\"Central_Meridian\",-99.0],PARAMETER[\"Scale_Factor\",0.9996],PARAMETER[\"Latitude_Of_Origin\",0.0],UNIT[\"Meter\",1.0]]"
+      ],
+      "catalogs": [
+        "CSDEL.zip"
+      ],
+      "optimization": "original: la fuente no forma una cobertura apta para simplificación conjunta",
+      "vertices": 250737,
+      "view_vertices": 250737,
+      "points": 0
+    }
+  },
+  "format": 2,
+  "entity_name": "NUEVO LEON",
+  "validation": {
+    "status": "verified",
+    "repairs": [],
+    "boundary_exceptions": [],
+    "relations": 12715,
+    "pending": 0
+  },
+  "files": {
+    "CDEF.zip": "d10175e6f02e675e0d99454aa6099eda632deeaa3f956630fdc69442e3d776ce",
+    "CDEL.zip": "fe55246b8367f72bbff066c05793d9c3643ddc1c6da18fc3dfe832df2f9ad8da",
+    "CM.zip": "3b836fdb2da49414e48eee1ac06a6de809e5133a2ecbe05357be56034ed7e0ae",
+    "CSDEL.zip": "965f792a138792fcf91b2d2ac90c77415d1caacbd2fbd097f028766cdd36149b",
+    "Csecc.zip": "28dfdc2c1da56fe51faad791eee4f0678c179b0b99e6d0747f2d85682d575f6c",
+    "distrito_federal.ndjson.gz": "638e1c82ec9a4d28fbd3988acb1ba819e90fcdded2441d5e540be457497a512f",
+    "distrito_local.ndjson.gz": "23e9087270e2926550d9c1b41673b5de808e7691a59b16b6f30437ab7a24aad2",
+    "estado.ndjson.gz": "0ce37bf7010f3197377282b276cf76826569899eafd566fed6f07b9b6e7d1ad2",
+    "mgs.zip": "329e25e25563f2c92554c5bab3f27b252405aae5226567d2054b22c4318008a4",
+    "municipio_electoral.ndjson.gz": "bbed1886386551035e52228bf3d6acb2df6091c93d2f25c8dfe704c6409ac5e3",
+    "relations.json.gz": "b85da6ff831ab86f972480f79a318658806a10720af0f67f7af1ff122284deb7",
+    "seccion.ndjson.gz": "cdc0c32b4c29079854b0682f3a7429b741356e3ef733e73c89395993ab233bbe"
+  }
+}

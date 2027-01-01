@@ -57,6 +57,7 @@ class SectionsService extends Service
     public function create(array $data): ?array {
         Authorization::requireOperation('sections.create');
         $geography=new GeographyService(new \App\Repositories\CommonRepository($this->sectionsRepository->getConnection()));$geography->authorize('secciones',true);
+        $geography->process();
         $uid = $this->normalizeRequiredInt($data['uid'] ?? null, 'No existe una sesion activa.');
 
         $state = $this->normalizeRequiredInt($data['state'] ?? null, 'Es necesario seleccionar un estado.');
@@ -78,7 +79,7 @@ class SectionsService extends Service
                 $existing=$conn->prepare('SELECT id,uuid,municipio FROM secciones_electorales WHERE estado=? AND seccion=?');$existing->execute([$state,$section]);$row=$existing->fetch(\PDO::FETCH_ASSOC);
                 if((int)$row['municipio']!==$municipality)throw new InvalidArgumentException('La sección registrada corresponde a otro municipio. Revisa su ubicación.');
                 $assigned=$conn->prepare('SELECT 1 FROM secciones_procesos WHERE proceso=? AND seccion=?');$assigned->execute([\App\Core\Auth::processId(),$row['id']]);
-                if(\App\Core\Auth::isSuperAdmin() || $assigned->fetchColumn())throw new InvalidArgumentException("La Sección $section ya se encuentra registrada");
+                if($assigned->fetchColumn())throw new InvalidArgumentException("La Sección $section ya se encuentra registrada");
                 $geography->attachSection((int)$row['id']);$conn->commit();return ['uuid'=>$this->uuidBinaryToString($row['uuid'])];
             }
 

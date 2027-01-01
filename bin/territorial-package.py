@@ -53,6 +53,37 @@ def documents(path, options):
 
     if path.suffix.lower() == '.shp':
         raise ValueError('Empaqueta el Shapefile con sus archivos DBF, SHX, PRJ y CPG en un ZIP original.')
+    if options.get('archive_member'):
+        import py7zr
+        from io import BytesIO
+        with ZipFile(path) as outer, tempfile.TemporaryDirectory() as folder:
+            with py7zr.SevenZipFile(BytesIO(outer.read(options['archive_member']))) as nested:
+                names = nested.getnames()
+                if any(PurePosixPath(n).is_absolute() or '..' in PurePosixPath(n).parts for n in names):
+                    raise ValueError('Ruta inválida en el original 7z.')
+                nested.extractall(folder)
+            converted = Path(folder)/'original.zip'
+            with ZipFile(converted, 'w') as target:
+                for file in Path(folder).rglob('*'):
+                    if file.is_file() and file != converted:
+                        target.write(file, file.relative_to(folder))
+            return documents(converted, {k:v for k,v in options.items() if k != 'archive_member'})
+    if options.get('member', '').lower().endswith('.xlsx'):
+        from openpyxl import load_workbook
+        from io import BytesIO
+        with ZipFile(path) as archive:
+            book = load_workbook(BytesIO(archive.read(options['member'])), read_only=True, data_only=True)
+        sheet = book[options.get('sheet', book.sheetnames[0])]
+        stream = sheet.iter_rows(min_row=options.get('header', 1), values_only=True)
+        header = [str(v).strip() if v is not None else '' for v in next(stream)]
+        def records():
+            try:
+                for values in stream:
+                    if any(v is not None for v in values):
+                        yield dict(zip(header, values)), None
+            finally:
+                book.close()
+        return None, records()
     member = PurePosixPath(options['member'])
     with ZipFile(path) as archive:
         if member.suffix.lower() == '.csv':

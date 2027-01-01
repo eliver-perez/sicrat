@@ -44,10 +44,8 @@ class PersonIdentityRepository
                 $sql.=ctype_digit($state) ? ' AND e.id=?' : ' AND e.estado=?';
                 $parameters[]=trim($state);
             }
-            if (\App\Core\Auth::processId()) {
-                $sql.=' AND EXISTS (SELECT 1 FROM secciones_procesos sp WHERE sp.seccion=s.id AND sp.proceso=? AND sp.activo=1)';
-                $parameters[]=\App\Core\Auth::processId();
-            }
+            $sql.=' AND EXISTS (SELECT 1 FROM secciones_procesos sp WHERE sp.seccion=s.id AND sp.proceso=? AND sp.activo=1)';
+            $parameters[]=\App\Core\Auth::processId() ?? 0;
             $statement = $this->db->prepare($sql.' LIMIT 2');
             $statement->execute($parameters);
             $ids = $statement->fetchAll(PDO::FETCH_COLUMN);
@@ -59,6 +57,7 @@ class PersonIdentityRepository
         $statement->execute([hex2bin(str_replace('-', '', $value))]);
         $id = $statement->fetchColumn();
         if ($id === false) throw new \InvalidArgumentException('La sección no existe.');
+        (new \App\Services\GeographyService(new CommonRepository($this->db)))->assertSection((int)$id);
         return (int) $id;
     }
 

@@ -353,6 +353,12 @@ final class Catalog
         return $item;
     }
 
+    private static function municipalityName(string $name): string
+    {
+        $name=\App\Services\PostalCatalog::key($name);
+        return trim(strtr(" $name ",[' DR '=>' DOCTOR ',' GRAL '=>' GENERAL ']));
+    }
+
     public function link(int $release): void
     {
         // La coincidencia exige clave y nombre oficiales bajo la entidad del paquete, con una sola fila candidata.
@@ -361,8 +367,20 @@ final class Catalog
             JOIN estados e ON e.estado COLLATE utf8mb4_unicode_ci=v.nombre_entidad COLLATE utf8mb4_unicode_ci
             JOIN municipios m ON m.estado=e.id AND m.municipio COLLATE utf8mb4_unicode_ci=a.nombre COLLATE utf8mb4_unicode_ci
             AND (m.clave=a.clave OR (CHAR_LENGTH(m.clave) BETWEEN 1 AND 3 AND LPAD(m.clave,3,'0')=RIGHT(a.clave,3)))
-            WHERE a.version=? AND a.tipo IN ('municipio','municipio_electoral') GROUP BY a.id HAVING COUNT(*)=1",[$release]);
+            WHERE v.fuente<>'INE' AND a.version=? AND a.tipo IN ('municipio','municipio_electoral') GROUP BY a.id HAVING COUNT(*)=1",[$release]);
         foreach ($rows as $row) $this->db->execute('UPDATE geo_territorial_areas SET municipio=? WHERE id=?',[$row['municipio'],$row['id']]);
+        // Las claves municipales electorales del INE y las geoestadísticas de INEGI difieren.
+        // Sólo se vincula una coincidencia nominal única dentro de la misma entidad.
+        $releaseRow=$this->db->one('SELECT fuente,nombre_entidad FROM geo_territorial_versiones WHERE id=?',[$release]);
+        if ($releaseRow && $releaseRow['fuente']==='INE') {
+            $municipalities=$this->db->rows('SELECT m.id,m.municipio FROM municipios m JOIN estados e ON e.id=m.estado WHERE e.estado=?',[$releaseRow['nombre_entidad']]);
+            $byName=[];
+            foreach ($municipalities as $city) $byName[self::municipalityName($city['municipio'])][]=(int)$city['id'];
+            foreach ($this->db->rows("SELECT id,nombre FROM geo_territorial_areas WHERE version=? AND tipo='municipio_electoral'",[$release]) as $area) {
+                $matches=$byName[self::municipalityName($area['nombre'])] ?? [];
+                if (count($matches)===1) $this->db->execute('UPDATE geo_territorial_areas SET municipio=? WHERE id=?',[$matches[0],$area['id']]);
+            }
+        }
         $sections = $this->db->rows("SELECT a.id,MIN(s.id) seccion FROM geo_territorial_areas a
             JOIN geo_territorial_relaciones rm ON rm.origen=a.id AND rm.tipo_destino='municipio_electoral'
             JOIN geo_territorial_areas m ON m.id=rm.destino AND m.municipio IS NOT NULL

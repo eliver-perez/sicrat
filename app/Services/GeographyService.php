@@ -42,10 +42,9 @@ final class GeographyService
             if(!array_intersect(['eleccion','organizacion'],$effective['scopes'][$permission] ?? []))throw new HttpError('El catálogo requiere alcance de elección.',403);
         }
     }
-    public function assertSection(int $id,bool $active=true): void
+    public function assertSection(int $id,bool $active=true,?int $process=null): void
     {
-        if(Auth::isSuperAdmin())return;
-        if(!$this->repository->one('SELECT seccion FROM secciones_procesos WHERE proceso=? AND seccion=?'.($active ? ' AND activo=1' : ''),[$this->process(),$id]))throw new HttpError('Sección no disponible en esta elección.',404);
+        if(!$this->repository->one('SELECT seccion FROM secciones_procesos WHERE proceso=? AND seccion=?'.($active ? ' AND activo=1' : ''),[$process ?? $this->process(),$id]))throw new HttpError('Sección no disponible en esta elección.',404);
     }
     public function attachSection(int $section,?int $process=null,?string $instant=null): void
     {
@@ -64,7 +63,7 @@ final class GeographyService
     public function sectionsScope(): array
     {
         $this->authorize('secciones');
-        return Auth::isSuperAdmin() ? ['1=1',[]] : ['EXISTS(SELECT 1 FROM secciones_procesos sp WHERE sp.seccion=se.id AND sp.proceso=? AND sp.activo=1)',[$this->process()]];
+        return ['EXISTS(SELECT 1 FROM secciones_procesos sp WHERE sp.seccion=se.id AND sp.proceso=? AND sp.activo=1)',[Auth::processId() ?? 0]];
     }
     public function section(string $uuid): array
     {

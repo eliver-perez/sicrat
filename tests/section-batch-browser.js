@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 
 module.exports=async ({directory,call,evaluate,waitFor,navigate})=>{
-    const [password,processId]=JSON.parse(fs.readFileSync(directory+'/session.json'));
+    const [password,processId,officialProcess]=JSON.parse(fs.readFileSync(directory+'/session.json'));
     await navigate('/autenticacion/');
     async function post(path,data) {
         const status=await evaluate("(async()=>{const r=await fetch("+JSON.stringify(path)+",{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':(location.pathname.startsWith('/autenticacion') && "+JSON.stringify(path)+"==='/api/auth/login' ? document.querySelector('meta[name=csrf-token]').content : (await (await fetch('/api/auth/me')).json()).data.csrf_token)},body:"+JSON.stringify(JSON.stringify(data))+"});return r.status;})()");
@@ -55,4 +55,29 @@ module.exports=async ({directory,call,evaluate,waitFor,navigate})=>{
     }
     await evaluate('document.getElementById("batch-confirm").click()');
     await waitFor('document.getElementById("batch-confirm").hidden && document.getElementById("batch-status").textContent.includes("1")');
+    if (officialProcess) {
+        await post('/api/auth/election',{process:officialProcess});
+        await call('Network.enable');
+        await call('Network.setBlockedURLs',{urls:['https://tile.openstreetmap.org/*']});
+        await call('Page.addScriptToEvaluateOnNewDocument',{source: String.raw`
+            Object.defineProperty(window,'SicratMaps',{configurable:true,set(maps) {
+                const create=maps.create;
+                maps.create=(...args)=>{const map=create(...args);window.officialMap=map;return map;};
+                Object.defineProperty(window,'SicratMaps',{value:maps,writable:true});
+            }});
+        `});
+        await navigate('/territory/?type=distrito_local');
+        await waitFor('document.querySelector(".territory-list button") && window.officialMap && Object.values(officialMap._layers).filter(layer=>layer.feature?.properties.type==="distrito_local").length===26');
+        const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+        fs.writeFileSync(directory+'/ine-oficial-territorio.png',Buffer.from(shot.data,'base64'));
+        await navigate('/sections/');
+        await waitFor('document.querySelector("#sections-batch")?.offsetWidth');
+        await evaluate('document.getElementById("sections-batch").click()');
+        await waitFor('document.querySelector("#batch-criteria input")');
+        await evaluate('(()=>{const f=document.querySelector("#batch-criteria input");f.focus();f.value="monterrey";f.dispatchEvent(new Event("input"));return true})()');
+        await waitFor('document.querySelector("#batch-criteria [role=option]")');
+        await evaluate('document.querySelector("#batch-criteria [role=option]").click();document.getElementById("batch-preview").click()');
+        await waitFor('document.getElementById("batch-status").textContent.includes("Encontradas 747")');
+    }
+
 };

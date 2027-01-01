@@ -77,9 +77,12 @@
         node('all').checked=false;
         if (!state.value) return;
         const result=await work(()=>request({action:'options',state:state.value}));
-        if (!result) return;
+        if (!result) {
+            node('version').textContent=node('status').textContent;
+            return;
+        }
         release=result.release;
-        node('version').textContent=['INE',result.version,result.period].filter(Boolean).join(' · ');
+        node('version').textContent=['INE',result.period || result.version,result.cutoff ? 'Corte '+result.cutoff : 'Corte no informado'].filter(Boolean).join(' · ');
         const missing=[];
         for (const [key,label] of Object.entries({city:'Municipios',local:'Distritos locales',federal:'Distritos federales'})) {
             criterion(key,label,result.options[key]);

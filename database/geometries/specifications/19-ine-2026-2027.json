@@ -1,0 +1,185 @@
+{
+  "source": "INE",
+  "state": "19",
+  "version": "ine-pef-2026-2027-octubre",
+  "cutoff": "2026-10-15",
+  "catalog_cutoff": "2026-10-19",
+  "downloaded": "2027-01-01",
+  "process": "Marco electoral 2026–2027 · Nuevo León",
+  "process_evidence": "https://repositoriodocumental.ine.mx/xmlui/handle/123456789/189757",
+  "attribution": "Instituto Nacional Electoral",
+  "reference": "https://cartografia.ine.mx/productosCartograficos/catalogos",
+  "originals": {
+    "mgs.zip": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=mgs&entidad=19&archivo=19.7z",
+    "CM.zip": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CM&entidad=19&archivo=Cat%C3%A1logo+de+Municipios.xlsx",
+    "CDEL.zip": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CDEL&entidad=19&archivo=Cat%C3%A1logo+de+Distritos+Electorales+Locales.xlsx",
+    "CDEF.zip": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CDEF&entidad=19&archivo=Cat%C3%A1logo+de+Distritos.xlsx",
+    "Csecc.zip": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=Csecc&entidad=19&archivo=Cat%C3%A1logo+de+Secciones.xlsx",
+    "CSDEL.zip": "https://cartografia.ine.mx/api/v1/descargas/zip?producto=CSDEL&entidad=19&archivo=Cat%C3%A1logo+de+Secciones+con+Distritos+Electorales+Locales.xlsx"
+  },
+  "layers": {
+    "estado": {
+      "inputs": [
+        {
+          "file": "mgs.zip",
+          "archive_member": "19.7z",
+          "member": "19/ENTIDAD.shp",
+          "key": "entidad",
+          "width": 2,
+          "state_field": "entidad",
+          "allow_repair": true,
+          "name": "nombre"
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "CM.zip",
+          "member": "Catálogo de Municipios.xlsx",
+          "sheet": "1",
+          "key": "ENTIDAD",
+          "width": 2,
+          "name": "NOMBRE ENTIDAD",
+          "distinct": true
+        }
+      ]
+    },
+    "municipio_electoral": {
+      "inputs": [
+        {
+          "file": "mgs.zip",
+          "archive_member": "19.7z",
+          "member": "19/MUNICIPIO.shp",
+          "key": "municipio",
+          "width": 3,
+          "state_field": "entidad",
+          "allow_repair": true,
+          "name": "nombre"
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "CM.zip",
+          "member": "Catálogo de Municipios.xlsx",
+          "sheet": "1",
+          "key": "MUNICIPIO",
+          "width": 3,
+          "name": "NOMBRE MUNICIPIO"
+        }
+      ]
+    },
+    "distrito_local": {
+      "inputs": [
+        {
+          "file": "mgs.zip",
+          "archive_member": "19.7z",
+          "member": "19/DISTRITO_LOCAL.shp",
+          "key": "distrito_l",
+          "width": 2,
+          "state_field": "entidad",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "CDEL.zip",
+          "member": "Catálogo de Distritos Electorales Locales.xlsx",
+          "sheet": "1",
+          "key": "DISTRITO_LOCAL",
+          "width": 2
+        }
+      ]
+    },
+    "distrito_federal": {
+      "inputs": [
+        {
+          "file": "mgs.zip",
+          "archive_member": "19.7z",
+          "member": "19/DISTRITO_FEDERAL.shp",
+          "key": "distrito_f",
+          "width": 2,
+          "state_field": "entidad",
+          "allow_repair": true
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "CDEF.zip",
+          "member": "Catálogo de Distritos.xlsx",
+          "sheet": "1",
+          "key": "DISTRITO",
+          "width": 2
+        }
+      ]
+    },
+    "seccion": {
+      "inputs": [
+        {
+          "file": "mgs.zip",
+          "archive_member": "19.7z",
+          "member": "19/SECCION.shp",
+          "key": "seccion",
+          "width": 4,
+          "state_field": "entidad",
+          "allow_repair": true,
+          "relations": {
+            "municipio_electoral": [
+              [
+                "municipio",
+                3
+              ]
+            ],
+            "distrito_local": [
+              [
+                "distrito_l",
+                2
+              ]
+            ],
+            "distrito_federal": [
+              [
+                "distrito_f",
+                2
+              ]
+            ]
+          }
+        }
+      ],
+      "catalogs": [
+        {
+          "file": "CSDEL.zip",
+          "member": "Catálogo de Secciones con Distritos Electorales Locales.xlsx",
+          "sheet": "1",
+          "key": "SECCION",
+          "width": 4,
+          "relations": {
+            "municipio_electoral": [
+              [
+                "MUNICIPIO",
+                3
+              ]
+            ],
+            "distrito_local": [
+              [
+                "Distrito Local",
+                2
+              ]
+            ],
+            "distrito_federal": [
+              [
+                "DISTRITO_FEDERAL",
+                2
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "download_sha256": {
+    "mgs.zip": "329e25e25563f2c92554c5bab3f27b252405aae5226567d2054b22c4318008a4",
+    "CM.zip": "3b836fdb2da49414e48eee1ac06a6de809e5133a2ecbe05357be56034ed7e0ae",
+    "CDEL.zip": "fe55246b8367f72bbff066c05793d9c3643ddc1c6da18fc3dfe832df2f9ad8da",
+    "CDEF.zip": "d10175e6f02e675e0d99454aa6099eda632deeaa3f956630fdc69442e3d776ce",
+    "Csecc.zip": "28dfdc2c1da56fe51faad791eee4f0678c179b0b99e6d0747f2d85682d575f6c",
+    "CSDEL.zip": "965f792a138792fcf91b2d2ac90c77415d1caacbd2fbd097f028766cdd36149b"
+  }
+}

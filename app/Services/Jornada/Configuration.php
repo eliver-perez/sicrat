@@ -195,6 +195,7 @@ class Configuration
                     Values::text($data['domicilio'] ?? '',255,true),$instant);
             }
             $physicalSection=(int)$this->repository->one('SELECT seccion FROM casillas WHERE id=?',[$id])['seccion'];
+            $geography->assertSection($physicalSection,true,$ctx->process);
             $geography->attachBooth($id,$physicalSection,$ctx->process,$instant);
             $existing=$this->repository->one('SELECT id,uuid FROM jornada_casillas WHERE proceso=? AND casilla=?',[$ctx->process,$id]);
             if($existing) return ['uuid'=>Values::uuidText($existing['uuid'])];

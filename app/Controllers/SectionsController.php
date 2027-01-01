@@ -28,7 +28,14 @@ class SectionsController extends Controller
             $input=json_decode((string)$input['payload'],true);
             if (!is_array($input)) throw new InvalidArgumentException('Solicitud de importación inválida.');
         }
-        $response->success((new \App\Services\SectionBatch($db))->run($input,$request->file('file')));
+        try {
+            $response->success((new \App\Services\SectionBatch($db))->run($input,$request->file('file')));
+        } catch (\PDOException $error) {
+            if (($error->errorInfo[1] ?? null)===1146) {
+                throw new \App\Core\HttpError('Falta el esquema territorial. Verifica la base configurada y ejecuta php database/migrate.php antes de cargar el paquete electoral.',422);
+            }
+            throw $error;
+        }
     }
 
     public function detail(Request $request,Response $response): void
