@@ -20,6 +20,17 @@ use Throwable;
 
 class SectionsController extends Controller
 {
+    public function batch(Request $request,Response $response): void
+    {
+        $db=new \App\Repositories\CommonRepository((new Database())->getConnection());
+        $input=$request->input();
+        if (isset($input['payload'])) {
+            $input=json_decode((string)$input['payload'],true);
+            if (!is_array($input)) throw new InvalidArgumentException('Solicitud de importación inválida.');
+        }
+        $response->success((new \App\Services\SectionBatch($db))->run($input,$request->file('file')));
+    }
+
     public function detail(Request $request,Response $response): void
     {
         $service=new \App\Services\GeographyService(new \App\Repositories\CommonRepository((new Database())->getConnection()));

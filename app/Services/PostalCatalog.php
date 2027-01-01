@@ -55,6 +55,9 @@ final class PostalCatalog
         $offset=Values::integer($input['offset'] ?? 0,0,1000000);
         $admin=!empty($input['admin']);
         if ($admin) \App\Auth\Authorization::requireOperation('catalogs.create');
+        $browse=!empty($input['browse']) && \App\Auth\Authorization::canAny([
+            'niveles.administrar','permisos.administrar','modulos.seleccionar'
+        ]);
         if ($kind==='estado') {
             $sql='SELECT e.id,e.estado name FROM estados e';
             $name='e.estado';
@@ -63,7 +66,7 @@ final class PostalCatalog
             $name='m.municipio';
         } else {
             [$table,$column]=self::table($kind);
-            if (!$city && !$admin && !($kind==='colonia' && preg_match('/^\d{5}$/D',$query))) return [];
+            if (!$city && !$admin && !$browse && !($kind==='colonia' && preg_match('/^\d{5}$/D',$query))) return [];
             $extra=$kind==='colonia' ? ',g.localidad locality,l.localidad' : '';
             if ($kind==='colonia' && $admin) $extra.=',(SELECT MAX(r.edicion) FROM geografia_postal r WHERE r.colonia=g.id) edition';
             $join=$kind==='colonia' ? ' LEFT JOIN localidades l ON l.id=g.localidad' : '';

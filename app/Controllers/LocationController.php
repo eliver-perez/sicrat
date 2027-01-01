@@ -58,6 +58,7 @@ class LocationController extends Controller
 
     private function postalReview(\App\Services\PostalCatalog $catalog,Request $request): array
     {
+        if (!\App\Core\Auth::isSuperAdmin()) throw new \App\Core\HttpError('Acceso reservado.',403);
         \App\Auth\Authorization::requireOperation('catalogs.create');
         return $catalog->differences($request->query());
     }

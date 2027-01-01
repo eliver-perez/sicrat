@@ -33,7 +33,7 @@ window.SicratTransport = {
             target.dispatchEvent(new Event('transport-picker-change'));
             if(clear===document.activeElement) choose.focus();
         }
-        choose.append(ui.icon('user-round'),value,ui.icon('chevron-down'));
+        choose.append(value,ui.icon('chevron-down'));
         controls.append(choose);
         if(clear) controls.append(clear);
         target.append(caption,controls);

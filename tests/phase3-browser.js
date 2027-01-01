@@ -58,6 +58,12 @@ async function main() {
         }
         await waitFor('document.readyState === "complete"');
     }
+    if (process.argv.includes('--section-batch')) {
+        await require('./section-batch-browser.js')({directory,call,evaluate,waitFor,navigate});
+        assert.deepEqual(failures,[]);
+        console.log('Chrome · Secciones, geografía y búsqueda sin excepciones de JavaScript.');
+        return;
+    }
     if (process.argv.includes('--only-territory')) {
         checks += await require('./territory-browser.js')({directory,call,evaluate,waitFor,navigate});
         assert.deepEqual(failures,[]);

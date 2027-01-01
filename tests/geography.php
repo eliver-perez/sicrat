@@ -10,6 +10,9 @@ $rights51=$permissions51->effective($adminId51,$election51);
 verify(!$rights51['super'] && $rights51['scopes']['personas.fusionar']===['organizacion']
     && $rights51['scopes']['personas.ver']===['eleccion'],'Administrador electoral hereda fusión y conserva el alcance de lectura individual.');
 verify(!array_intersect(['superadmin','mensajes.administracion_global','estadisticas.publicar'],$rights51['rights']),'Privilegios especiales separados.');
+$regularGeography=request('manager','GET','/administration/?tab=geography');
+verify($regularGeography['status']===200 && str_contains($regularGeography['body'],'id="geo-kind"')
+    && !str_contains($regularGeography['body'],'value="review"'),'El administrador puede consultar geografía y la revisión postal queda reservada.');
 phase3Status(403,'/api/geography?action=review','GET',null,'manager');
 phase3Status(403,'/api/geography/save','POST',[],'manager');
 phase3Status(403,'/api/geography/merge','POST',[],'manager');

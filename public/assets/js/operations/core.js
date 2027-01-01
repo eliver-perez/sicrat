@@ -57,27 +57,20 @@ window.SicratOperations = {
         const box=this.text('div','','op-picker ux-full'), searchRow=this.text('div','','ux-search-row');
         const search=this.field(searchRow,'picker_search_'+(++this.sequence),label,'search');search.placeholder='Buscar por nombre o código';
         const select=document.createElement('select');select.className='ux-sr-only';select.multiple=multiple;select.required=required;select.tabIndex=-1;select.setAttribute('aria-label',label);
-        const selectedCard=this.text('div','','ux-selected-person'), rowsBox=this.text('div'), chips=this.text('div','','op-picker-chosen');
-        const pager=this.text('div','','ux-pagination');let offset=0,nonce=0,rows=[],hasMore=false,timer;
-        const previous=this.button('Anterior',()=>{offset=Math.max(0,offset-25);return load();});const next=this.button('Siguiente',()=>{offset+=25;return load();});pager.append(previous,next);
+        const selectedCard=this.text('div','','ux-selected-person'), chips=this.text('div','','op-picker-chosen');
+        let rows=[];
         const sync=()=>{select.replaceChildren();if(!multiple)window.SicratPhase3.option(select,'','Selecciona una opción');chosen.forEach((name,id)=>window.SicratPhase3.option(select,id,name,true));rows.forEach(row=>{if(!chosen.has(row.value))window.SicratPhase3.option(select,row.value,row.label);});if(!multiple)select.value=chosen.keys().next().value || '';};
         const redraw=()=>{
             chips.replaceChildren();selectedCard.replaceChildren();selectedCard.hidden=multiple||!chosen.size;
-            searchRow.hidden=rowsBox.hidden=pager.hidden=!multiple&&chosen.size>0;
+            searchRow.hidden=!multiple&&chosen.size>0;
             if(!multiple&&chosen.size)selectedCard.append(this.text('span',chosen.values().next().value),this.button('Cambiar',()=>{chosen.clear();sync();select.dispatchEvent(new Event('change'));search.focus();}));
             if(multiple)chosen.forEach((name,id)=>chips.append(this.button(name+' ×',()=>{chosen.delete(id);sync();select.dispatchEvent(new Event('change'));})));
-            const focused=rowsBox.querySelector('tr:focus')?.dataset.value;
-            ui.selectionTable(rowsBox,{rows,selected:new Set(chosen.keys()),multiple,label,choose:row=>{if(!multiple)chosen.clear();if(multiple&&chosen.has(row.value))chosen.delete(row.value);else chosen.set(row.value,row.label);sync();select.dispatchEvent(new Event('change'));if(multiple)rowsBox.querySelectorAll('tr[data-value]').forEach(line=>{if(line.dataset.value===String(row.value))line.focus();});else selectedCard.querySelector('button')?.focus();}});
-            if(focused)rowsBox.querySelectorAll('tr[data-value]').forEach(line=>{if(line.dataset.value===focused)line.focus();});
-            previous.disabled=offset===0;next.disabled=!hasMore;
-            pager.hidden=!offset && !hasMore;
         };
-        const load=async()=>{
-            const request=++nonce;const result=await this.api(path+(path.includes('?')?'&':'?')+new URLSearchParams({search:search.value.trim(),limit:25,offset}));if(request!==nonce)return;
-            rows=(result.rows||result.members||result.sections||result).map(item=>({...item,value:item.uuid||item.id,label:item.label||(item.section?'Sección '+item.section+' · '+item.municipality:ui.recordLabel(item))}));hasMore=!!result.pagination?.has_more;
-            rows.forEach(row=>{if(chosen.has(row.value))chosen.set(row.value,row.label);});
-            if(style==='choices'&&rows.length===1&&!hasMore&&!offset&&!search.value.trim()&&!chosen.size)chosen.set(rows[0].value,rows[0].label);
-            sync();redraw();
+        const load=async(query='',offset=0)=>{
+            const result=await this.api(path+(path.includes('?')?'&':'?')+new URLSearchParams({search:query.trim(),limit:25,offset}));
+            const page=(result.rows||result.members||result.sections||result).map(item=>({...item,value:item.uuid||item.id,
+                label:item.label||(item.section?'Sección '+item.section+' · '+item.municipality:ui.recordLabel(item))}));
+            return {rows:page,next:result.pagination?.has_more ? offset+25 : null};
         };
         select.addEventListener('change',()=>{chosen.clear();[...select.selectedOptions].filter(option=>option.value).forEach(option=>chosen.set(option.value,option.textContent));redraw();});
         select.addEventListener('invalid',event=>{event.preventDefault();search.focus();this.notice('Selecciona '+label.toLowerCase()+'.','error');});
@@ -104,12 +97,29 @@ window.SicratOperations = {
             searchRow.after(tools);
             box.append(searchRow,tools);
         }
-        searchRow.append(ui.labeledAction(this.button('Buscar',()=>{clearTimeout(timer);offset=0;return load();}),'Buscar','search'));
-        search.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();event.stopPropagation();clearTimeout(timer);offset=0;this.guard(load)();}});
-        search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{if(!box.isConnected)return;offset=0;this.guard(load)();},300);});
-        if (style==='catalog') {box.prepend(selectedCard);box.append(select,rowsBox,chips,pager);}
-        else box.append(selectedCard,searchRow,select,rowsBox,chips,pager);this.place(target,box);await load();
-        return {box,select,values:()=>multiple?[...chosen.keys()]:select.value,chosen,reset:async()=>{chosen.clear();search.value='';offset=0;await load();}};
+        box.prepend(selectedCard,searchRow);
+        box.append(select,chips);
+        this.place(target,box);
+        const combo=SicratSearch.connect(search,label,load,row=>{
+            search.value='';
+            if (!multiple) chosen.clear();
+            if (multiple && chosen.has(row.value)) chosen.delete(row.value);
+            else chosen.set(row.value,row.label);
+            sync();
+            select.dispatchEvent(new Event('change'));
+            if (!multiple) selectedCard.querySelector('button')?.focus();
+        },{delay:300,error:error=>this.guard(async()=>{throw error;})()});
+        const refresh=async()=>{
+            combo.close();
+            const page=await load(search.value);
+            rows=page.rows;
+            rows.forEach(row=>{if(chosen.has(row.value))chosen.set(row.value,row.label);});
+            if(style==='choices'&&rows.length===1&&!page.next&&!search.value.trim()&&!chosen.size)chosen.set(rows[0].value,rows[0].label);
+            sync();
+            redraw();
+        };
+        await refresh();
+        return {box,select,values:()=>multiple?[...chosen.keys()]:select.value,chosen,reset:async()=>{chosen.clear();search.value='';await refresh();}};
     },
 	personPicker(target,label,action = 'crear',multiple = false,initial = [],required = false,entity = this.entity,participating = true) { return this.picker(target,label,'operations/'+entity+'/people?action='+action+'&participating='+(participating ? '1' : '0'),multiple,initial,required); },
 	table(target,columns,rows,actions = null) {

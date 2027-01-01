@@ -41,7 +41,7 @@ module.exports = async function ({ directory, call, evaluate, waitFor, navigate 
     })()`), 'Registro mantiene campos, catálogo, buscador y botón Lucide');
     await evaluate(`(() => {
         const input=document.querySelector('#jornada-physical-create-form input[type=search]');
-        input.value=''; input.closest('.ux-search-row').querySelector('button').click();
+        input.value=''; input.dispatchEvent(new Event('input'));
     })()`);
     await waitFor('document.querySelector("#jornada-physical-create-form .op-picker select").options.length > 1');
     await evaluate(`(() => {
@@ -66,9 +66,10 @@ module.exports = async function ({ directory, call, evaluate, waitFor, navigate 
     checks++;
     await evaluate(`(() => {
         const input=document.querySelector('#jornada-physical-associate-form input[type=search]');
-        input.value='Acta navegador';input.closest('.ux-search-row').querySelector('button').click();
+        input.value='Acta navegador';input.dispatchEvent(new Event('input'));
     })()`);
-    await waitFor('document.querySelector("#jornada-physical-associate-form .op-picker select").textContent.includes("Acta navegador")');
+    await waitFor('document.querySelector("#jornada-physical-associate-form [role=option]")?.textContent.includes("Acta navegador")');
+    await evaluate('document.querySelector("#jornada-physical-associate-form [role=option]").click()');
     await evaluate(`(() => {
         const select=document.querySelector('#jornada-physical-associate-form .op-picker select');
         select.value=Array.from(select.options).find(option=>option.textContent.includes('Acta navegador')).value;

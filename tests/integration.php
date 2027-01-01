@@ -229,6 +229,11 @@ try {
     verify(request('guest', 'POST', '/api/auth/login', ['username' => 'administrador', 'password' => $password])['status'] === 403, 'Login sin CSRF se rechaza.');
     $adminToken = login('admin', 'administrador', $password);
     $captureToken = login('capture', 'captura-a', $password);
+    if (in_array('--section-batch',$argv,true)) {
+        require __DIR__.'/section-batch.php';
+        echo "OK: {$checks} comprobaciones HTTP/BD (".$connection->query('SELECT VERSION()')->fetchColumn().").\n";
+        return;
+    }
     verify(request('capture', 'GET', '/api/users')['status'] === 403, 'Capturador no lista usuarios.');
     verify(request('capture', 'POST', '/api/users', ['type' => 1], $captureToken)['status'] === 403, 'No se puede elevar el tipo por API.');
     $organizations = request('capture', 'GET', '/api/organizations');

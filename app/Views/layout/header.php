@@ -113,6 +113,7 @@
     <link rel="stylesheet" href="<?= escape_html(asset('css/platform.css')); ?>">
     <script src="<?= escape_html(asset('js/global.js')); ?>"></script>
     <script src="<?= escape_html(asset('js/ux.js')); ?>"></script>
+    <script src="<?= escape_html(asset('js/search-select.js')); ?>"></script>
     <script src="<?= escape_html(asset('js/lucide-components.js')); ?>"></script>
 <link rel="stylesheet" href="/assets/css/theme.css">
 <script src="/assets/js/theme.js"></script>

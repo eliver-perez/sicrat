@@ -79,6 +79,7 @@ $router->get('/api/genders', [GenderController::class, 'index'], 'catalogs.read'
 
 $router->get('/api/sections', [SectionsController::class, 'index'], 'sections.read');
 $router->post('/api/sections', [SectionsController::class, 'store'], 'sections.create');
+$router->post('/api/sections/batch',[SectionsController::class,'batch'],'sections.create');
 $router->get('/api/sections/{id}',[SectionsController::class,'detail'],'sections.read');
 $router->put('/api/sections/{id}',[SectionsController::class,'detail'],'sections.create');
 $router->get('/api/polling-booths',[\App\Controllers\PollingBoothsController::class,'index'],'booths.read');

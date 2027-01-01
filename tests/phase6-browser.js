@@ -95,8 +95,10 @@ module.exports=async function({base,directory,call,evaluate,waitFor,navigate,pau
         const present=await evaluate(`Array.from(document.querySelectorAll('#resources-dialog select')).some(select=>Array.from(select.options).some(option=>option.value===${JSON.stringify(reference)}))`);
         if(!present){
             const code=await evaluate(`(async()=>{const result=await window.SicratResources.api('resources/options?tipo=personas&permiso=finanzas.anticipos.crear&reference='+${JSON.stringify(reference)});return result.rows[0].codigo_persona;})()`);
-            await evaluate(`(()=>{const picker=document.querySelector('#resources-dialog select[aria-label=Beneficiario]').closest('.op-picker');picker.querySelector('input[type=search]').value=${JSON.stringify(code)};Array.from(picker.querySelectorAll('button')).find(button=>button.textContent==='Buscar').click();})()`);
-            await waitFor(`Array.from(document.querySelector('#resources-dialog select[aria-label=Beneficiario]').options).some(option=>option.value===${JSON.stringify(reference)})`);
+            await evaluate(`(()=>{const picker=document.querySelector('#resources-dialog select[aria-label=Beneficiario]').closest('.op-picker');picker.querySelector('input[type=search]').value=${JSON.stringify(code)};picker.querySelector('input[type=search]').dispatchEvent(new Event('input'));})()`);
+            const option="document.querySelector('#resources-dialog select[aria-label=Beneficiario]').closest('.op-picker').querySelector('[role=option]')";
+            await waitFor(option+'?.textContent.includes('+JSON.stringify(code)+')');
+            await evaluate(option+'.click()');
         }
         return evaluate(`(()=>{const select=Array.from(document.querySelectorAll('#resources-dialog select')).find(select=>Array.from(select.options).some(option=>option.value===${JSON.stringify(reference)}));if(!select)throw new Error('Referencia descriptiva ausente');select.value=${JSON.stringify(reference)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     };

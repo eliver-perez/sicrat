@@ -3,7 +3,6 @@ $can=static fn(array $rights)=>$session->verifyUserRights($rights);
 $process=\App\Core\Auth::processId();
 $groups=['Administración'=>[['/','Dashboard','monitor-dot']],'Estructura'=>[],'Operación'=>[],'Recursos'=>[],'Jornada'=>[],'Ajustes'=>[]];
 if($can(['superadmin']))$groups['Administración']=[...$groups['Administración'],['/organizations','Organizaciones','building'],['/electoral-process','Procesos Electorales','circuit-board']];
-if($can(['superadmin']))$groups['Administración'][]=['/administration/?tab=geography','Catálogos · Geografía','map-pinned'];
 if($can(['secciones.ver','secciones.administrar']))$groups['Administración'][]=['/sections','Secciones','columns-3'];
 if($can(['casillas.ver','casillas.administrar']))$groups['Administración'][]=['/polling-booth','Casillas','home'];
 if($can(['personas.ver']))$groups['Estructura'][]=['/persons','Personas','user-round'];

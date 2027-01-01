@@ -24,37 +24,19 @@ window.SicratGeography = (() => {
     const message=error=>error.responseJSON?.message || 'Error al consultar el catálogo.';
     let context;
     const defaults=()=>context ??= api({action:'context'}).catch(error=>{context=null;throw error;});
-    let sequence=0;
     function search(parent,title,kind,params,onSelect,initial={},name='') {
-        const wrap=make('div','relative min-w-0');
+        const wrap=make('div','min-w-0');
         const input=make('input','form-input');
-        const list=make('div','card absolute z-50 w-full shadow-lg overflow-y-auto');
-        const id='geo-options-'+(++sequence);
         input.type='search';
-        input.autocomplete='off';
         input.placeholder=kind==='colonia' ? 'Nombre o CP' : 'Buscar…';
-        input.setAttribute('role','combobox');
-        input.setAttribute('aria-label',title);
-        input.setAttribute('aria-autocomplete','list');
-        input.setAttribute('aria-controls',id);
-        list.id=id;
-        list.style.maxHeight='14rem';
-        list.setAttribute('role','listbox');
         const value=make('input');
         value.type='hidden';
         if (name) value.name=name;
         const label=make('label','block',title);
         label.append(input);
-        wrap.append(label,value,list);
+        wrap.append(label,value);
         parent.append(wrap);
-        let version=0, timer, current, active=-1;
-        function close() {
-            clearTimeout(timer);
-            ++version;
-            list.hidden=true;
-            input.setAttribute('aria-expanded','false');
-            input.removeAttribute('aria-activedescendant');
-        }
+        let current;
         function set(row,notify=true) {
             close();
             current=row;
@@ -63,62 +45,25 @@ window.SicratGeography = (() => {
             input.setCustomValidity('');
             if (notify) onSelect(row);
         }
-        async function show(query,offset=0) {
+        async function load(query,offset) {
             let options=params();
             if (!options && kind==='colonia' && /^\d{5}$/.test(query)) options={};
             if (!options) return;
-            const request=++version;
-            try {
-                const rows=await api({...options,kind,search:query,offset});
-                if (request!==version || !wrap.isConnected) return;
-                if (!offset) list.replaceChildren();
-                active=-1;
-                for (const row of rows) {
-                    const option=button(row.label,()=>set(row));
-                    option.className='btn text-left w-full justify-start';
-                    option.id=id+'-'+row.id;
-                    option.setAttribute('role','option');
-                    option.onmousedown=event=>event.preventDefault();
-                    list.append(option);
-                }
-                if (rows.length===50) {
-                    const more=button('Más resultados',()=>{more.remove();show(query,offset+50);});
-                    more.onmousedown=event=>event.preventDefault();
-                    list.append(more);
-                }
-                if (!rows.length && !offset) list.append(make('p','p-2 ux-help','Sin coincidencias'));
-                list.hidden=false;
-                input.setAttribute('aria-expanded','true');
-            } catch (error) { if (request===version) input.placeholder=message(error); }
+            const rows=await api({...options,kind,search:query,offset});
+            return {rows,next:rows.length===50 ? offset+50 : null};
         }
-        input.onfocus=()=>show(current ? '' : input.value);
-        input.oninput=()=>{
-            close();
-            if (current) {
-                current=null;
-                value.value='';
-                onSelect(null);
-            }
-            input.setCustomValidity(input.value ? 'Selecciona un resultado del catálogo.' : '');
-            timer=setTimeout(()=>show(input.value),220);
-        };
-        input.onblur=()=>setTimeout(close,150);
-        input.onkeydown=event=>{
-            const options=[...list.querySelectorAll('button')];
-            if (event.key==='Escape' && !list.hidden) {event.preventDefault();close();}
-            if (list.hidden || !options.length) return;
-            if (event.key==='Enter') {
-                event.preventDefault();
-                options[Math.max(active,0)].click();
-            }
-            if (['ArrowDown','ArrowUp'].includes(event.key)) {
-                event.preventDefault();
-                active=Math.max(0,Math.min(options.length-1,active+(event.key==='ArrowDown'?1:-1)));
-                options.forEach((node,index)=>node.classList.toggle('text-primary',index===active));
-                input.setAttribute('aria-activedescendant',options[active].id);
-                options[active].scrollIntoView({block:'nearest'});
-            }
-        };
+        const {show,close}=SicratSearch.connect(input,title,load,set,{
+            query:()=>current ? '' : input.value,
+            clear:()=>{
+                if (current) {
+                    current=null;
+                    value.value='';
+                    onSelect(null);
+                }
+                input.setCustomValidity(input.value ? 'Selecciona un resultado del catálogo.' : '');
+            },
+            error:error=>input.placeholder=message(error)
+        });
         set(initial,false);
         return {wrap,input,value,set,show,get row(){return current;}};
     }
@@ -294,5 +239,5 @@ window.SicratGeography = (() => {
         }
         box.ontoggle=()=>{if (box.open) load();};
     }
-    return {api,search,territory,mapping,groups,make,button,message};
+    return {canManage,api,search,territory,mapping,groups,make,button,message};
 })();

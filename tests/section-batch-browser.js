@@ -1,0 +1,58 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+
+module.exports=async ({directory,call,evaluate,waitFor,navigate})=>{
+    const [password,processId]=JSON.parse(fs.readFileSync(directory+'/session.json'));
+    await navigate('/autenticacion/');
+    async function post(path,data) {
+        const status=await evaluate("(async()=>{const r=await fetch("+JSON.stringify(path)+",{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':(location.pathname.startsWith('/autenticacion') && "+JSON.stringify(path)+"==='/api/auth/login' ? document.querySelector('meta[name=csrf-token]').content : (await (await fetch('/api/auth/me')).json()).data.csrf_token)},body:"+JSON.stringify(JSON.stringify(data))+"});return r.status;})()");
+        assert.equal(status,200);
+    }
+    await post('/api/auth/login',{username:'administrador',password});
+    await post('/api/auth/election',{process:processId});
+    await navigate('/administration/?tab=geography');
+    await waitFor('document.querySelector("#geo-kind [value=review]") && !document.querySelector("#administration-geography").hidden');
+    assert.ok(await evaluate('document.querySelector("#geo-kind [value=review]").textContent.includes("catálogo postal") && !document.querySelector("aside a[href*=geography]")'));
+    await navigate('/sections/');
+    await waitFor('document.querySelector("#sections-batch")?.offsetWidth');
+    await evaluate('document.getElementById("sections-batch").click()');
+    await waitFor('document.getElementById("batch-state").options.length>1');
+    await evaluate('document.getElementById("batch-state").value="19";document.getElementById("batch-state").dispatchEvent(new Event("change"));true');
+    await waitFor('document.querySelector("#batch-criteria input")');
+    const field='document.querySelector("#batch-criteria input")';
+    for (const width of [1280,390]) {
+        await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width===390});
+        await evaluate('document.documentElement.dataset.theme="'+(width===390?'dark':'light')+'";true');
+        await evaluate('(()=>{const el='+field+';el.focus();el.value="nicolas";el.dispatchEvent(new Event("input",{bubbles:true}));return true;})()');
+        await waitFor('document.querySelector("#batch-criteria [role=option] mark")');
+        assert.ok(await evaluate('(()=>{const list=document.querySelector("#batch-criteria [role=listbox]"); const b=list.getBoundingClientRect();return list.innerText.includes("Nicolás") && b.left>=0 && b.right<=innerWidth && !list.querySelector("button")})()'));
+        const key=async key=>call('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode:{ArrowDown:40,Escape:27,Enter:13}[key]});
+        await key('ArrowDown');
+        assert.ok(await evaluate(field+'.hasAttribute("aria-activedescendant")'));
+        await key('Escape');
+        assert.equal(await evaluate(field+'.getAttribute("aria-expanded")'),'false');
+        await key('ArrowDown');
+        await waitFor(field+'.getAttribute("aria-expanded")==="true"');
+        await key('Enter');
+        await waitFor('document.querySelector("#batch-criteria button")');
+        if (width===1280) await evaluate('document.querySelector("#batch-criteria button").click()');
+    }
+    await evaluate('document.getElementById("batch-preview").click()');
+    await waitFor('!document.getElementById("batch-confirm").hidden');
+    assert.ok(await evaluate('document.getElementById("batch-result").textContent.includes("0102")'));
+    await evaluate('document.getElementById("batch-method").value="file";document.getElementById("batch-method").dispatchEvent(new Event("change"));true');
+    const {root}=await call('DOM.getDocument');
+    const {nodeId}=await call('DOM.querySelector',{nodeId:root.nodeId,selector:'#batch-upload'});
+    for (const name of ['qa.csv','qa.xlsx']) {
+        await evaluate('document.getElementById("batch-columns").replaceChildren()');
+        await call('DOM.setFileInputFiles',{nodeId,files:[directory+'/'+name]});
+        await evaluate('document.getElementById("batch-read").click()');
+        await waitFor('document.querySelector("#batch-columns select")');
+        await evaluate('document.querySelector("#batch-columns select").value="0";document.getElementById("batch-preview").click()');
+        await waitFor('document.getElementById("batch-result").children.length');
+    }
+    await evaluate('document.getElementById("batch-confirm").click()');
+    await waitFor('document.getElementById("batch-confirm").hidden && document.getElementById("batch-status").textContent.includes("1")');
+};

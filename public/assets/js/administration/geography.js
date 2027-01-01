@@ -2,6 +2,7 @@
 
 (() => {
     const {api,territory,search,make,button,message}=window.SicratGeography;
+    const admin=window.SicratGeography.canManage;
     const el=id=>document.getElementById('geo-'+id);
     const filters=territory(el('filters'),{},true);
     const selected=new Map();
@@ -112,11 +113,11 @@
     }
     async function list() {
         const request=++version;
-        const type=kind(), review=type==='review', writable=['colonia','localidad'].includes(type);
+        const type=kind(), review=type==='review', writable=admin && ['colonia','localidad'].includes(type);
         notice.textContent='Consultando…';
         el('actions').replaceChildren();
         try {
-            const rows=await api({admin:1,kind:type,state:filters.state.value.value,municipality:city(),
+            const rows=await api({admin:Number(admin),browse:1,kind:type,state:filters.state.value.value,municipality:city(),
                 search:el('query').value,offset,action:review ? 'review' : 'search'});
             if (version!==request) return;
             const table=make('table','table w-full');
@@ -151,7 +152,7 @@
                     };
                     cell(mark);
                 }
-                cell(row.name+(row.activo==0?' · Inactiva':''));
+                cell(!admin ? row.label : row.name+(row.activo==0?' · Inactiva':''));
                 if (writable) {
                     cell(row.municipio+' · '+row.estado);
                     cell(row.codes || row.cp || 'Sin CP');

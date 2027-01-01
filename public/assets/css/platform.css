@@ -283,3 +283,35 @@ dialog form.ux-modal-form > label:has(textarea) { grid-column:1 / -1; }
 .ux-selected-person{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.75rem;border:1px solid var(--color-default-200,#e2e8f0);border-radius:.5rem;overflow-wrap:anywhere}
 .op-picker-chosen .btn{overflow-wrap:anywhere;text-align:left;max-width:100%}
 @media(max-width:480px){.ux-selection-table :is(th,td){padding:.6rem .4rem!important;font-size:.8125rem}.ux-selection-table .ux-selection-actions{width:5.7rem}.ux-selection-table .ux-selection-mark{width:2.2rem}.ux-selection-table .btn{white-space:normal}}
+
+/* Resultados de búsqueda dentro del formulario o diálogo activo. */
+.sicrat-search-anchor{display:block;position:relative;min-width:0}
+.sicrat-options {
+    position:absolute;
+    inset-inline:0;
+    top:100%;
+    z-index:5;
+    width:100%;
+    min-width:0;
+    max-height:min(15rem,38dvh);
+    margin-top:.2rem;
+    padding:.2rem 0;
+    overflow:auto;
+    overscroll-behavior:contain;
+    border:1px solid var(--color-default-200,#d1d5db);
+    border-radius:.4rem;
+    background:var(--color-card,#fff);
+    color:var(--color-default-800,#1e293b);
+    box-shadow:0 5px 14px rgb(0 0 0 / 10%);
+    text-align:left;
+    font-size:.875rem;
+}
+.sicrat-options.opens-above{top:auto;bottom:100%;margin:0 0 .2rem}
+.sicrat-options[hidden],.op-picker .ux-search-row[hidden],.op-picker .ux-selected-person[hidden]{display:none}
+.sicrat-options [role=option]{display:block;cursor:pointer;padding:.4rem .7rem;line-height:1.35;overflow-wrap:anywhere;font-weight:400}
+.sicrat-options [role=option]:is(:hover,.is-active){background:var(--color-primary-100,#e0efff)}
+.sicrat-options mark{background:transparent;color:inherit;font-weight:700;text-decoration:underline}
+.sicrat-options:empty{display:none}
+.op-picker{border:0;padding:0}
+.op-picker .ux-search-row label{position:relative}
+@media (pointer:coarse){.sicrat-options [role=option]{padding:.65rem .7rem}}

@@ -171,9 +171,11 @@ module.exports = async function ({ directory, call, evaluate, waitFor, navigate 
     await evaluate(`(() => {
         const input = document.querySelector('#jornada-physical-associate-form input[type=search]');
         input.value = 'Casilla interfaz nueva';
-        input.closest('.ux-search-row').querySelector('button').click();
+        input.dispatchEvent(new Event('input'));
     })()`);
-    await waitFor(`document.querySelector('#jornada-physical-associate-form .op-picker select').options.length === 2`);
+    await waitFor("document.querySelector('#jornada-physical-associate-form [role=option]')?.textContent.includes('Casilla interfaz nueva')");
+    await evaluate("document.querySelector('#jornada-physical-associate-form [role=option]').click()");
+
     check(await evaluate('document.querySelector("#jornada-physical-associate-form .op-picker select").textContent.includes("Casilla interfaz nueva")'), 'Buscador de casillas funciona');
 
     async function chooseAssignments(accounts) {

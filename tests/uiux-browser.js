@@ -38,16 +38,18 @@ module.exports=async({base,directory,call,evaluate,waitFor,navigate,pause})=>{
     await navigate('/operations/?module=tareas');
     await waitFor('document.getElementById("operation-new") && !document.getElementById("operation-new").hidden');
     await evaluate('document.getElementById("operation-new").click()');
-    await waitFor('document.getElementById("operation-create-dialog").open && document.querySelector(".op-picker tr[data-value]")');
+    await waitFor('document.getElementById("operation-create-dialog").open && document.querySelector(".op-picker [role=combobox]")');
     await dark();
-    await evaluate('window.picker=document.querySelector(".op-picker");picker.querySelector("input[type=search]").value="ELIV";picker.querySelector("input[type=search]").dispatchEvent(new Event("input"))');
-    await waitFor('picker.querySelectorAll("tr[data-value]").length===1 && picker.textContent.includes("Éliver Pérez López")');
-    await evaluate('picker.querySelector("tr[data-value] td:nth-child(2)").click()');
-    check(await evaluate(`picker.querySelector('select').selectedOptions[0].value===${JSON.stringify(fixture.person)} && picker.querySelector('tr[data-value]').getAttribute('aria-selected')==='true'`),'Clicking label selects the real value and highlights entire row');
-    await evaluate('picker.querySelector("tr[data-value]").dispatchEvent(new KeyboardEvent("keydown",{key:" ",bubbles:true}))');
-    check(await evaluate('picker.querySelector("select").selectedOptions.length===0'),'Space toggles selection');
-    await evaluate('picker.querySelector("tr[data-value]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
-    check(await evaluate('picker.querySelector("select").selectedOptions.length===1'),'Enter selects a person');
+    await evaluate('window.picker=document.querySelector(".op-picker");window.field=picker.querySelector("input[type=search]");field.focus();field.value="ELIV";field.dispatchEvent(new Event("input"))');
+    await waitFor('picker.querySelectorAll("[role=option]").length===1 && picker.querySelector("[role=option] mark")?.textContent==="Éliv"');
+    await evaluate('picker.querySelector("[role=option] mark").click()');
+    check(await evaluate("picker.querySelector('select').selectedOptions[0].value==="+JSON.stringify(fixture.person)),'La opción resaltada selecciona el valor real');
+    await evaluate('picker.querySelector(".op-picker-chosen button").click()');
+    check(await evaluate('picker.querySelector("select").selectedOptions.length===0'),'Quitar selección');
+    await evaluate('field.focus();field.value="ELIV";field.dispatchEvent(new Event("input"))');
+    await waitFor('picker.querySelector("[role=option] mark")');
+    for (const key of ['ArrowDown','Enter']) await evaluate('field.dispatchEvent(new KeyboardEvent("keydown",{key:'+JSON.stringify(key)+',bubbles:true}))');
+    check(await evaluate('picker.querySelector("select").selectedOptions.length===1'),'Enter selecciona la persona');
     for(const width of [390,1440]){
         await call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<768});await pause(250);
         check(await evaluate('document.getElementById("operation-create-dialog").getBoundingClientRect().right<=innerWidth+1'),'Selection dialog fits '+width);await capture('selector-dark-'+width);

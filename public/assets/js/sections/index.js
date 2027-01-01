@@ -17,7 +17,7 @@ function InitializeValues(home) {
 	GetSections();
 	GetStates();
 	$('#table-sections').on('click', '[data-section-open]', function(){ OpenSection(this.dataset.sectionOpen); });
-	$.getJSON(`${homeURL}/api/auth/me`).done(function(response){ const me=response.data;sectionSuper=me.is_superadmin;sectionHasElection=Boolean(me.process_id);sectionWritable=me.is_superadmin || me.rights.includes('secciones.administrar');$('#btn-sections-new').toggleClass('hidden',!sectionWritable || !me.process_id); });
+	$.getJSON(`${homeURL}/api/auth/me`).done(function(response){ const me=response.data;sectionSuper=me.is_superadmin;sectionHasElection=Boolean(me.process_id);sectionWritable=me.is_superadmin || me.rights.includes('secciones.administrar');$('#btn-sections-new,#sections-batch').toggleClass('hidden',!sectionWritable || !me.process_id); });
 }
 
 function EnableSectionFields(v) {
