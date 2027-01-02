@@ -6,7 +6,9 @@
     const fields={section:'Sección (obligatoria)',state:'Estado',city:'Municipio',local:'Distrito local',
         federal:'Distrito federal',type:'Tipo de distrito',district:'Número de distrito'};
     const controls=new Map();
-    let release,preview,selection,review,revision=0,searchTimer;
+    let release,preview,selection,review,revision=0,searchTimer,table,operation,storageKey,lastResult,proposalData,canCreate=false;
+    let latestDraw=0;
+    let operative={municipality:null,local:null,federal:null};
     async function request(payload,file=false) {
         const data=new FormData();
         data.append('payload',JSON.stringify(payload));
@@ -24,7 +26,7 @@
         node('status').textContent='';
         selection=null;
         node('result').hidden=true;
-        node('table').querySelector('tbody').replaceChildren();
+        if (table) table.clear().draw();
         node('review').hidden=true;
         node('excluded').hidden=true;
     }
@@ -56,20 +58,16 @@
         const chosen=new Map();
         controls.set(key,chosen);
         const rows=items.map(item=>({...item,label:item.code+' · '+item.name}));
+        const add=row=>{
+            invalidate();chosen.set(row.code,row);input.value='';
+            const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm';
+            remove.textContent=row.label+' ×';remove.setAttribute('aria-label','Quitar '+row.label);
+            remove.onclick=()=>{invalidate();chosen.delete(row.code);remove.remove();};selected.append(remove);
+        };
+        chosen.restore=code=>{const row=rows.find(item=>item.code===code);if (row) add(row);};
         SicratSearch.connect(input,label,async query=>({
             rows:rows.filter(row=>!chosen.has(row.code) && SicratSearch.fold(row.label).includes(SicratSearch.fold(query.trim())))
-        }),row=>{
-            invalidate();
-            chosen.set(row.code,row);
-            input.value='';
-            const remove=document.createElement('button');
-            remove.type='button';
-            remove.className='btn btn-sm';
-            remove.textContent=row.label+' ×';
-            remove.setAttribute('aria-label','Quitar '+row.label);
-            remove.onclick=()=>{invalidate();chosen.delete(row.code);remove.remove();};
-            selected.append(remove);
-        });
+        }),add);
     }
     async function options() {
         invalidate();
@@ -108,9 +106,27 @@
         const data=await work(()=>request({action:'context'}));
         if (!data) return;
         node('context').textContent=data.organization+' · '+data.election;
+        canCreate=data.can_create;
+        method.querySelector('[value=file]').disabled=!canCreate;
+        storageKey='sicrat.section-batch.'+data.context_key;
+        let saved;
+        try {saved=JSON.parse(sessionStorage.getItem(storageKey));} catch {}
+        operation=saved?.operation || crypto.randomUUID();
         for (const item of data.states) state.add(new Option(item.name,item.code));
         if (!data.states.length) node('status').textContent='La elección no tiene entidades autorizadas en Cartografía territorial.';
-        if (data.states.length===1) {state.selectedIndex=1;await options();}
+        if (saved?.selection?.method==='catalog' && data.states.some(row=>row.code===saved.selection.state)) {
+            state.value=saved.selection.state;await options();
+            if (release===saved.selection.release) {
+                node('all').checked=saved.selection.all;node('criteria').hidden=saved.selection.all;
+                for (const [key,codes] of Object.entries(saved.selection.criteria || {})) for (const code of codes) {
+                    controls.get(key)?.restore(code);
+                }
+                selection={...saved.selection,operation};
+                node('search').value=saved.search || '';node('category').value=saved.status || 'all';node('limit').value=saved.limit || 10;
+                ensureTable();table.page.len(Number(node('limit').value));table.search(node('search').value);
+                table.order(saved.order || [[0,'asc']]);table.page(saved.page || 0).draw(false);
+            }
+        } else if (data.states.length===1) {state.selectedIndex=1;await options();}
     };
     node('close').onclick=()=>{invalidate();node('panel').hidden=true;};
     form.oninput=invalidate;
@@ -141,11 +157,65 @@
             node('columns').append(wrap);
         }
     };
-    const labels={new:'Nueva',registered:'Ya registrada',duplicate:'Duplicada',review:'En revisión'};
-    const pagination=createPagination('#batch-table',()=>submit('preview'));
-    pagination.limit=10;
+    const labels={new:'Nueva',registered:'Ya registrada',duplicate:'Duplicada',review:'En revisión',discarded:'Descartada',provisional:'Provisional · Pendiente de completar'};
     function filters() {
-        return {table:true,...pagination.params(),status:node('category').value,search:node('search').value};
+        const info=table?.page.info();const order=table?.order()[0] || [0,'asc'];
+        return {table:true,limit:info?.length || 10,offset:info?.start || 0,status:node('category').value,
+            search:node('search').value,sort:['code','city','local','federal','status'][order[0]] || 'code',direction:order[1]};
+    }
+    function persist() {
+        if (!storageKey || !selection) return;
+        const info=table.page.info();
+        sessionStorage.setItem(storageKey,JSON.stringify({operation,selection,search:node('search').value,
+            status:node('category').value,limit:info.length,page:info.page,order:table.order()}));
+    }
+    function ensureTable() {
+        if (table) return;
+        table=new DataTable(node('table'),{
+            serverSide:true,processing:true,deferRender:true,pageLength:10,lengthMenu:[10,25,50],
+            layout:{topStart:null,topEnd:null,bottomStart:'info',bottomEnd:'paging'},
+            language:{emptyTable:'Sin registros',zeroRecords:'Sin registros para esta búsqueda y categoría.',processing:'Consultando…',
+                info:'Registros _START_–_END_ de _TOTAL_',infoEmpty:'0 registros',infoFiltered:'',
+                paginate:{first:'Primera',previous:'Anterior',next:'Siguiente',last:'Última'},aria:{orderable:'Ordenar por esta columna',orderableReverse:'Invertir orden'}},
+            columns:[{data:'code',render:DataTable.render.text()},{data:'city',render:(value,type,row)=>DataTable.render.text().display(value ? row.city_code+' · '+value : 'Sin relación municipal')},
+                {data:'local',defaultContent:'—',render:DataTable.render.text()},{data:'federal',defaultContent:'—',render:DataTable.render.text()},
+                {data:'status',render:value=>labels[value]},{data:null,orderable:false,defaultContent:''}],
+            columnDefs:[{targets:[0,1,2,3,4],createdCell:(cell)=>{cell.textContent=cell.textContent;}}],
+            createdRow:(tr,row)=>{
+                tr.dataset.code=row.code;tr.dataset.status=row.status;
+                // API values are text, including municipality names and diagnostics.
+                const values=[row.code,row.city ? row.city_code+' · '+row.city : 'Sin relación municipal',row.local || '—',row.federal || '—',labels[row.status]];
+                values.forEach((value,index)=>tr.cells[index].textContent=value);
+                if (row.message) tr.cells[4].title=row.message;
+                if (row.reviewable && row.status!=='duplicate' && row.status!=='registered' && !row.saved) {
+                    const button=document.createElement('button');button.type='button';button.className='btn btn-sm';
+                    button.title='Revisar sección';button.setAttribute('aria-label','Revisar sección');button.dataset.section=row.section;
+                    button.append(SicratUI.icon('eye'));
+                    button.onclick=()=>openReview(row.section);tr.cells[5].append(button);
+                }
+            },
+            ajax:async (data,callback)=>{
+                if (!selection) {callback({draw:data.draw,recordsTotal:0,recordsFiltered:0,data:[]});return;}
+                const current=revision;latestDraw=data.draw;
+                confirm.disabled=true;
+                const order=data.order[0] || {column:0,dir:'asc'};
+                try {
+                    const result=await request({...selection,action:'preview',...filters(),limit:data.length,offset:data.start,
+                        sort:['code','city','local','federal','status'][order.column] || 'code',direction:order.dir},selection.method==='file');
+                    if (current!==revision) return;
+                    if (data.draw!==latestDraw) {callback({draw:data.draw,recordsTotal:result.recordsTotal,recordsFiltered:result.pagination.total,data:result.rows});return;}
+                    lastResult=result;render(result);
+                    callback({draw:data.draw,recordsTotal:result.recordsTotal,recordsFiltered:result.pagination.total,data:result.rows});
+                    // A resolution can remove the last page of a category.
+                    if (result.pagination.offset!==data.start) {table.page(Math.floor(result.pagination.offset/data.length)).draw(false);return;}
+                    node('page-info').textContent=result.pagination.total ? 'Registros '+(result.pagination.offset+1)+'–'+Math.min(result.pagination.offset+data.length,result.pagination.total)+' de '+result.pagination.total : '0 registros';
+                    persist();
+                } catch(error) {
+                    node('status').textContent=error.message;
+                    callback({draw:data.draw,recordsTotal:0,recordsFiltered:0,data:[]});
+                } finally {confirm.disabled=false;}
+            }
+        });
     }
     function makeSelection() {
         const mapping={};
@@ -154,7 +224,7 @@
         }
         if (method.value==='file' && mapping.section===undefined) throw new Error('Relaciona primero las columnas del archivo.');
         const criteria=node('all').checked ? {} : Object.fromEntries([...controls].map(([key,chosen])=>[key,[...chosen.keys()]]));
-        return {method:method.value,state:state.value,release,criteria,all:node('all').checked,mapping,...fileOptions()};
+        return {operation,method:method.value,state:state.value,release,criteria,all:node('all').checked,mapping,...fileOptions()};
     }
     function paragraph(text,parent=node('review-data')) {
         const p=document.createElement('p');
@@ -168,153 +238,142 @@
         const counts=result.summary;
         node('result').hidden=false;
         node('summary').textContent='Catálogo oficial: '+counts.catalog+' · Registrables: '+counts.found+
-            ' · Nuevas: '+counts.new+' · Ya registradas: '+counts.registered+
-            ' · Duplicadas: '+counts.duplicates+' · En revisión: '+counts.conflicts;
-        const body=node('table').querySelector('tbody');
-        body.replaceChildren();
-        for (const row of result.rows) {
-            const tr=document.createElement('tr');
-            tr.dataset.code=row.code;
-            tr.dataset.status=row.status;
-            for (const value of [row.code,row.city ? row.city_code+' · '+row.city : 'Sin relación municipal',row.local || '—',row.federal || '—',labels[row.status]]) {
-                const cell=document.createElement('td');
-                cell.className='px-3.5 py-3 text-sm';
-                cell.textContent=value;
-                tr.append(cell);
-            }
-            if (row.message) {
-                const explanation=paragraph(row.message,tr.lastElementChild);
-                explanation.style.maxWidth='28rem';
-                explanation.style.minWidth='12rem';
-            }
-            const actions=document.createElement('td');
-            if (row.status==='review' && row.reviewable) {
-                const button=document.createElement('button');
-                button.type='button';button.className='btn btn-sm';button.textContent='Revisar';
-                button.setAttribute('aria-label','Revisar sección '+row.code);
-                button.onclick=()=>openReview(row.section);
-                actions.append(button);
-            } else actions.textContent='—';
-            tr.append(actions);body.append(tr);
-        }
-        if (!result.rows.length) {
-            const tr=document.createElement('tr'),cell=document.createElement('td');
-            cell.colSpan=6;cell.textContent='Sin registros para esta búsqueda y categoría.';
-            tr.append(cell);body.append(tr);
-        }
-        pagination.update(result.pagination);
-        const {offset,total}=result.pagination;
-        node('page-info').textContent=total ? 'Registros '+(offset+1)+'–'+Math.min(offset+pagination.limit,total)+' de '+total : '0 registros';
+            ' · Nuevas: '+counts.new+' · Ya registradas: '+counts.registered+' · Duplicadas: '+counts.duplicates+
+            ' · En revisión: '+counts.conflicts+' · Provisionales por confirmar: '+counts.provisional+
+            ' · Pendientes de completar: '+counts.pending_completion+' · Descartadas: '+counts.discarded;
         preview=result.preview;
-        confirm.hidden=!counts.new;
-        confirm.textContent='Confirmar alta de '+counts.new+' secciones';
-        node('excluded').hidden=!counts.conflicts;
-        node('excluded').textContent=counts.conflicts+' pendientes de revisión quedarán excluidas. Las duplicadas se omiten y las ya registradas se conservan.';
+        confirm.hidden=!canCreate || !(counts.new+counts.provisional);
+        confirm.textContent='Confirmar alta de '+(counts.new+counts.provisional)+' secciones';
+        node('excluded').hidden=!counts.conflicts && !counts.discarded;
+        node('excluded').textContent=counts.conflicts+' pendientes y '+counts.discarded+' descartadas quedarán excluidas.';
+    }
+    async function reload() {
+        ensureTable();
+        await new Promise(resolve=>table.ajax.reload(resolve,false));
     }
     async function submit(action) {
-        revision++;
         try {if (!selection) selection=makeSelection();}
         catch(error) {node('status').textContent=error.message;return;}
-        form.inert=node('result').inert=confirm.disabled=true;
+        ensureTable();
+        if (action==='preview') {
+            await reload();
+            if (lastResult) node('status').textContent='Vista previa. Encontradas '+lastResult.summary.found+' secciones registrables.';
+            return;
+        }
+        form.inert=confirm.disabled=true;
         try {
-            const result=await work(()=>request({...selection,...filters(),action,preview},selection.method==='file'));
-            if (!result) return;
-            render(result);
-            if (action==='confirm') {
-                const done=result.outcome;
-                node('status').textContent='Alta completada. Registradas '+done.added+' · Previamente existentes '+done.existing+
-                    ' · Omitidas '+done.omitted+' (incluye pendientes) · Pendientes de revisión '+done.review;
-                confirm.hidden=true;
-                GetSections();
-                const updated=await request({...selection,...filters(),action:'preview'},selection.method==='file');
-                render(updated);
-            } else node('status').textContent='Vista previa. Encontradas '+result.summary.found+' secciones registrables.';
+            const result=await request({...selection,...filters(),action,preview},selection.method==='file');
+            await reload();
+            const done=result.outcome;
+            node('status').textContent='Alta completada. Registradas '+done.added+' · Provisionales '+done.provisional+
+                ' · Previamente existentes '+done.existing+' · Descartadas '+done.discarded+' · Pendientes de revisión '+done.review+
+                ' · Pendientes de completar '+done.pending_completion;
+            GetSections();
         } catch(error) {node('status').textContent=error.message;}
-        finally {form.inert=node('result').inert=confirm.disabled=false;}
+        finally {form.inert=confirm.disabled=false;}
     }
     async function openReview(section) {
         node('review').hidden=true;
         const result=await work(()=>request({...selection,action:'review',section},selection.method==='file'));
         if (!result) return;
-        review=result;
-        node('review-title').textContent='Revisar sección '+result.section.code;
+        review=result;proposalData=null;
+        node('review-title').textContent='Revisar sección '+result.section.code+' · '+result.state;
         node('review-data').replaceChildren();
         paragraph('Edición autorizada: INE '+result.edition.version+' · Corte '+(result.edition.cutoff || 'no informado'));
         paragraph('Original INE: municipio '+(result.official.municipality_code || '—')+' '+(result.official.municipality_name || 'sin dato')+
             ' · Distrito local '+(result.official.local || 'sin dato')+' · Distrito federal '+(result.official.federal || 'sin dato'));
-        paragraph('Equivalencia operativa: '+(result.operative.municipality ? result.operative.municipality+' · '+result.operative.name : 'sin vínculo municipal')+
-            (result.operative.section_override ? ' (equivalencia explícita de esta sección)' : ''));
-        const physical=result.operative.physical;
-        paragraph(physical ? 'Registro físico: municipio ID '+physical.municipio+' · Distrito local '+(physical.distrito_local ?? 'sin dato')+
-            ' · Distrito federal '+(physical.distrito_federal ?? 'sin dato') : 'No existe un registro físico para esta sección en la entidad.');
-        paragraph('Bloqueo: '+result.section.message);
-        paragraph(result.explanation);
-        paragraph(result.scope);
-        const relationLabels={city:'Municipio',local:'Distrito local',federal:'Distrito federal'};
-        for (const [type,relations] of Object.entries(result.official.relations)) for (const relation of relations) {
-            const source=paragraph('Relación oficial · '+relationLabels[type]+': '+relation.code+
-                (relation.destination ? '. ' : ' · Destino oficial no resuelto. '));
+        paragraph('Equivalencia operativa: '+(result.operative.name || 'Sin asignar'));
+        paragraph(result.section.message || labels[result.section.status]);paragraph(result.explanation);paragraph(result.scope);
+        for (const relations of Object.values(result.official.relations)) for (const relation of relations) {
+            const source=paragraph('Relación oficial '+relation.code+'. ');
             try {
                 const url=new URL(relation.evidence);
-                if (!['https:','http:'].includes(url.protocol)) throw new Error('Fuente sin URL pública');
-                const link=document.createElement('a');
-                link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
-                link.className='underline';link.textContent='Ver evidencia oficial';
-                source.append(link);
+                if (!['https:','http:'].includes(url.protocol)) throw new Error();
+                const link=document.createElement('a');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+                link.className='underline';link.textContent='Ver evidencia oficial';source.append(link);
             } catch {source.append('Evidencia: '+relation.evidence);}
         }
-        node('resolution').reset();
-        node('candidate').replaceChildren(new Option('Selecciona un municipio operativo',''));
-        for (const candidate of result.candidates) {
-            node('candidate').add(new Option('ID '+candidate.id+' · '+candidate.name+' · Clave '+(candidate.code || 'sin clave'),candidate.id));
-            paragraph('Candidato ID '+candidate.id+' · '+candidate.name+': '+candidate.evidence+
-                ' '+candidate.group_count+' secciones elegibles sin otros conflictos en esta selección.');
+        node('resolution').reset();node('resolution').hidden=!result.can_resolve;
+        operative={municipality:result.operative.municipality,local:result.operative.local,federal:result.operative.federal};
+        const ids={municipality:'candidate',local:'local',federal:'federal'};
+        for (const [key,id] of Object.entries(ids)) {
+            let input=node(id);
+            if (input.parentElement.classList.contains('sicrat-search-anchor')) {const fresh=input.cloneNode();input.parentElement.replaceWith(fresh);input=fresh;}
+            const items=[{id:null,label:'Sin asignar'},...result.options[key]];
+            input.value=items.find(row=>row.id===operative[key])?.label || 'Sin asignar';
+            // Existing shared search component supports keyboard, debounce and accessible listbox.
+            SicratSearch.connect(input,input.closest('label').firstChild.textContent,async query=>({rows:items.filter(row=>SicratSearch.fold(row.label).includes(SicratSearch.fold(query)))}),row=>{
+                operative[key]=row.id;input.value=row.label;invalidateProposal();
+            },{clear:()=>{operative[key]=undefined;invalidateProposal();}});
         }
-        node('resolution').hidden=!result.can_resolve;
-        node('review').hidden=false;
-        proposal();
-        node('review').focus();
+        node('suggestions').replaceChildren();
+        for (const city of result.candidates) {
+            const button=document.createElement('button');button.type='button';button.className='btn btn-sm';
+            button.textContent='Sugerencia: '+city.label;button.title=city.evidence;
+            button.onclick=()=>{operative.municipality=city.id;node('candidate').value=city.label;invalidateProposal();};
+            node('suggestions').append(button);
+        }
+        node('decisions').hidden=!canCreate || Boolean(result.section.saved);
+        node('provisional').hidden=!result.can_provisional;
+        node('discard').hidden=result.section.status==='discarded';
+        node('revert').hidden=!['discarded','provisional'].includes(result.section.status);
+        node('decision-reason').value='';
+        node('review').hidden=false;invalidateProposal();node('review').focus();
     }
-    function proposal() {
-        if (!review) return;
-        const candidate=review.candidates.find(row=>row.id===Number(node('candidate').value));
-        const count=candidate ? (node('group').checked ? candidate.group_count : 1) : 0;
-        node('group').disabled=!candidate || candidate.group_count<2 || !candidate.individual;
-        node('apply').disabled=!candidate?.individual;
-        node('group-info').textContent=review.criterion+' Se aplicará a '+count+' secciones de esta selección.';
-        node('acknowledgement').textContent='Confirmo el destino operativo, el criterio y la aplicación a '+count+' secciones de esta edición.';
-        node('apply').textContent='Aplicar equivalencia a '+count+' secciones';
-        node('acknowledged').checked=false;
+    function invalidateProposal() {
+        proposalData=null;node('proposal-data').replaceChildren();node('acknowledged').checked=false;node('apply').disabled=true;
+        if (review) node('group-info').textContent=review.criterion+' La vista previa calculará las compatibles sin conflictos adicionales.';
     }
-    node('candidate').onchange=()=>{node('group').checked=false;proposal();};
-    node('group').onchange=proposal;
+    function resolutionPayload(action) {
+        if (Object.values(operative).some(value=>value===undefined)) throw new Error('Selecciona una opción de cada catálogo; puedes elegir Sin asignar.');
+        return {...selection,action,section:review.section.section,review_token:review.token,...operative,
+            group:node('group').checked,justification:node('justification').value,acknowledged:node('acknowledged').checked,
+            expected_count:proposalData?.count};
+    }
+    node('group').onchange=invalidateProposal;
+    node('proposal').onclick=async()=>{
+        try {
+            proposalData=await request(resolutionPayload('resolution-preview'),selection.method==='file');
+            node('proposal-data').textContent=proposalData.criterion+' Se aplicará a '+proposalData.count+' secciones: '+proposalData.sections.join(', ')+
+                '. Destinos: '+[node('candidate').value,node('local').value,node('federal').value].join(' · ');
+            node('acknowledged').checked=false;node('apply').disabled=false;
+        } catch(error) {node('status').textContent=error.message;}
+    };
     node('review-close').onclick=()=>node('review').hidden=true;
     node('resolution').onsubmit=async event=>{
         event.preventDefault();
-        if (!node('resolution').reportValidity()) return;
-        const candidate=review.candidates.find(row=>row.id===Number(node('candidate').value));
-        const payload={...selection,action:'resolve',section:review.section.section,review_token:review.token,candidate:candidate.id,
-            justification:node('justification').value,group:node('group').checked,acknowledged:node('acknowledged').checked,
-            expected_count:node('group').checked ? candidate.group_count : 1};
-        form.inert=node('result').inert=confirm.disabled=true;
+        if (!proposalData || !node('resolution').reportValidity()) return;
+        node('resolution').inert=true;
         try {
-            const result=await work(()=>request(payload,selection.method==='file'));
-            if (!result) return;
-            node('review').hidden=true;
-            await submit('preview');
+            const result=await request(resolutionPayload('resolve'),selection.method==='file');
+            node('review').hidden=true;await reload();
             node('status').textContent=result.resolved+' equivalencias registradas y auditadas. Vista previa actualizada.';
-        } finally {form.inert=node('result').inert=confirm.disabled=false;}
+        } catch(error) {node('status').textContent=error.message;}
+        finally {node('resolution').inert=false;}
     };
+    async function decision(value) {
+        const message={discard:'¿Descartar esta sección únicamente de esta alta?',provisional:'¿Preparar esta sección como provisional pendiente de completar?',revert:'¿Revertir esta decisión de alta?'}[value];
+        if (!window.confirm(message)) return;
+        node('decisions').inert=true;
+        try {
+            const result=await request({...selection,action:'decision',decision:value,section:review.section.section,preview,
+                acknowledged:true,justification:node('decision-reason').value},selection.method==='file');
+            node('review').hidden=true;await reload();node('status').textContent=result.message;
+        } catch(error) {node('status').textContent=error.message;}
+        finally {node('decisions').inert=false;}
+    }
+    node('discard').onclick=()=>decision('discard');node('provisional').onclick=()=>decision('provisional');node('revert').onclick=()=>decision('revert');
     for (const key of ['category','limit']) node(key).onchange=()=>{
-        pagination.limit=Number(node('limit').value);pagination.reset();node('review').hidden=true;submit('preview');
+        ensureTable();table.page.len(Number(node('limit').value));table.page(0).draw();
     };
     node('search').oninput=()=>{
         clearTimeout(searchTimer);
-        searchTimer=setTimeout(()=>{pagination.reset();node('review').hidden=true;submit('preview');},300);
+        searchTimer=setTimeout(()=>{ensureTable();table.search(node('search').value).page(0).draw();},300);
     };
     form.onsubmit=event=>{
-        event.preventDefault();invalidate();pagination.reset();
-        node('search').value='';node('category').value='all';submit('preview');
+        event.preventDefault();invalidate();
+        try {selection=makeSelection();ensureTable();node('search').value='';node('category').value='all';table.search('').page(0).draw();}
+        catch(error) {node('status').textContent=error.message;}
     };
     confirm.onclick=()=>submit('confirm');
 })();

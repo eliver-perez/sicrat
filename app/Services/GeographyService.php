@@ -46,6 +46,11 @@ final class GeographyService
     {
         if(!$this->repository->one('SELECT seccion FROM secciones_procesos WHERE proceso=? AND seccion=?'.($active ? ' AND activo=1' : ''),[$process ?? $this->process(),$id]))throw new HttpError('Sección no disponible en esta elección.',404);
     }
+    public function assertVerifiedSection(int $id,?int $process=null): void
+    {
+        $this->assertSection($id,true,$process);
+        if ($this->repository->one('SELECT seccion FROM secciones_procesos WHERE seccion=? AND proceso=? AND provisional=1',[$id,$process ?? $this->process()])) throw new HttpError('Sección pendiente de completar; no admite responsabilidades territoriales.',422);
+    }
     public function attachSection(int $section,?int $process=null,?string $instant=null): void
     {
         $process ??= Auth::processId();if(!$process)return;
@@ -67,7 +72,11 @@ final class GeographyService
     }
     public function section(string $uuid): array
     {
-        $this->authorize('secciones');$row=$this->repository->one('SELECT s.*,sp.activo FROM secciones_electorales s LEFT JOIN secciones_procesos sp ON sp.seccion=s.id AND sp.proceso=? WHERE s.uuid=?',[Auth::processId() ?? 0,Values::binary($uuid)]) ?? throw new HttpError('Sección no disponible.',404);
+        $this->authorize('secciones');$row=$this->repository->one('SELECT s.*,sp.activo,sp.provisional,sp.origen_area,sp.origen_version FROM secciones_electorales s LEFT JOIN secciones_procesos sp ON sp.seccion=s.id AND sp.proceso=? WHERE s.uuid=?',[Auth::processId() ?? 0,Values::binary($uuid)]) ?? throw new HttpError('Sección no disponible.',404);
+        if (!empty($row['provisional'])) {
+            $enrollment=$this->repository->one('SELECT * FROM secciones_procesos WHERE proceso=? AND seccion=?',[$this->process(),$row['id']]);
+            $row['completion']=(new SectionCompletion($this->repository))->detail($row,$enrollment);
+        }
         $this->assertSection((int)$row['id'],false);$row['shared']=(bool)$this->repository->one('SELECT proceso FROM secciones_procesos WHERE seccion=? AND proceso<>? LIMIT 1',[$row['id'],Auth::processId() ?? 0]);$row['history_locked']=(bool)$this->repository->one('SELECT jc.id FROM jornada_casillas jc JOIN casillas c ON c.id=jc.casilla JOIN jornada_resultados r ON r.casilla=jc.id JOIN jornada_versiones v ON v.resultado=r.id WHERE c.seccion=? LIMIT 1',[$row['id']]);$row['id']=$uuid;$row['uuid']=$uuid;
         return OperationalTime::present($row,['f_registro'=>'registro_utc','f_actualizacion'=>'actualizacion_utc']);
     }
@@ -79,6 +88,13 @@ final class GeographyService
             $row=$this->repository->one('SELECT * FROM secciones_electorales WHERE uuid=? FOR UPDATE',[Values::binary($uuid)]) ?? throw new HttpError('Sección no disponible.',404);$this->assertSection((int)$row['id'],false);
             if(!Auth::isSuperAdmin() && $this->repository->one('SELECT proceso FROM secciones_procesos WHERE seccion=? AND proceso<>? LIMIT 1',[$row['id'],$this->process()]))throw new HttpError('La sección pertenece a varias elecciones. Los datos físicos compartidos requieren administración global.',409);
             if($this->repository->one('SELECT v.id FROM jornada_versiones v JOIN jornada_resultados r ON r.id=v.resultado JOIN jornada_casillas jc ON jc.id=r.casilla JOIN casillas c ON c.id=jc.casilla WHERE c.seccion=? LIMIT 1',[$row['id']]))throw new HttpError('La sección tiene actas y conserva su configuración histórica.',409);
+            $enrollment=$this->repository->one('SELECT * FROM secciones_procesos WHERE proceso=? AND seccion=? FOR UPDATE',[$this->process(),$row['id']]);
+            if (!empty($enrollment['origen_area']) && ((int)($data['state'] ?? $row['estado'])!==(int)$row['estado'] ||
+                (int)($data['section'] ?? $row['seccion'])!==(int)$row['seccion'])) throw new HttpError('La identificación oficial de origen se conserva.',422);
+            if (!empty($enrollment['provisional'])) {
+                (new SectionCompletion($this->repository))->save($row,$enrollment,$data,$this->process());
+                return $this->section($uuid);
+            }
             $changes=['estado'=>Values::integer($data['state'] ?? $row['estado'],1),'municipio'=>Values::integer($data['municipality'] ?? $row['municipio'],1),'seccion'=>Values::integer($data['section'] ?? $row['seccion'],1),'distrito_local'=>array_key_exists('local_district',$data) ? (empty($data['local_district']) ? null : Values::integer($data['local_district'])) : $row['distrito_local'],'distrito_federal'=>array_key_exists('federal_district',$data) ? (empty($data['federal_district']) ? null : Values::integer($data['federal_district'])) : $row['distrito_federal']];
             if(!$this->repository->one('SELECT id FROM municipios WHERE id=? AND estado=?',[$changes['municipio'],$changes['estado']]))throw new \InvalidArgumentException('El municipio no pertenece al estado seleccionado.');
             if($this->repository->one('SELECT id FROM secciones_electorales WHERE estado=? AND seccion=? AND id<>?',[$changes['estado'],$changes['seccion'],$row['id']]))throw new HttpError('Ya existe esa sección en el estado.',409);

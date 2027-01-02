@@ -24,20 +24,21 @@ final class SectionBatch
 
     public function run(array $input,?array $file): array
     {
-        Authorization::requireOperation('sections.create');
-        $this->geography->authorize('secciones',true);
-        $process=$this->geography->process();
         $action=$input['action'] ?? '';
+        $write=!in_array($action,['context','options','preview','review'],true);
+        Authorization::requireOperation($write ? 'sections.create' : 'sections.batch.read');
+        $this->geography->authorize('secciones',$write);
+        $process=$this->geography->process();
         if ($action==='headers') return (new SectionFile())->read($file ?? [],$input);
         $rows=null;
-        if (in_array($action,['preview','confirm','review','resolve'],true) && ($input['method'] ?? '')==='file') {
+        if (in_array($action,['preview','confirm','review','resolve','resolution-preview','decision'],true) && ($input['method'] ?? '')==='file') {
             $rows=(new SectionFile())->read($file ?? [],$input);
         }
-        return $this->db->transaction(function () use ($action,$process,$input,$rows) {
-            if (in_array($action,['confirm','resolve'],true)) $this->geography->lockContext();
-            $this->geography->authorize('secciones',true);
+        return $this->db->transaction(function () use ($action,$process,$input,$rows,$write) {
+            if (in_array($action,['confirm','resolve','decision'],true)) $this->geography->lockContext();
+            $this->geography->authorize('secciones',$write);
             $context=$this->db->one('SELECT p.organizacion,p.proceso,p.f_eleccion,o.organizacion nombre
-                FROM procesos_electorales p JOIN organizaciones o ON o.id=p.organizacion WHERE p.id=?',[$process]);
+                FROM procesos_electorales p JOIN organizaciones o ON o.id=p.organizacion WHERE p.id=? AND p.estatus=1 AND o.activo=1',[$process]);
             if (!$context || (!Auth::isSuperAdmin() && (int)$context['organizacion']!==Auth::organizationId())) {
                 throw new HttpError('Elección fuera de la organización.',403);
             }
@@ -50,7 +51,7 @@ final class SectionBatch
                 $states[]=['code'=>$code,'name'=>Catalog::STATES[$code]];
             }
             if ($action==='context') {
-                return ['states'=>$states,'election'=>$context['proceso'],'organization'=>$context['nombre']];
+                return ['states'=>$states,'election'=>$context['proceso'],'organization'=>$context['nombre'],'context_key'=>$organization.':'.$process,'can_create'=>Auth::isSuperAdmin() || Authorization::canAny(['secciones.administrar'])];
             }
             $code=$input['state'] ?? '';
             if (!Catalog::validState($code) || !isset($policy[$code])) throw new HttpError('Estado fuera del contexto territorial.',403);
@@ -71,21 +72,29 @@ final class SectionBatch
                 }
                 return ['version'=>$release['version'],'period'=>$release['proceso'] ?: Catalog::historicalPeriod($release),'cutoff'=>$release['corte'],'options'=>$options,'release'=>$version];
             }
-            if (!in_array($action,['preview','confirm','review','resolve'],true) || !in_array($input['method'] ?? '',['file','catalog'],true)) {
+            if (!in_array($action,['preview','confirm','review','resolve','resolution-preview','decision'],true) || !in_array($input['method'] ?? '',['file','catalog'],true)) {
                 throw new InvalidArgumentException('Selecciona un método de alta.');
             }
             if ($version!==($input['release'] ?? null)) throw new HttpError('El catálogo cambió. Vuelve a seleccionar el estado.',409);
-            $sections=$this->catalogRows($version);
+            if (in_array($action,['confirm','resolve','decision'],true)) $this->db->one('SELECT id FROM geo_territorial_versiones WHERE id=? FOR UPDATE',[$version]);
+            $sections=(new SectionEquivalences($this->db))->apply($this->catalogRows($version),$version);
             $plan=$this->resolve($sections,$rows,$input,$code);
             $available=$plan['valid'];
             $records=$plan['records'];
+            $unsafe=[];
+            foreach ($records as $record) if (array_intersect($record['causes'],['file_mismatch','ambiguous'])) $unsafe[$record['section'] ?? 0]=$record['causes'];
+            foreach ($unsafe as $number=>$causes) unset($available[$number]);
+            foreach ($records as &$record) if ($record['status']==='new' && isset($unsafe[$record['section']])) {
+                $record['status']='review';$record['causes']=$unsafe[$record['section']];$record['message']=SectionBatchReview::message($record['causes']);
+            }
+            unset($record);
             unset($plan['valid'],$plan['records']);
             $state=$this->db->one('SELECT MIN(id) id FROM estados WHERE estado=? HAVING COUNT(*)=1',[Catalog::STATES[$code]]);
             if (!$state) throw new HttpError('Falta la equivalencia de la entidad con el catálogo operativo.',422);
             $state=(int)$state['id'];
-            $existing=$this->db->rows('SELECT s.id,s.seccion,s.municipio,s.distrito_local,s.distrito_federal,sp.activo
+            $existing=$this->db->rows('SELECT s.id,s.seccion,s.municipio,s.distrito_local,s.distrito_federal,sp.activo,sp.provisional
                 FROM secciones_electorales s LEFT JOIN secciones_procesos sp ON sp.seccion=s.id AND sp.proceso=?
-                WHERE s.estado=? ORDER BY s.seccion'.(in_array($action,['confirm','resolve'],true) ? ' FOR UPDATE' : ''),[$process,$state]);
+                WHERE s.estado=? ORDER BY s.seccion'.(in_array($action,['confirm','resolve','decision'],true) ? ' FOR UPDATE' : ''),[$process,$state]);
             $existing=array_column($existing,null,'seccion');
             $new=[];
             $registered=[];
@@ -113,15 +122,52 @@ final class SectionBatch
                 } elseif (isset($registeredNumbers[$record['section']])) $record['status']='registered';
             }
             unset($record);
-            if (in_array($action,['review','resolve'],true)) {
+            $decisions=new SectionBatchDecisions($this->db,$input,$rows,$process,$version);
+            $choices=$decisions->listing();$provisional=[];$discarded=[];
+            foreach ($records as &$record) {
+                $number=$record['section'];$item=$sections[$number ?? 0] ?? null;
+                if (!$item || $record['status']==='duplicate') continue;
+                if (isset($unsafe[$number]) && $record['status']!=='discarded') { $record['causes']=array_values(array_unique([...$record['causes'],...$unsafe[$number]])); }
+                $old=$existing[$number] ?? null;
+                if (!empty($old['activo']) && (!$record['causes'] || (!empty($old['provisional']) && !array_intersect($record['causes'],['file_mismatch','ambiguous'])))) {
+                    unset($new[$number]);
+                    $record['status']=!empty($old['provisional']) ? 'provisional' : 'registered';
+                    $record['saved']=true;
+                    continue;
+                }
+                $choice=$choices[$item['id']]['decision'] ?? null;
+                if ($choice==='discard') {
+                    $record['status']='discarded';$discarded[$number]=true;unset($new[$number]);
+                } elseif ($choice==='provisional' && $record['status']==='review' &&
+                    !array_intersect($record['causes'],['file_mismatch','municipality_state','ambiguous']) &&
+                    ($values=SectionBatchDecisions::provisionalValues($item,$old))!==null) {
+                    $record['status']='provisional';
+                    $provisional[$number]=['code'=>$item['code'],'section'=>$number,'municipality'=>$values['municipality'],
+                        'local_district'=>$values['local'],'federal_district'=>$values['federal'],'area'=>$item['id']];
+                }
+            }
+            unset($record);
+            if (in_array($action,['review','resolve','resolution-preview'],true)) {
                 return (new SectionBatchReview($this->db))->run($action,$input,$sections,$records,$existing,
                     $release,$state,$organization,$process);
             }
             // El estado de alta puede cambiar al reintentar, pero nunca se incorpora un conflicto recién resuelto sin revisarlo.
-            $signature=hash('sha256',serialize([$process,$organization,$code,$version,$input['method'],$available,$plan]));
-            $summary=['found'=>count($new)+count($registered),'new'=>count($new),'registered'=>count($registered),
-                'duplicates'=>count($plan['duplicates']),'conflicts'=>count($plan['issues']),
-                'catalog'=>count($sections)];
+            $signature=hash('sha256',serialize([$process,$organization,$code,$version,$input['method'],$available,$plan,$choices]));
+            if ($action==='decision') {
+                $number=$input['section'] ?? null;
+                $record=null;
+                foreach ($records as $row) if ($row['section']===$number && $row['status']!=='duplicate') {$record=$row;break;}
+                if (!$record || !isset($sections[$number])) throw new HttpError('Sección fuera de esta selección.',422);
+                return $decisions->save($input,$sections[$number],$record,$existing[$number] ?? null,$organization,$signature);
+            }
+            $pending=[];$savedProvisional=[];
+            foreach ($records as $record) {
+                if ($record['status']==='review') $pending[$record['section'] ?? $record['code']]=true;
+                if ($record['status']==='provisional' && !empty($record['saved'])) $savedProvisional[$record['section']]=true;
+            }
+            $summary=['found'=>count($new)+count($registered)+count($provisional),'new'=>count($new),'registered'=>count($registered),
+                'duplicates'=>count($plan['duplicates']),'conflicts'=>count($pending),'provisional'=>count($provisional),
+                'pending_completion'=>count($savedProvisional),'discarded'=>count($discarded),'catalog'=>count($sections)];
             $result=$plan+['summary'=>$summary,'numbers'=>array_column($new,'code'),'registered'=>$registered,'preview'=>$signature];
             $result+=(new SectionBatchTable())->page($records,$input);
             // La interfaz paginada recibe sólo su página; se conserva el contrato anterior para integraciones existentes.
@@ -130,17 +176,23 @@ final class SectionBatch
             if (($input['preview'] ?? null)!==$signature) throw new HttpError('Cambió el contexto o la selección. Revisa la vista previa.',409);
             $instant=OperationalTime::now();
             $repository=new SectionsRepository($this->db->connection());
-            foreach ($new as $number=>$row) {
+            foreach ($new+$provisional as $number=>$row) {
                 $id=$existing[$number]['id'] ?? $repository->insertSection($row+[
                     'uuid'=>Values::binary(Values::uuid()),'state'=>$state,'uid'=>Auth::id()
                 ],$instant);
                 $this->geography->attachSection((int)$id,$process,$instant);
+                $this->db->execute('UPDATE secciones_procesos SET provisional=?,origen_area=?,origen_version=? WHERE proceso=? AND seccion=?',
+                    [isset($provisional[$number]) ? 1 : 0,$sections[$number]['id'],$version,$process,$id]);
+                if (isset($provisional[$number])) (new AuditService($this->db))->record($organization,$process,'alta_provisional','secciones_procesos',(int)$id,
+                    after:$row,information:['version'=>$release['version'],'official_section'=>$sections[$number]['code'],
+                        'justification'=>$choices[$sections[$number]['id']]['justificacion'] ?? ''],instant:$instant);
             }
             (new AuditService($this->db))->record($organization,$process,'alta_masiva','secciones_procesos',$process,
                 after:$summary,information:['method'=>$input['method'],'state'=>$code,'version'=>$release['version'],
                     'sections'=>array_column($new,'code')],instant:$instant);
-            $result['outcome']=['added'=>count($new),'existing'=>count($registered),
-                'omitted'=>count($plan['duplicates'])+count($plan['issues']),'review'=>count($plan['issues'])];
+            $result['outcome']=['added'=>count($new),'existing'=>count($registered)+count($savedProvisional),
+                'omitted'=>count($plan['duplicates'])+count($pending)+count($discarded),'review'=>count($pending),
+                'provisional'=>count($provisional),'discarded'=>count($discarded),'pending_completion'=>count($savedProvisional)+count($provisional)];
             return $result;
         });
     }
@@ -171,7 +223,7 @@ final class SectionBatch
             if ($type && $row['destino']!==null) {
                 $item[$type]=$row['destino'];
                 if ($type==='city') {
-                    $item['municipality']=(int)$row['municipio'];
+                    $item['municipality']=$row['municipio']===null ? null : (int)$row['municipio'];
                     $item['cityName']=$row['nombre'];
                     $item['stateName']=$row['nombre_estado'];
                     $item['cityArea']=(int)$row['destination_id'];
@@ -254,7 +306,7 @@ final class SectionBatch
                 continue;
             }
             $valid[$number]=['code'=>str_pad($item['code'],4,'0',STR_PAD_LEFT),'section'=>$number,
-                'municipality'=>$item['municipality'],'local_district'=>$local,'federal_district'=>$federal];
+                'municipality'=>$item['municipality'],'local_district'=>$item['operativeLocal'] ?? $local,'federal_district'=>$item['operativeFederal'] ?? $federal];
             $records[]=SectionBatchTable::record($item,'new');
         }
         ksort($valid);

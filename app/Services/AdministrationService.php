@@ -289,7 +289,7 @@ class AdministrationService extends Service
                 $section = $this->repository->rows('SELECT id FROM secciones_electorales WHERE uuid=?',[$this->uuidStringToBinary((string) $uuid)])[0] ?? null;
                 if (!$section) throw new InvalidArgumentException('Sección inválida.');
                 $geography=new GeographyService(new \App\Repositories\CommonRepository($this->repository->connection()));
-                $geography->assertSection((int)$section['id'],true,(int)$process['id']);
+                $geography->assertVerifiedSection((int)$section['id'],(int)$process['id']);
                 $ids[] = (int) $section['id'];
             }
             $beforeTerritories=$this->repository->rows('SELECT seccion FROM usuarios_territorios WHERE usuario=? AND proceso=?',[$user['id'],$process['id']]);

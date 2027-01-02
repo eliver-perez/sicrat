@@ -5,7 +5,7 @@ declare(strict_types=1);
 // Reproducible allowlist: excludes runtime user files, private documents and PHP pages.
 $public = dirname(__DIR__) . '/public';
 $assets = [];
-foreach (['assets/js', 'assets/css', 'assets/images', 'assets/logos', 'assets/pwa', 'template/assets'] as $directory) {
+foreach (['assets/js', 'assets/css', 'assets/images', 'assets/logos', 'assets/pwa', 'assets/vendor/datatables', 'template/assets'] as $directory) {
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($public . '/' . $directory, FilesystemIterator::SKIP_DOTS));
     foreach ($iterator as $file) {
         if (!$file->isFile() || $file->isLink() || !preg_match('/\.(?:css|js|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot)$/i', $file->getFilename())) continue;

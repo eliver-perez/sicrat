@@ -6,6 +6,8 @@
 ?>
 
 
+<link rel="stylesheet" href="<?= escape_html(asset('vendor/datatables/dataTables-2.3.7.min.css')); ?>">
+<link rel="stylesheet" href="<?= escape_html(asset('css/section-batch.css')); ?>">
 <div class="ux-actions mb-4">
     <button id="sections-batch" class="btn bg-primary text-white hidden" type="button">Alta masiva</button>
 </div>
@@ -46,12 +48,12 @@
     <p id="batch-status" role="status"></p>
     <div id="batch-result" class="my-3" hidden>
         <p id="batch-summary" class="my-3" aria-live="polite"></p>
-        <div class="ux-form-grid my-3">
+        <div class="batch-toolbar my-3">
             <label>Buscar sección, municipio o distrito<input id="batch-search" class="form-input" type="search" maxlength="100"></label>
             <label>Estado del registro<select id="batch-category" class="form-input">
                 <option value="all">Todas</option><option value="new">Nuevas</option>
                 <option value="registered">Ya registradas</option><option value="duplicate">Duplicadas</option>
-                <option value="review">En revisión</option>
+                <option value="review">En revisión</option><option value="discarded">Descartadas</option><option value="provisional">Provisionales</option>
             </select></label>
             <label>Registros por página<select id="batch-limit" class="form-input">
                 <option value="10">10</option><option value="25">25</option><option value="50">50</option>
@@ -71,13 +73,29 @@
             <h6 id="batch-review-title" class="card-title"></h6>
             <div id="batch-review-data" class="my-3"></div>
             <form id="batch-resolution" hidden>
-                <label>Equivalencia municipal documentada<select id="batch-candidate" class="form-input" required></select></label>
-                <label class="block my-3"><input id="batch-group" type="checkbox"> Aplicar a todas las afectadas con el mismo criterio</label>
+                <div class="ux-form-grid">
+                    <label>Municipio operativo<input id="batch-candidate" type="search" class="form-input" autocomplete="off"></label>
+                    <label>Distrito local<input id="batch-local" type="search" class="form-input" autocomplete="off"></label>
+                    <label>Distrito federal<input id="batch-federal" type="search" class="form-input" autocomplete="off"></label>
+                </div>
+                <div id="batch-suggestions" class="ux-actions my-3"></div>
+                <label class="block my-3"><input id="batch-group" type="checkbox"> Todas las secciones compatibles</label>
                 <p id="batch-group-info" class="ux-help my-3"></p>
                 <label>Justificación y referencia documental<textarea id="batch-justification" class="form-input" minlength="15" maxlength="1000" required></textarea></label>
-                <label class="block my-3"><input id="batch-acknowledged" type="checkbox" required> <span id="batch-acknowledgement"></span></label>
-                <button id="batch-apply" type="submit" class="btn bg-primary text-white">Aplicar equivalencia</button>
+                <button id="batch-proposal" type="button" class="btn my-3">Vista previa de resolución</button>
+                <div id="batch-proposal-data" class="my-3" aria-live="polite"></div>
+                <label class="block my-3"><input id="batch-acknowledged" type="checkbox" required> <span id="batch-acknowledgement">Confirmo los destinos y las secciones de la vista previa.</span></label>
+                <button id="batch-apply" type="submit" class="btn bg-primary text-white" disabled>Guardar resolución</button>
             </form>
+            <div class="my-3" id="batch-decisions">
+                <label>Justificación de la decisión (opcional)<textarea id="batch-decision-reason" class="form-input" maxlength="1000"></textarea></label>
+                <div class="ux-actions my-3">
+                    <button id="batch-provisional" type="button" class="btn">Preparar registro provisional</button>
+                    <button id="batch-discard" type="button" class="btn">Descartar de esta alta</button>
+                    <button id="batch-revert" type="button" class="btn">Revertir decisión</button>
+                </div>
+                <p class="ux-help">El provisional se dará de alta como Pendiente de completar cuando confirmes el alta. No habilita responsabilidades territoriales.</p>
+            </div>
             <button id="batch-review-close" class="btn my-3" type="button">Cerrar revisión</button>
         </section>
     </div>
@@ -146,6 +164,14 @@
                                             <input type="text" id="field-sections-section" class="form-input" placeholder="Sección" value="" readonly required>
                                         </div>
 
+                                        <div id="sections-completion" class="ux-full" hidden>
+                                            <p id="sections-origin" class="ux-help"></p>
+                                            <div class="ux-form-grid">
+                                                <label>Distrito local<select id="section-complete-local" class="form-input"></select></label>
+                                                <label>Distrito federal<select id="section-complete-federal" class="form-input"></select></label>
+                                            </div>
+                                            <label>Justificación para completar<textarea id="section-complete-reason" class="form-input" minlength="15" maxlength="1000"></textarea></label>
+                                        </div>
                                         <div class="lg:col-span-3 col-span-1">
                                             <div class="flex justify-end gap-2">
                                                 <button id="btn-sections-cancel" type="button" class="btn btn-sm hidden ux-labeled-action"><i data-lucide="x" aria-hidden="true"></i>Cancelar</button>
@@ -161,6 +187,7 @@
                 </div>
 
 <script src="<?= escape_html(asset('js/sections/index.js')); ?>"></script>
+<script defer src="<?= escape_html(asset('vendor/datatables/dataTables-2.3.7.min.js')); ?>"></script>
 <script src="<?= escape_html(asset('js/sections/batch.js')); ?>"></script>
 
 <script>

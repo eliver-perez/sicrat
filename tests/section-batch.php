@@ -113,6 +113,8 @@ verify(request('admin','POST','/api/auth/election',['process'=>$processIds[1]],$
 $call($confirm,403);
 verify($count(2)===$other,'La confirmación no cruza organizaciones.');
 
+require __DIR__.'/section-batch-decisions.php';
+
 if (in_array('--electoral-official',$argv,true)) require __DIR__.'/electoral-official.php';
 
 if (in_array('--browser',$argv,true)) {
@@ -125,6 +127,6 @@ if (in_array('--browser',$argv,true)) {
     $exit=proc_close($chrome);
     unlink($temporaryDirectory.'/session.json');
     verify($exit===0,'Chrome en escritorio y móvil.');
-    verify($count(1)===$beforeChromeA && $count(2)===$other+1,'Chrome confirma únicamente la sección válida de Excel en la segunda organización.');
+    verify($count(1)===$beforeChromeA && $count(2)===$other+2,'Chrome confirma únicamente la sección válida de Excel en la segunda organización.');
     verify($db->one('SELECT COUNT(*) n FROM secciones_electorales WHERE seccion=102')['n']==1,'Se reutiliza la sección física sin duplicarla.');
 }

@@ -43,5 +43,6 @@ verify($territory['status']===200 && isset($territory['json']['data']['states'][
 
 // Prepara el mismo escenario inicial para Chrome, sólo dentro de la base desechable.
 $db->execute('DELETE FROM secciones_procesos WHERE proceso=?',[$reviewProcess]);
+$db->execute('DELETE FROM geo_secciones_resoluciones WHERE version=?',[$versionRow['id']]);
 $db->execute("UPDATE geo_territorial_areas SET municipio=NULL WHERE version=? AND tipo='seccion'",[$versionRow['id']]);
 foreach ($alignedPhysical as $id=>$data) $db->execute('UPDATE secciones_electorales SET municipio=?,distrito_local=?,distrito_federal=? WHERE id=?',[...$data,$id]);

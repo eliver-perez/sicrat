@@ -1,0 +1,20 @@
+/* DataTables retains its paginator and sorting; colours and controls follow Tailwick. */
+#batch-result .dt-container{min-width:0;color:inherit}
+#batch-result .dt-layout-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;margin:.75rem 0}
+#batch-result .dt-layout-cell{max-width:100%}
+#batch-result .dt-paging{display:flex;flex-wrap:wrap;gap:.25rem}
+#batch-result .dt-paging-button{border-radius:.375rem;padding:.35rem .7rem;color:inherit!important;background:transparent!important}
+#batch-result .dt-paging-button.current{border:1px solid currentColor!important}
+#batch-result table.dataTable{width:100%!important;color:inherit}
+#batch-result th,#batch-result td{padding:.7rem;text-align:start;vertical-align:top}
+#batch-result .dt-layout-table{display:block;overflow-x:auto}
+#batch-result .dt-layout-table .dt-layout-cell{display:block}
+.batch-toolbar{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap}
+.batch-toolbar label:first-child{flex:1 1 18rem}
+.batch-toolbar label{flex:0 1 12rem;min-width:0}
+#batch-review{scroll-margin-top:5rem}
+#batch-review input,#batch-review textarea{max-width:100%}
+#batch-review [role=listbox]{max-height:15rem;overflow:auto}
+#batch-proposal-data{overflow-wrap:anywhere;max-height:14rem;overflow:auto}
+#batch-result .btn svg{width:1rem;height:1rem}
+@media(max-width:600px){.batch-toolbar label{flex:1 1 100%}#batch-result .dt-layout-row{justify-content:start}}

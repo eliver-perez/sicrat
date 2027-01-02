@@ -1,83 +1,91 @@
-# SICRAT RC2 · Tabla y resolución de Alta masiva
+# SICRAT RC2 · Alta masiva con resolución, provisionales y descartes
 
-Rama `preproduccion-20261217`, base `c89a10f`. PWA `127d70ae0d62e41b`.
+Rama `preproduccion-20261217`; base `19b4413`. PWA **`104d358bd1fbade6`**, 292 activos públicos. No se crea una etiqueta RC ni se despliega al VPS.
 
-## Diagnóstico de las 24 secciones
+## Comportamiento entregado
 
-Se consultaron individualmente las relaciones del paquete existente `ine-pef-2026-2027-octubre`. Las 24 secciones tienen destinos oficiales completos y pertenecen al municipio electoral **010, CARMEN**, distrito local **04** y federal **13**. No falta un distrito ni es necesario alterar una relación oficial.
+Se reemplazó la paginación artesanal de Alta masiva por **[DataTables 2.3.7](https://cdn.datatables.net/2.3.7/)**, distribuida localmente con su licencia MIT e incluida en el manifiesto PWA. La revisión previa no encontró una integración DataTables en SICRAT. Se usa su procesamiento por servidor, ordenamiento y paginador: 10/25/50 filas, búsqueda con debounce de 300 ms, categorías y conteos generales independientes de la página. Nunca se insertan las 3,156 filas simultáneamente en el DOM. Búsqueda, cursor, categoría, orden y página se conservan al revisar y guardar; si desaparece la última página, se ajusta a la última válida.
 
-`Territory/Catalog::link()` normaliza acentos y abreviaturas Doctor/General, pero conserva el artículo inicial. Por ello, **CARMEN** no coincide con **El Carmen** en `municipios`, dejando sin vínculo operativo el municipio electoral y, por herencia, sus 24 secciones. La condición anterior de `SectionBatch` agrupaba esa falta de equivalencia con relaciones ambiguas y distritos ausentes en un único mensaje.
+El ojo utiliza `SicratUI.icon('eye')`, el adaptador Lucide existente, con tooltip y nombre accesible «Revisar sección». Abre un formulario en la misma pantalla, con entidad, número y edición de origen, municipio y distritos oficiales, evidencias y causa. Los tres destinos operativos son buscables mediante `SicratSearch`, admiten «Sin asignar» y muestran nombres, sin IDs internos en las etiquetas. Se muestran sugerencias municipales verificadas por entidad y nombre normalizado; también se puede seleccionar otro municipio válido de la entidad con justificación. Los distritos se validan contra la edición autorizada y deben corresponder al distrito oficial existente.
 
-| Sección | Municipio INE | Distrito local | Distrito federal | Causa reproducida |
-|---|---|---|---|---|
-| 0219 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 2437 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3061 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3062 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3063 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3064 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3065 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3066 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3067 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3068 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3069 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3070 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3071 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3072 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3073 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3074 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3075 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3076 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3077 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3078 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3079 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3080 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3081 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
-| 3082 | 010 · CARMEN | 04 | 13 | Falta de equivalencia municipal |
+La resolución exige justificación, vista previa calculada por el servidor, cantidad exacta, listado de afectadas y confirmación. Después de guardar se recalculan tabla, categorías y botón de alta. Los errores reales del servidor se muestran al operador. La selección de catálogo, decisiones y estado de la tabla se recuperan al recargar dentro de la misma pestaña. Los archivos deben volver a seleccionarse tras una recarga por las restricciones del navegador; las decisiones se recuperan al seleccionar el mismo archivo y configuración en esa operación.
 
-La consulta de sólo lectura del catálogo operativo local encontró **dos** candidatos llamados El Carmen: IDs **932 y 3336**, ambos sin clave. No se seleccionó uno arbitrariamente. Esta base local carece del esquema territorial instalado en el VPS; sus IDs no deben copiarse al VPS.
+## Cómo resolver las 24 de El Carmen
 
-**Conteos y límite de la evidencia:** las 24 tienen una equivalencia nominal verificable con El Carmen. En el ensayo con un único municipio operativo, las 24 reciben una propuesta única y pueden resolverse por grupo, previa confirmación y justificación. En el catálogo local con dos candidatos, **0 admiten elegir automáticamente un ID y 24 requieren selección humana explícita**; esa selección puede confirmarse una sola vez para el grupo compatible. No se consultó la base del VPS: sus cantidades exactas de candidatos y eventuales conflictos físicos se recalculan al abrir «Revisar». Los datos oficiales sí se cotejaron para cada una de las 24.
+1. Seleccionar organización y elección → Secciones → Alta masiva → Nuevo León → catálogo estatal → Vista previa → En revisión.
+2. Abrir el ojo de **0219**. Comprobar municipio INE **010 CARMEN**, distrito local **04**, federal **13** y edición `ine-pef-2026-2027-octubre`.
+3. Buscar y seleccionar **El Carmen** en el catálogo operativo real. Conservar los distritos **04** y **13**, que ya se presentan cuando tienen correspondencia válida.
+4. Marcar «Todas las secciones compatibles», justificar y pedir la vista previa. En el escenario homogéneo muestra exactamente **24**, sin depender de números consecutivos.
+5. Confirmar la propuesta y guardar. Las 24 salen de revisión; posteriormente confirmar su alta en la elección seleccionada.
 
-## Comportamiento implementado
+El grupo utiliza entidad, edición y la misma tupla de relaciones oficiales municipal/local/federal. Excluye causas adicionales, filas contradictorias del archivo y conflictos físicos. Una resolución individual conserva prioridad sobre la compartida. El grupo se persiste en **una fila** de `geo_secciones_resoluciones`; las relaciones INE y `geo_territorial_areas` no se reescriben. Una equivalencia compartida se hereda por esa tupla en la edición, también en otros contextos autorizados; nunca habilita por sí sola secciones en otra organización o elección. Una sección con conflicto físico sigue bloqueada aunque exista esa equivalencia.
 
-Una sola tabla reutiliza `createPagination`, el patrón existente de SICRAT. La página inicial contiene 10 filas; admite 25 y 50. Búsqueda por sección, nombre o clave municipal y distritos, con categorías Todas, Nuevas, Ya registradas, Duplicadas y En revisión. El servidor devuelve exclusivamente las filas de la página solicitada a esta interfaz; no quedan acordeones ni párrafos con miles de números. El contrato anterior de API se conserva para consumidores que no solicitan la tabla paginada.
+La consulta de sólo lectura de la base local configurada confirmó dos municipios llamados El Carmen, IDs **932 y 3336**, ambos sin clave. Esa base no tiene el esquema territorial instalado. **No se consultó ni modificó el VPS, ni se supone que sus IDs coincidan.** Los selectores y sugerencias se consultan en cada instalación. Los homónimos se distinguen por clave cuando existe, orden de registro y número de secciones operativas; no se elige automáticamente el menor ID. El ensayo oficial usa municipios de su propia base desechable.
 
-El resumen distingue catálogo oficial, registrables, nuevas, existentes, duplicadas y pendientes. Los filtros cambian la tabla y conservan los conteos generales y la firma de confirmación. El recálculo posterior a una resolución mantiene búsqueda, categoría y página; ajusta la última página si deja de existir.
+## Provisionales y descartes
 
-«Revisar» presenta edición autorizada, corte, relaciones oficiales con su evidencia, municipio operativo, registro físico, causa y alternativas con ID y clave. Distingue relación municipal ausente, equivalencia ausente, entidad incorrecta, distrito local/federal ausente, ambigüedad, diferencias del archivo y conflicto físico. Si falta información oficial suficiente, mantiene el registro en revisión y explica la limitación.
+Desde el ojo, «Preparar registro provisional» solicita confirmación y deja la sección lista para el siguiente botón de alta. La confirmación crea o reutiliza su sección física y habilita sólo la elección seleccionada, con `provisional=1`, área y edición oficiales de origen. Un municipio o distrito desconocido se guarda como **SQL NULL**, sin `0`, municipios ficticios ni geometrías inventadas. Se conservan los distritos que sí se conocen. La tabla distingue «En revisión», «Descartada» y «Provisional · Pendiente de completar».
 
-Las propuestas municipales exigen la misma entidad y nombre normalizado, con acentos, artículo inicial y abreviaturas comunes. Los distritos completos del paquete ya tienen representación numérica operativa. No se inventan equivalencias para distritos oficiales ausentes ni se reescriben distritos de registros físicos incompatibles.
+La administración normal de Secciones muestra «Pendiente de completar» y permite guardar municipio y distritos válidos con justificación y revisión vigente. La identidad oficial se conserva incluso después de completar. Si falta una relación oficial necesaria o algún destino sigue sin asignar, puede guardarse el avance, pero el registro permanece provisional. Las restricciones existentes para editar un maestro físico compartido y para conservar actas históricas siguen aplicándose: si pertenece a varias elecciones, su corrección física requiere Superadministrador. No se crean responsabilidades automáticamente. Los provisionales quedan excluidos de los selectores de responsabilidades de Estructura, de asignaciones territoriales de usuarios y de la asociación territorial verificada.
 
-## Resolución y auditoría
+«Descartar de esta alta» solicita confirmación y permite justificación opcional. Persiste por operación, selección, usuario, versión y elección; no es una exclusión global. «Revertir decisión» permite recuperarla antes de confirmar. El INE permanece disponible y no se elimina ninguna relación oficial. La confirmación incluye válidas y provisionales autorizadas, excluye descartadas y bloqueadas e informa registradas, provisionales, existentes, descartadas y pendientes.
 
-Se reutilizan **`geo_territorial_areas.municipio`** como equivalencia operativa explícita de cada sección y **`AuditService` / `auditoria`** para el historial. No se utiliza `geo_territorial_equivalencias` para enlazar un ID de `municipios`: esa tabla representa equivalencias entre áreas de ediciones territoriales y su destino tiene otra clave foránea.
+Por seguridad, un conflicto físico que no pueda representarse sin alterar datos compartidos, una ambigüedad oficial o un archivo contradictorio no se convierte silenciosamente en provisional: se explica el bloqueo y queda disponible el descarte. Se puede corregir el origen del conflicto o volver a seleccionar un archivo consistente.
 
-El vínculo por sección permite aplicar una corrección individual y excluir del grupo secciones con diferencias adicionales. La resolución grupal exige misma edición, mismo destino municipal oficial, mismos distritos, misma causa y mismo candidato operativo. No utiliza cercanía numérica. También excluye una sección si otra fila del archivo introduce un conflicto adicional para ella.
+## Seguridad y persistencia
 
-Antes de escribir se muestra cantidad y criterio; se exige destino explícito, justificación de al menos 15 caracteres y confirmación. El servidor vuelve a calcular candidatos y afectadas, verifica contexto y firma de revisión, valida cantidad y bloquea los registros. Una revisión obsoleta se rechaza. La transacción registra actor, fecha UTC, valores anteriores, destino nuevo, secciones, edición, criterio y justificación; cualquier error revierte la operación.
+Las resoluciones compartidas mantienen el permiso existente `catalogs.create` y la comprobación explícita de Superadministrador. Un usuario con `secciones.ver` puede abrir la vista previa y consultar el diagnóstico sin acciones de escritura. Un operador con `secciones.administrar` puede consultar, descartar y dar de alta provisionalmente sin modificar equivalencias compartidas. Se valida organización y elección activas, edición publicada/autorizada/vigente, entidad de municipios, catálogo y correspondencia de distritos, contexto, firma de vista previa, token de revisión, cantidades y CSRF.
 
-La equivalencia operativa pertenece al catálogo compartido de esa edición. Por ello, su escritura exige el permiso **existente** `catalogs.create` (Superadministrador), además del acceso a Secciones y su contexto. La interfaz explica ese alcance. Administradores de Secciones pueden consultar el diagnóstico; la resolución no amplía sus permisos de catálogo. No se modifican relaciones oficiales, polígonos, originales ni otras ediciones.
+Las escrituras bloquean contexto, edición y registros físicos dentro de una transacción. Las revisiones obsoletas se rechazan; la repetición de un alta no duplica secciones ni habilitaciones. Una repetición de resolución con una revisión vieja se rechaza sin repetir escrituras. Se auditan decisiones, resoluciones individuales/grupales, altas provisionales y correcciones, con actor, fecha UTC, contexto, valores anteriores/nuevos y justificación. El fallo deliberado de auditoría del ensayo revierte también la equivalencia grupal.
 
-El alta continúa habilitando exclusivamente `secciones_procesos` para la organización y elección seleccionadas, incluido Superadministrador. Las pendientes quedan excluidas, las duplicadas se omiten y repetir la confirmación no duplica habilitaciones. El resultado informa registradas en la operación, previamente existentes, omitidas y pendientes. Después de confirmar, la tabla se recalcula.
+## Migración mínima necesaria
 
-## Validación
+Aplicar **`20270102_052_secciones_resoluciones.php`** mediante `php database/migrate.php` antes de usar esta versión:
 
-Esquemas desechables, sin escrituras en la base operativa local ni en el VPS. Se importó el paquete **ya existente** sólo en esos esquemas para probar las relaciones reales. No se reconstruyó ni modificó el paquete.
+- `secciones_electorales.municipio` pasa de `NOT NULL` a `NULL`, conservando su clave foránea. Era la restricción real que impedía provisionales sin municipio ficticio.
+- `secciones_procesos` incorpora estado provisional, área/edición de origen y un índice de pendientes por elección. Los registros anteriores mantienen `provisional=0`.
+- `geo_secciones_resoluciones` separa las equivalencias operativas de las relaciones oficiales; una clave de alcance admite resolución individual o compartida.
+- `secciones_altas_decisiones` conserva decisiones privadas de una operación y selección, con usuario, contexto y justificación.
 
-| Entorno | Resultado |
+No modifica las geometrías, relaciones INE, paquetes ni ediciones históricas. No cambia las huellas de migraciones anteriores. La migración fue ejecutada y repetida en esquemas de pruebas de ambos motores; no se ejecutó sobre la base operativa local ni sobre el VPS.
+
+## Validación y evidencia
+
+Los ensayos usan bases con nombre aleatorio `sicrat_phase1_test_*`, servidor HTTP local y perfiles Chrome desechables. Se importa exclusivamente el paquete que ya estaba disponible, sin reconstruirlo ni descargarlo otra vez. Los nuevos fixtures provisionales utilizan secciones sintéticas 9106/9107 de una edición QA para no confundirse con las secciones oficiales.
+
+| Entorno | Resultado final |
 |---|---|
-| MariaDB 10.4.21 | 176 comprobaciones HTTP/BD aprobadas |
-| MySQL 8.0.46 | 176 comprobaciones HTTP/BD aprobadas |
-| Chrome, ambos motores | Caso oficial de 3,156 secciones; paginación 10/25/50, cambio de página, búsqueda, categorías y máximo de 50 filas en DOM; sin excepciones JavaScript |
-| Chrome 1280 y 390 px | Búsqueda y tabla responsive, revisión y resolución individual/grupal |
-| Políticas y deltas PWA | 16 comprobaciones aprobadas |
+| MariaDB 10.4.21 | **267 comprobaciones HTTP/BD aprobadas** y Chrome sin excepciones JavaScript |
+| MySQL 8.0.46 | **267 comprobaciones HTTP/BD aprobadas** y Chrome sin excepciones JavaScript |
+| PWA | **16 comprobaciones** de políticas y deltas aprobadas; compilación reproducible `104d358bd1fbade6` |
+| Sintaxis y diff | PHP/JavaScript de los archivos afectados válidos; `git diff --check` sin errores |
 
-Se reprodujeron exactamente 3,156 oficiales, 3,132 nuevas y 24 pendientes en una elección vacía. El ensayo confirmó las 3,132 excluyendo pendientes, repitió sin duplicados, diagnosticó cada pendiente, resolvió una individualmente y un grupo, excluyó un conflicto físico adicional y conflictos del archivo, rechazó candidatos y cantidades manipuladas y revisiones obsoletas, comprobó candidatos múltiples y confirmó las 24 restantes sin duplicación. Se comparó la totalidad de relaciones oficiales antes/después. Se verificaron auditoría y aislamiento entre organizaciones/elecciones.
+Ejecuciones finales: MariaDB `sicrat_phase1_test_286c8700d399`; MySQL `sicrat_phase1_test_5081aa6b97c4`. Las bases se eliminaron al terminar; sus artefactos temporales se conservaron. Ver **`SICRAT-RC2-alta-masiva-evidencias.zip`** para capturas, valores SQL y auditorías de ambas ejecuciones.
 
-La matriz heredada también conserva tres conflictos físicos **intencionales de sus fixtures**, por lo que ese ensayo distinto informa 3,153 compatibles y tres pendientes. Esos tres no se atribuyen al VPS ni al paquete oficial. Las preparaciones y restauraciones de fixtures sólo ocurren en la base desechable.
+Cobertura funcional:
 
-Comandos usados, con variables de conexión del laboratorio:
+| Comprobación | Evidencia del ensayo |
+|---|---|
+| DataTable real, 10/25/50, orden y búsqueda | Chrome comprueba `DataTable.isDataTable`, cambio de página y orden descendente; máximo 50 filas en DOM |
+| Foco y cursor | Escritura real con `Input.insertText`, debounce y borrado; foco y posición de cursor comprobados |
+| Responsive | Chrome a 1280 y 390 px, sin desbordamiento de la página; tabla con desplazamiento horizontal |
+| Ojo y formulario | SVG Lucide visible; apertura, búsqueda y selección real de municipio y ambos distritos |
+| Guardado individual | Persistencia SQL, cambio inmediato de 24 a 23 pendientes y rechazo de la revisión obsoleta |
+| Grupo exacto de 24 | Vista previa de servidor enumera 24; una fila compartida las deja registrables |
+| Conflictos adicionales | Exclusión del grupo de una sección física incompatible y de una fila contradictoria del archivo |
+| Validación de equivalencias | Rechazo de municipio de otra entidad, distrito incompatible, ID inexistente, `0`, cantidad y token manipulados |
+| Atomicidad | Trigger de prueba fuerza error al auditar y se comprueba ausencia de escrituras parciales |
+| Provisional | HTTP/SQL comprueba municipio NULL, distrito federal desconocido NULL y los tres campos NULL cuando faltan todas las relaciones; Chrome confirma alta provisional |
+| Corrección posterior | HTTP y Chrome guardan municipio/distritos desde administración y retiran el estado pendiente cuando procede |
+| Descarte y reversión | Confirmaciones nativas de Chrome, recarga y restauración persistente de la decisión |
+| Confirmación final | Chrome registra las 3,156 del escenario homogéneo y recarga conservando filtro y orden |
+| Aislamiento, permisos y auditoría | Solicitudes con operador sin permiso compartido; contextos alternos, repetición de altas y auditorías SQL |
+
+Los JSON `evidencia-resolucion.json` y `evidencia-provisional.json` incluyen conteos antes/después, valores consultados directamente de SQL y auditorías con actor y fecha. En el escenario oficial documentan **3,132 nuevas / 24 pendientes → 3,156 registrables / 0 pendientes**, una equivalencia compartida y **3,156 habilitaciones**. En el provisional documentan municipio `null` antes, municipio del catálogo real después y `provisional=0` sólo al completar con relaciones oficiales suficientes.
+
+El ensayo heredado con tres conflictos físicos **intencionales** sigue distinguiendo 3,153 compatibles y tres pendientes. No se atribuyen esos tres conflictos al VPS. El escenario homogéneo separado conserva 3,156 oficiales, 3,132 inicialmente nuevas y 24 pendientes; después de resolver, las 3,156 se pueden dar de alta.
+
+Reproducción:
 
 ```sh
 php tests/integration.php --section-batch --electoral-official --browser
@@ -86,12 +94,11 @@ node tests/pwa-unit.js
 php bin/build-pwa.php
 ```
 
-Cada ejecución conserva `diagnostico-24.json` y capturas de Chrome en su directorio temporal. La compilación produjo 289 activos públicos y PWA `127d70ae0d62e41b`. No se requieren migraciones adicionales a las existentes en la base de esta entrega.
+Usar las credenciales y puertos del laboratorio; `integration.php` sólo acepta loopback y genera/elimina su propia base, nunca escribe en `DB_DATABASE` operativa. Los directorios temporales informados por cada ejecución conservan diagnóstico de las 24, capturas y logs. La entrega adjunta un archivo de evidencias con las capturas y diagnóstico de las ejecuciones finales.
 
-## Integridad y aplicación
+Huellas INE conservadas:
 
-Huella del manifiesto existente, conservada: `4d713af892fed22b7ed7e5a0bb74abbab5258d5d9f64140da96ec8e971ba647e`.
+- `manifest.json`: `4d713af892fed22b7ed7e5a0bb74abbab5258d5d9f64140da96ec8e971ba647e`.
+- `relations.json.gz`: `b85da6ff831ab86f972480f79a318658806a10720af0f67f7af1ff122284deb7`.
 
-Huella de `relations.json.gz`, conservada: `b85da6ff831ab86f972480f79a318658806a10720af0f67f7af1ff122284deb7`.
-
-Los cambios quedan confirmados en la rama solicitada. No se crean etiquetas RC, no se despliega al VPS y no se requiere volver a importar ni activar cartografía. Al aplicar la versión por el procedimiento habitual, abrir la elección correcta → Secciones → Alta masiva → catálogo estatal → En revisión → Revisar. Comprobar el candidato real del VPS, documentar su selección y confirmar la resolución individual o el grupo mostrado. El alta de las válidas sigue disponible antes de resolver pendientes.
+La actualización del VPS queda para el procedimiento habitual de versiones independientes. Esta entrega requiere la migración 052 y los activos PWA nuevos; no requiere volver a importar ni activar el paquete INE.

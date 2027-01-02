@@ -40,6 +40,7 @@ class SectionsService extends Service
                         'section'                   => str_pad((string)$d['seccion'], 4, '0', STR_PAD_LEFT),
                         'state'                     => $d['estado'],
                         'municipality'              => $d['municipio'] ?? '',
+                        'provisional'               => (bool)$d['provisional'],
                         'local_district'            => $d['distrito_local'] ?? '',
                         'federal_district'          => $d['distrito_federal'] ?? '',
                         'registered_by'             => $d['registro'],

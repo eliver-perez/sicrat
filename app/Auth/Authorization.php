@@ -22,6 +22,7 @@ class Authorization
         'catalogs.create' => ['superadmin'],
         'sections.read' => ['secciones.ver','secciones.administrar','personas.ver','personas.crear','personas.editar','permisos.administrar'],
         'sections.create' => ['secciones.administrar'],
+        'sections.batch.read' => ['secciones.ver','secciones.administrar'],
         'booths.read' => ['casillas.ver','casillas.administrar'],
         'booths.admin' => ['casillas.administrar'],
         'persons.read' => ['personas.ver'],

@@ -27,6 +27,7 @@ class SectionsRepository
                 m.municipio,
                 se.distrito_local,
                 se.distrito_federal,
+                (SELECT sp.provisional FROM secciones_procesos sp WHERE sp.seccion=se.id AND sp.proceso=:pending_process) provisional,
                 COALESCE(r.nombre, 'N/D') registro,
                 COALESCE(DATE_FORMAT(se.f_registro, '%d/%m/%Y %r'), '') f_registro
             FROM secciones_electorales se
@@ -39,12 +40,10 @@ class SectionsRepository
             WHERE 1=1
         ";
 
-        $params = [];
-
         $fields = ['se.seccion', 'se.distrito_local', 'se.distrito_federal', 'e.estado', 'm.municipio'];
 
         $conditions = [];
-        $params = [];
+        $params = ['pending_process'=>\App\Core\Auth::processId() ?? 0];
 
         foreach ($fields as $i => $field) {
             $param = "search_$i";
@@ -132,10 +131,10 @@ class SectionsRepository
 
         $stmt->bindValue(':uuid', $data['uuid'], PDO::PARAM_LOB);
         $stmt->bindValue(':estado', $data['state'], PDO::PARAM_INT);
-        $stmt->bindValue(':municipio', $data['municipality'], PDO::PARAM_INT);
+        $stmt->bindValue(':municipio', $data['municipality'], $data['municipality']===null ? PDO::PARAM_NULL : PDO::PARAM_INT);
         $stmt->bindValue(':seccion', $data['section'], PDO::PARAM_INT);
-        $stmt->bindValue(':distrito_local', $data['local_district'], PDO::PARAM_INT);
-        $stmt->bindValue(':distrito_federal', $data['federal_district'], PDO::PARAM_STR);
+        $stmt->bindValue(':distrito_local', $data['local_district'], $data['local_district']===null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+        $stmt->bindValue(':distrito_federal', $data['federal_district'], $data['federal_district']===null ? PDO::PARAM_NULL : PDO::PARAM_INT);
         $stmt->bindValue(':registro', $data['uid'], PDO::PARAM_INT);
         $stmt->bindValue(':local',OperationalTime::local($instant));
         $stmt->bindValue(':utc',$instant);

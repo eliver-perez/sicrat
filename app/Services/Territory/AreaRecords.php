@@ -30,7 +30,7 @@ final class AreaRecords
         $sectionArgs = [$process,$state,...(in_array($type,['seccion','estado'],true) ? [] : $parents)];
         $version = (int)($sections['id'] ?? 0);
         $electoral = "SELECT a.seccion FROM geo_territorial_areas a JOIN secciones_electorales s ON s.id=a.seccion
-            JOIN secciones_procesos sp ON sp.seccion=s.id AND sp.proceso=? AND sp.activo=1
+            JOIN secciones_procesos sp ON sp.seccion=s.id AND sp.proceso=? AND sp.activo=1 AND sp.provisional=0
             WHERE a.version=$version AND a.tipo='seccion' AND s.seccion=CAST(a.clave AS UNSIGNED)
             AND ".$catalog->stateCode('s.estado')."=? AND ($sectionWhere)";
         $result = [];
