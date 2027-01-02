@@ -90,6 +90,8 @@ verify($call($districts)['summary']['found']===5,'Dos distritos sin inventar una
 $plan=$call($union);
 verify($plan['summary']['duplicates']===2 && $plan['summary']['found']===5 && $plan['summary']['conflicts']===1,'Unión y relaciones incompletas.');
 verify($call($base+['all'=>true])['summary']['found']===5,'Entidad completa.');
+$incomplete=$call(array_replace($base,['all'=>true,'action'=>'review','section'=>105]));
+verify($incomplete['section']['causes']===['federal_missing'] && !$incomplete['can_resolve'] && $incomplete['official']['federal']===null,'Una relación federal ausente se explica y no admite equivalencias inventadas.');
 $count=static fn($process)=>(int)$db->one('SELECT COUNT(*) n FROM secciones_procesos WHERE proceso=? AND activo=1',[$process])['n'];
 $other=$count(2);
 $before=$db->one('SELECT * FROM secciones_electorales WHERE seccion=100');
@@ -116,7 +118,7 @@ if (in_array('--electoral-official',$argv,true)) require __DIR__.'/electoral-off
 if (in_array('--browser',$argv,true)) {
     $beforeChromeA=$count(1);
     $catalog->setPolicy(2,null,['19'=>['INE'=>'qa-masiva']]);
-    file_put_contents($temporaryDirectory.'/session.json',json_encode([$password,$processIds[1],in_array('--electoral-official',$argv,true) ? $processIds[0] : null]));
+    file_put_contents($temporaryDirectory.'/session.json',json_encode([$password,$processIds[1],$reviewProcessUuid ?? null]));
     $chrome=proc_open(['node',__DIR__.'/phase3-browser.js',$baseUrl,$temporaryDirectory,'--section-batch'],
         [0=>['pipe','r'],1=>STDOUT,2=>STDERR],$chromePipes,dirname(__DIR__),$environment);
     fclose($chromePipes[0]);

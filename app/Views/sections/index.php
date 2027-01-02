@@ -44,7 +44,44 @@
         </div>
     </form>
     <p id="batch-status" role="status"></p>
-    <div id="batch-result" class="my-3"></div>
+    <div id="batch-result" class="my-3" hidden>
+        <p id="batch-summary" class="my-3" aria-live="polite"></p>
+        <div class="ux-form-grid my-3">
+            <label>Buscar sección, municipio o distrito<input id="batch-search" class="form-input" type="search" maxlength="100"></label>
+            <label>Estado del registro<select id="batch-category" class="form-input">
+                <option value="all">Todas</option><option value="new">Nuevas</option>
+                <option value="registered">Ya registradas</option><option value="duplicate">Duplicadas</option>
+                <option value="review">En revisión</option>
+            </select></label>
+            <label>Registros por página<select id="batch-limit" class="form-input">
+                <option value="10">10</option><option value="25">25</option><option value="50">50</option>
+            </select></label>
+        </div>
+        <div class="overflow-x-auto">
+            <table id="batch-table" class="min-w-full divide-y divide-default-200 dark:divide-white/14">
+                <caption id="batch-page-info" class="text-start my-3"></caption>
+                <thead><tr>
+                    <th scope="col">Sección</th><th scope="col">Municipio</th><th scope="col">Distrito local</th>
+                    <th scope="col">Distrito federal</th><th scope="col">Estado</th><th scope="col">Acciones</th>
+                </tr></thead>
+                <tbody class="divide-y divide-default-200 dark:divide-white/14"></tbody>
+            </table>
+        </div>
+        <section id="batch-review" class="card p-5 my-3" hidden aria-labelledby="batch-review-title" tabindex="-1">
+            <h6 id="batch-review-title" class="card-title"></h6>
+            <div id="batch-review-data" class="my-3"></div>
+            <form id="batch-resolution" hidden>
+                <label>Equivalencia municipal documentada<select id="batch-candidate" class="form-input" required></select></label>
+                <label class="block my-3"><input id="batch-group" type="checkbox"> Aplicar a todas las afectadas con el mismo criterio</label>
+                <p id="batch-group-info" class="ux-help my-3"></p>
+                <label>Justificación y referencia documental<textarea id="batch-justification" class="form-input" minlength="15" maxlength="1000" required></textarea></label>
+                <label class="block my-3"><input id="batch-acknowledged" type="checkbox" required> <span id="batch-acknowledgement"></span></label>
+                <button id="batch-apply" type="submit" class="btn bg-primary text-white">Aplicar equivalencia</button>
+            </form>
+            <button id="batch-review-close" class="btn my-3" type="button">Cerrar revisión</button>
+        </section>
+    </div>
+    <p id="batch-excluded" class="ux-help my-3" hidden></p>
     <button id="batch-confirm" type="button" class="btn bg-primary text-white" hidden>Confirmar alta</button>
 </section>
 

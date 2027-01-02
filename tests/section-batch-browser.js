@@ -51,7 +51,7 @@ module.exports=async ({directory,call,evaluate,waitFor,navigate})=>{
         await evaluate('document.getElementById("batch-read").click()');
         await waitFor('document.querySelector("#batch-columns select")');
         await evaluate('document.querySelector("#batch-columns select").value="0";document.getElementById("batch-preview").click()');
-        await waitFor('document.getElementById("batch-result").children.length');
+        await waitFor('!document.getElementById("batch-result").hidden && !document.getElementById("batch-form").inert');
     }
     await evaluate('document.getElementById("batch-confirm").click()');
     await waitFor('document.getElementById("batch-confirm").hidden && document.getElementById("batch-status").textContent.includes("1")');
@@ -78,6 +78,65 @@ module.exports=async ({directory,call,evaluate,waitFor,navigate})=>{
         await waitFor('document.querySelector("#batch-criteria [role=option]")');
         await evaluate('document.querySelector("#batch-criteria [role=option]").click();document.getElementById("batch-preview").click()');
         await waitFor('document.getElementById("batch-status").textContent.includes("Encontradas 747")');
+        await evaluate('document.getElementById("batch-all").checked=true;document.getElementById("batch-all").dispatchEvent(new Event("change"));document.getElementById("batch-preview").click()');
+        await waitFor('document.getElementById("batch-summary").textContent.includes("Nuevas: 3132") && !document.getElementById("batch-form").inert');
+        const rows='document.querySelectorAll("#batch-table tbody tr")';
+        assert.equal(await evaluate(rows+'.length'),10);
+        assert.ok(await evaluate('document.getElementById("batch-summary").textContent.includes("Catálogo oficial: 3156") && document.getElementById("batch-summary").textContent.includes("En revisión: 24")'));
+        assert.equal(await evaluate('document.querySelectorAll("#batch-result details").length'),0);
+        const change=async (id,value)=>evaluate('document.getElementById('+JSON.stringify('batch-'+id)+').value='+JSON.stringify(value)+';document.getElementById('+JSON.stringify('batch-'+id)+').dispatchEvent(new Event("change"));true');
+        await change('category','new');
+        await waitFor('document.getElementById("batch-page-info").textContent.includes("de 3132") && !document.getElementById("batch-form").inert');
+        const first=await evaluate(rows+'[0].dataset.code');
+        await evaluate('[...document.querySelectorAll("#batch-result button")].find(b=>b.textContent==="Siguiente").click()');
+        await waitFor('document.getElementById("batch-page-info").textContent.includes("11–20") && !document.getElementById("batch-form").inert');
+        assert.notEqual(await evaluate(rows+'[0].dataset.code'),first);
+        assert.equal(await evaluate(rows+'.length'),10);
+        for (const limit of [25,50,10]) {
+            await change('limit',String(limit));
+            await waitFor(rows+'.length==='+limit+' && !document.getElementById("batch-form").inert');
+            assert.ok(await evaluate('document.getElementById("batch-summary").textContent.includes("Nuevas: 3132")'));
+        }
+        await evaluate('document.getElementById("batch-search").value="0100";document.getElementById("batch-search").dispatchEvent(new Event("input"));true');
+        await waitFor(rows+'.length===1 && '+rows+'[0].dataset.code==="0100" && !document.getElementById("batch-form").inert');
+        assert.equal(await evaluate(rows+'[0].dataset.status'),'new');
+        await evaluate('document.getElementById("batch-search").value="";true');
+        await change('category','review');
+        await waitFor('document.getElementById("batch-page-info").textContent.includes("de 24") && !document.getElementById("batch-form").inert');
+        assert.equal(await evaluate(rows+'.length'),10);
+        for (const width of [1280,390]) {
+            await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width===390});
+            await evaluate('document.getElementById("batch-table").scrollIntoView({block:"start"});true');
+            assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelectorAll("#batch-table tbody tr").length<=50 && document.getElementById("batch-result").textContent.length<12000'));
+            const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+            fs.writeFileSync(directory+'/alta-masiva-3156-'+width+'.png',Buffer.from(shot.data,'base64'));
+        }
+        await evaluate('document.querySelector("#batch-table tbody [aria-label=\\"Revisar sección 0219\\"]").click()');
+        await waitFor('!document.getElementById("batch-review").hidden');
+        assert.ok(await evaluate('document.getElementById("batch-review-data").textContent.includes("CARMEN") && document.getElementById("batch-candidate").options.length===2'));
+        assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+        const reviewShot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+        fs.writeFileSync(directory+'/alta-masiva-revisar-390.png',Buffer.from(reviewShot.data,'base64'));
+        async function fillResolution(group) {
+            await evaluate('document.getElementById("batch-candidate").selectedIndex=1;document.getElementById("batch-candidate").dispatchEvent(new Event("change"));'+
+                'document.getElementById("batch-group").checked='+group+';document.getElementById("batch-group").dispatchEvent(new Event("change"));'+
+                'document.getElementById("batch-justification").value="Referencia documental municipal: El Carmen, Nuevo León. Revisión Chrome.";document.getElementById("batch-acknowledged").checked=true;true');
+        }
+        await fillResolution(false);
+        await evaluate('document.getElementById("batch-apply").click()');
+        await waitFor('document.getElementById("batch-status").textContent.includes("1 equivalencias registradas") && !document.getElementById("batch-form").inert');
+        assert.ok(await evaluate('document.getElementById("batch-category").value==="review" && document.getElementById("batch-summary").textContent.includes("En revisión: 23") && document.getElementById("batch-confirm").textContent.includes("3133")'));
+        await evaluate('document.querySelector("#batch-table tbody [aria-label=\\"Revisar sección 2437\\"]").click()');
+        await waitFor('!document.getElementById("batch-review").hidden');
+        await fillResolution(true);
+        assert.ok(await evaluate('document.getElementById("batch-group-info").textContent.includes("23 secciones") && document.getElementById("batch-group-info").textContent.includes("distrito local 04")'));
+        await evaluate('document.getElementById("batch-apply").click()');
+        await waitFor('document.getElementById("batch-status").textContent.includes("23 equivalencias registradas") && !document.getElementById("batch-form").inert');
+        assert.ok(await evaluate('document.getElementById("batch-summary").textContent.includes("Nuevas: 3156") && document.getElementById("batch-summary").textContent.includes("En revisión: 0") && document.getElementById("batch-category").value==="review"'));
+        await change('category','new');
+        await waitFor('document.getElementById("batch-page-info").textContent.includes("de 3156") && !document.getElementById("batch-form").inert');
+        assert.equal(await evaluate(rows+'.length'),10);
+        console.log('Chrome · 3156 oficiales, tabla de 10/25/50, búsqueda, categorías, revisión individual/grupal y diseño móvil.');
     }
 
 };

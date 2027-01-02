@@ -30,11 +30,11 @@ final class SectionBatch
         $action=$input['action'] ?? '';
         if ($action==='headers') return (new SectionFile())->read($file ?? [],$input);
         $rows=null;
-        if (in_array($action,['preview','confirm'],true) && ($input['method'] ?? '')==='file') {
+        if (in_array($action,['preview','confirm','review','resolve'],true) && ($input['method'] ?? '')==='file') {
             $rows=(new SectionFile())->read($file ?? [],$input);
         }
         return $this->db->transaction(function () use ($action,$process,$input,$rows) {
-            if ($action==='confirm') $this->geography->lockContext();
+            if (in_array($action,['confirm','resolve'],true)) $this->geography->lockContext();
             $this->geography->authorize('secciones',true);
             $context=$this->db->one('SELECT p.organizacion,p.proceso,p.f_eleccion,o.organizacion nombre
                 FROM procesos_electorales p JOIN organizaciones o ON o.id=p.organizacion WHERE p.id=?',[$process]);
@@ -71,40 +71,61 @@ final class SectionBatch
                 }
                 return ['version'=>$release['version'],'period'=>$release['proceso'] ?: Catalog::historicalPeriod($release),'cutoff'=>$release['corte'],'options'=>$options,'release'=>$version];
             }
-            if (!in_array($action,['preview','confirm'],true) || !in_array($input['method'] ?? '',['file','catalog'],true)) {
+            if (!in_array($action,['preview','confirm','review','resolve'],true) || !in_array($input['method'] ?? '',['file','catalog'],true)) {
                 throw new InvalidArgumentException('Selecciona un método de alta.');
             }
             if ($version!==($input['release'] ?? null)) throw new HttpError('El catálogo cambió. Vuelve a seleccionar el estado.',409);
             $sections=$this->catalogRows($version);
             $plan=$this->resolve($sections,$rows,$input,$code);
             $available=$plan['valid'];
-            unset($plan['valid']);
+            $records=$plan['records'];
+            unset($plan['valid'],$plan['records']);
             $state=$this->db->one('SELECT MIN(id) id FROM estados WHERE estado=? HAVING COUNT(*)=1',[Catalog::STATES[$code]]);
             if (!$state) throw new HttpError('Falta la equivalencia de la entidad con el catálogo operativo.',422);
             $state=(int)$state['id'];
             $existing=$this->db->rows('SELECT s.id,s.seccion,s.municipio,s.distrito_local,s.distrito_federal,sp.activo
                 FROM secciones_electorales s LEFT JOIN secciones_procesos sp ON sp.seccion=s.id AND sp.proceso=?
-                WHERE s.estado=? ORDER BY s.seccion'.($action==='confirm' ? ' FOR UPDATE' : ''),[$process,$state]);
+                WHERE s.estado=? ORDER BY s.seccion'.(in_array($action,['confirm','resolve'],true) ? ' FOR UPDATE' : ''),[$process,$state]);
             $existing=array_column($existing,null,'seccion');
             $new=[];
             $registered=[];
+            $physicalConflicts=[];
             foreach ($available as $number=>$row) {
                 $old=$existing[$number] ?? null;
                 if ($old && ((int)$old['municipio']!==$row['municipality']
                     || ($old['distrito_local']!==null && (int)$old['distrito_local']!==$row['local_district'])
                     || ($old['distrito_federal']!==null && (int)$old['distrito_federal']!==$row['federal_district']))) {
                     $plan['issues'][]=$row['code'].' · El registro físico tiene datos territoriales distintos.';
+                    $physicalConflicts[$number]=true;
                 } elseif (!empty($old['activo'])) {
                     $registered[]=$row['code'];
                 } else {
                     $new[$number]=$row;
                 }
             }
+            $registeredNumbers=array_fill_keys(array_map('intval',$registered),true);
+            foreach ($records as &$record) {
+                if ($record['status']!=='new') continue;
+                if (isset($physicalConflicts[$record['section']])) {
+                    $record['status']='review';
+                    $record['causes']=['physical_conflict'];
+                    $record['message']='El registro físico tiene municipio o distritos distintos. Se conserva sin cambios.';
+                } elseif (isset($registeredNumbers[$record['section']])) $record['status']='registered';
+            }
+            unset($record);
+            if (in_array($action,['review','resolve'],true)) {
+                return (new SectionBatchReview($this->db))->run($action,$input,$sections,$records,$existing,
+                    $release,$state,$organization,$process);
+            }
             // El estado de alta puede cambiar al reintentar, pero nunca se incorpora un conflicto recién resuelto sin revisarlo.
             $signature=hash('sha256',serialize([$process,$organization,$code,$version,$input['method'],$available,$plan]));
             $summary=['found'=>count($new)+count($registered),'new'=>count($new),'registered'=>count($registered),
-                'duplicates'=>count($plan['duplicates']),'conflicts'=>count($plan['issues'])];
+                'duplicates'=>count($plan['duplicates']),'conflicts'=>count($plan['issues']),
+                'catalog'=>count($sections)];
             $result=$plan+['summary'=>$summary,'numbers'=>array_column($new,'code'),'registered'=>$registered,'preview'=>$signature];
+            $result+=(new SectionBatchTable())->page($records,$input);
+            // La interfaz paginada recibe sólo su página; se conserva el contrato anterior para integraciones existentes.
+            if (!empty($input['table'])) unset($result['issues'],$result['duplicates'],$result['numbers'],$result['registered']);
             if ($action==='preview') return $result;
             if (($input['preview'] ?? null)!==$signature) throw new HttpError('Cambió el contexto o la selección. Revisa la vista previa.',409);
             $instant=OperationalTime::now();
@@ -118,6 +139,8 @@ final class SectionBatch
             (new AuditService($this->db))->record($organization,$process,'alta_masiva','secciones_procesos',$process,
                 after:$summary,information:['method'=>$input['method'],'state'=>$code,'version'=>$release['version'],
                     'sections'=>array_column($new,'code')],instant:$instant);
+            $result['outcome']=['added'=>count($new),'existing'=>count($registered),
+                'omitted'=>count($plan['duplicates'])+count($plan['issues']),'review'=>count($plan['issues'])];
             return $result;
         });
     }
@@ -125,12 +148,14 @@ final class SectionBatch
     private function catalogRows(int $version): array
     {
         // Una relación sólo es utilizable si su destino pertenece a la misma edición.
-        $rows=$this->db->rows("SELECT a.id,a.clave,r.tipo_destino,d.clave destino,d.nombre,d.municipio,m.estado,e.estado nombre_estado
+        $rows=$this->db->rows("SELECT a.id,a.clave,r.tipo_destino,r.clave_destino,r.evidencia,d.id destination_id,
+            d.clave destino,d.nombre,COALESCE(a.municipio,d.municipio) municipio,a.municipio section_municipality,
+            m.municipio operative_name,m.estado,e.estado nombre_estado
             FROM geo_territorial_areas a
             LEFT JOIN geo_territorial_relaciones r ON r.origen=a.id AND r.version=a.version AND r.tipo='pertenece'
                 AND r.tipo_destino IN ('municipio_electoral','distrito_local','distrito_federal')
             LEFT JOIN geo_territorial_areas d ON d.id=r.destino AND d.version=a.version AND d.tipo=r.tipo_destino AND d.clave=r.clave_destino
-            LEFT JOIN municipios m ON m.id=d.municipio LEFT JOIN estados e ON e.id=m.estado
+            LEFT JOIN municipios m ON m.id=COALESCE(a.municipio,d.municipio) LEFT JOIN estados e ON e.id=m.estado
             WHERE a.tipo='seccion' AND a.version=? ORDER BY a.clave,r.tipo_destino",[$version]);
         $catalog=[];
         foreach ($rows as $row) {
@@ -139,6 +164,9 @@ final class SectionBatch
             $catalog[$key] ??= ['code'=>$row['clave'],'id'=>$row['id'],'section'=>$number];
             $item=&$catalog[$key];
             $type=array_search($row['tipo_destino'],self::TYPES,true);
+            if ($type) $item['relations'][$type][]=['code'=>$row['clave_destino'],'destination'=>$row['destination_id'],
+                'evidence'=>$row['evidencia']];
+            if ($type && count($item['relations'][$type])>1) $item['ambiguous']=true;
             if ($item['id']!=$row['id'] || !$number || ($type && isset($item[$type]))) $item['ambiguous']=true;
             if ($type && $row['destino']!==null) {
                 $item[$type]=$row['destino'];
@@ -146,6 +174,9 @@ final class SectionBatch
                     $item['municipality']=(int)$row['municipio'];
                     $item['cityName']=$row['nombre'];
                     $item['stateName']=$row['nombre_estado'];
+                    $item['cityArea']=(int)$row['destination_id'];
+                    $item['operativeName']=$row['operative_name'];
+                    $item['override']=$row['section_municipality'];
                 }
             }
             unset($item);
@@ -160,7 +191,7 @@ final class SectionBatch
 
     private function resolve(array $catalog,?array $rows,array $input,string $state): array
     {
-        $issues=$duplicates=$valid=[];
+        $issues=$duplicates=$valid=$records=[];
         if ($rows===null) {
             $criteria=$input['criteria'] ?? [];
             if (!is_array($criteria)) throw new InvalidArgumentException('Criterios inválidos.');
@@ -184,7 +215,10 @@ final class SectionBatch
                 }
                 if ($hits) {
                     $rows[]=['section'=>$item['code']];
-                    for ($i=1;$i<$hits;$i++) $duplicates[]=$item['code'];
+                    for ($i=1;$i<$hits;$i++) {
+                        $duplicates[]=$item['code'];
+                        $records[]=SectionBatchTable::record($item,'duplicate','Coincidencia repetida entre criterios; se registra una sola vez.');
+                    }
                 }
             }
             foreach ($wanted as $filter=>$matched) {
@@ -192,6 +226,7 @@ final class SectionBatch
                 [$kind,$value]=explode(':',$filter,2);
                 $label=Catalog::LABELS[self::TYPES[$kind]];
                 $issues[]="$label $value · Sin secciones con relación oficial confirmada.";
+                $records[]=SectionBatchTable::record(['code'=>"$label $value"],'review',end($issues),['criterion_missing']);
             }
         }
         foreach ($rows as $line=>$row) {
@@ -200,28 +235,30 @@ final class SectionBatch
             $reference=($input['method']==='file' ? "Fila $line · " : '').($row['section']!=='' ? $row['section'] : 'Sin número');
             if (!$item) {
                 $issues[]=$reference.' · Sección no identificada en la entidad y versión elegidas.';
+                $records[]=SectionBatchTable::record(['code'=>$row['section']],'review',end($issues),['section_missing']);
                 continue;
             }
             $local=self::number($item['local'] ?? '');
             $federal=self::number($item['federal'] ?? '');
-            if (isset($item['ambiguous']) || empty($item['municipality']) || !$local || !$federal ||
-                $local>32767 || $federal>32767 || PostalCatalog::key($item['stateName'])!==PostalCatalog::key(Catalog::STATES[$state])) {
-                $issues[]=$reference.' · Relaciones oficiales ambiguas o sin equivalencia municipal o distrital.';
-                continue;
-            }
-            if (!$this->matches($row,$item,$state)) {
-                $issues[]=$reference.' · Estado, municipio o distrito incompatible o ambiguo.';
+            $causes=SectionBatchReview::causes($item,$state);
+            if (!$this->matches($row,$item,$state)) $causes[]='file_mismatch';
+            if ($causes) {
+                $message=SectionBatchReview::message($causes);
+                $issues[]=$reference.' · '.$message;
+                $records[]=SectionBatchTable::record($item,'review',$message,$causes);
                 continue;
             }
             if (isset($valid[$number])) {
                 $duplicates[]=$reference;
+                $records[]=SectionBatchTable::record($item,'duplicate','Fila repetida del archivo; se registra una sola vez.');
                 continue;
             }
             $valid[$number]=['code'=>str_pad($item['code'],4,'0',STR_PAD_LEFT),'section'=>$number,
                 'municipality'=>$item['municipality'],'local_district'=>$local,'federal_district'=>$federal];
+            $records[]=SectionBatchTable::record($item,'new');
         }
         ksort($valid);
-        return compact('valid','issues','duplicates');
+        return compact('valid','issues','duplicates','records');
     }
 
     private function matches(array $row,array $item,string $state): bool
@@ -229,9 +266,9 @@ final class SectionBatch
         $same=static fn(string $value,string $code,string $name)=>$value==='' || (ctype_digit($value)
             ? (int)$value===(int)$code : PostalCatalog::key($value)===PostalCatalog::key($name));
         if (!$same($row['state'] ?? '',$state,Catalog::STATES[$state])
-            || !$same($row['city'] ?? '',$item['city'],$item['cityName'])) return false;
+            || !$same($row['city'] ?? '',$item['city'] ?? '',$item['cityName'] ?? '')) return false;
         foreach (['local','federal'] as $key) {
-            if (($row[$key] ?? '')!=='' && self::number($row[$key])!==self::number($item[$key])) return false;
+            if (($row[$key] ?? '')!=='' && self::number($row[$key])!==self::number($item[$key] ?? '')) return false;
         }
         $type=PostalCatalog::key($row['type'] ?? '');
         $district=$row['district'] ?? '';
@@ -241,6 +278,6 @@ final class SectionBatch
             'FEDERAL','DF','DISTRITO FEDERAL'=>'federal',
             default=>null
         };
-        return $key && self::number($district)===self::number($item[$key]);
+        return $key && self::number($district)===self::number($item[$key] ?? '');
     }
 }

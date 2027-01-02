@@ -44,7 +44,7 @@ async function main() {
             await pause(100);
         }
         const diagnostic=await evaluate('({url:location.href,text:document.body.innerText.slice(-2400),request:window.__lastFailure,errors:window.__revisionErrors})');
-        console.error('Diagnóstico Chrome:',JSON.stringify(diagnostic));
+        console.error('Diagnóstico Chrome:',JSON.stringify(diagnostic),JSON.stringify(failures));
         const screenshot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
         fs.writeFileSync(path.join(directory,'browser-failure.png'),Buffer.from(screenshot.data,'base64'),{mode:0o600});
         throw new Error('La interfaz no completó: ' + expression);

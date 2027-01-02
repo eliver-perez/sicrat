@@ -7,13 +7,15 @@ $versionRow=$db->one('SELECT id FROM geo_territorial_versiones WHERE version=?',
 $catalog->activate('19','INE',$officialVersion);
 $catalog->setPolicy(1,null,['19'=>['INE'=>$officialVersion]]);
 foreach ($db->rows("SELECT nombre,clave FROM geo_territorial_areas WHERE version=? AND tipo='municipio_electoral'",[$versionRow['id']]) as $city) {
-    if (!$db->one('SELECT id FROM municipios WHERE estado=1 AND municipio=?',[$city['nombre']])) {
-        $db->execute('INSERT INTO municipios(estado,municipio,clave) VALUES(1,?,?)',[$city['nombre'],$city['clave']]);
+    $name=$city['nombre']==='CARMEN' ? 'El Carmen' : $city['nombre'];
+    if (!$db->one('SELECT id FROM municipios WHERE estado=1 AND municipio=?',[$name])) {
+        $db->execute('INSERT INTO municipios(estado,municipio,clave) VALUES(1,?,?)',[$name,$city['clave']]);
     }
 }
 $catalog->link((int)$versionRow['id']);
 verify(request('admin','POST','/api/auth/election',['process'=>$processIds[0]],$adminToken)['status']===200,'Contexto de prueba oficial.');
 $baseOfficial=['state'=>'19','release'=>(int)$versionRow['id'],'method'=>'catalog','action'=>'preview'];
+require __DIR__.'/section-batch-review.php';
 $sets=[['city'=>['040']],['local'=>['01','26']],['city'=>['040'],'local'=>['01','26']],[]];
 foreach ($sets as $index=>$criteria) {
     $payload=$baseOfficial+['criteria'=>$criteria,'all'=>$index===3];
@@ -38,3 +40,8 @@ $catalog->setPolicy(1,null,['19'=>['INE'=>$officialVersion]]);
 $db->execute("INSERT INTO modulos_organizaciones(organizacion,modulo,autorizado,seleccionado,fecha) VALUES(1,'territorio',1,1,NOW())");
 $territory=request('admin','GET','/api/territory');
 verify($territory['status']===200 && isset($territory['json']['data']['states'][0]['divisions']['seccion']),'Territorio utiliza la edición autorizada con secciones oficiales.');
+
+// Prepara el mismo escenario inicial para Chrome, sólo dentro de la base desechable.
+$db->execute('DELETE FROM secciones_procesos WHERE proceso=?',[$reviewProcess]);
+$db->execute("UPDATE geo_territorial_areas SET municipio=NULL WHERE version=? AND tipo='seccion'",[$versionRow['id']]);
+foreach ($alignedPhysical as $id=>$data) $db->execute('UPDATE secciones_electorales SET municipio=?,distrito_local=?,distrito_federal=? WHERE id=?',[...$data,$id]);
